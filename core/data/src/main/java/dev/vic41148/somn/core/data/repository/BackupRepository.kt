@@ -75,7 +75,7 @@ class BackupRepository @Inject constructor(
                 // must restore on installs holding a different database key.
                 val plain = File.createTempFile("backup-plain", ".db", context.cacheDir)
                 try {
-                    keyManager.exportDecryptedCopy(database.openHelper.writableDatabase, plain)
+                    exportDecryptedDatabase(plain)
                     writeToDocumentTree(documentTree, DB_BACKUP_NAME_ENCRYPTED) { output ->
                         plain.inputStream().use { portableCrypto.encrypt(it, output, kek) }
                     }
@@ -216,6 +216,39 @@ class BackupRepository @Inject constructor(
 
     /** Resolves the real on-disk database path. */
     internal fun databaseFile(): File = context.getDatabasePath(SleepDatabase.DATABASE_NAME)
+
+    /**
+     * Writes a plaintext copy of the live database to [dest].
+     *
+     * Portable (recovery-key) backups must envelope this export, never the live SQLCipher file:
+     * the live file is encrypted with a device-bound key, so an envelope over it cannot be opened
+     * after a reinstall or on a new phone - exactly when an off-site backup has to work.
+     */
+    suspend fun exportDecryptedDatabase(dest: File) = withContext(Dispatchers.IO) {
+        checkpointWal()
+        keyManager.exportDecryptedCopy(database.openHelper.writableDatabase, dest)
+    }
+
+    /**
+     * Writes a portable, recovery-key-encrypted snapshot of the database to [dest].
+     *
+     * The plaintext export is staged in cache and removed on every path. Callers must use this
+     * (rather than enveloping [databaseFile]) or the snapshot will be bound to this install.
+     */
+    suspend fun writeEncryptedDatabaseSnapshot(dest: File, kek: PortableCrypto.Kek) =
+        withContext(Dispatchers.IO) {
+            val plain = File.createTempFile("nas-db-plain", ".db", context.cacheDir)
+            try {
+                exportDecryptedDatabase(plain)
+                plain.inputStream().use { input ->
+                    dest.outputStream().use { output ->
+                        portableCrypto.encrypt(input, output, kek)
+                    }
+                }
+            } finally {
+                plain.delete()
+            }
+        }
 
     /**
      * Merges the write-ahead log into the main database file so a plain file copy is a complete,

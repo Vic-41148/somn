@@ -145,8 +145,17 @@ fun SettingsScreen(
     var confirmingHabitPurge by remember { mutableStateOf(false) }
     var confirmingOldSessionPurge by remember { mutableStateOf(false) }
     var confirmingFullWipe by remember { mutableStateOf(false) }
+        var nasHostInput by rememberSaveable { mutableStateOf(settings.nasHost) }
         var nasPortInput by rememberSaveable { mutableStateOf(settings.nasPort.toString()) }
         var nasPasswordInput by remember { mutableStateOf("") }
+    // Settings load asynchronously, so on a cold open the field can be composed before
+    // DataStore emits the saved host. Adopt the stored value only while the field is still
+    // untouched, so it never overwrites a host the user is typing.
+    LaunchedEffect(settings.nasHost) {
+        if (nasHostInput.isEmpty() && settings.nasHost.isNotEmpty()) {
+            nasHostInput = settings.nasHost
+        }
+    }
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { isGranted ->
@@ -952,8 +961,11 @@ fun SettingsScreen(
 
                         // Host
                         OutlinedTextField(
-                            value = settings.nasHost,
-                            onValueChange = { viewModel.updateNasHost(it) },
+                            value = nasHostInput,
+                            onValueChange = {
+                                nasHostInput = it
+                                viewModel.updateNasHost(it)
+                            },
                             label = { Text("Host / IP") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
@@ -1054,7 +1066,8 @@ fun SettingsScreen(
 
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "The app encrypts all uploads with AES-256-GCM via the Android Keystore.",
+                            text = "Uploads are encrypted with AES-256-GCM using a key derived from your "
+                                + "recovery key, so they stay readable on a new device.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
