@@ -31,23 +31,48 @@ GitHub-release install (and vice versa). That is expected and worth stating in t
 
 ## Releasing a new version
 
-The first submission targets v0.2.0, which predates `version.properties`; the
-buildserver's git clone still has the tag, so the build produces 2000/0.2.0.
-Replace that `Builds` entry with the first release that contains
-`version.properties` (v0.2.1 or later) before relying on reproducible builds.
+The current submission targets v0.2.1 (versionCode 2001), the first release whose
+version comes from `version.properties`. Keeping the version in a checked-in file
+rather than `git describe` is what makes tarball and reproducible builds match.
 
-`UpdateCheckMode` is `None` because the version lives in `version.properties`
-rather than an `AndroidManifest.xml`/`build.gradle.kts` literal that
-`fdroid checkupdates` can regex. After tagging a release, add a new `Builds` entry
-to the fdroiddata metadata and bump `CurrentVersion` / `CurrentVersionCode`:
+v0.2.1 stays on `AutoUpdateMode: None` / `UpdateCheckMode: None`: its `versionCode`
+was computed in `app/build.gradle.kts`, not written as a literal that
+`fdroid checkupdates` could read out of `version.properties`.
 
-- `versionName` → the tag without `v` (for example `0.2.1`);
-- `versionCode` → `major * 1_000_000 + minor * 1_000 + patch` (for example `2001`).
+### v0.2.2 and later
+
+1. `version.properties` now declares both `versionName` and `versionCode`, and
+   `app/build.gradle.kts` fails the build if they disagree.
+2. Add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`. `2001.txt`
+   was missing for v0.2.1; v0.2.2 starts with `2002.txt`.
+3. Switch the fdroiddata recipe to auto update:
+
+   ```yaml
+   AutoUpdateMode: Version
+   UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
+   UpdateCheckData: version.properties|versionCode=(\d+)|.|versionName=(.+)
+   ```
+
+   The `.` reuses `version.properties` as the source for `versionName`, so both
+   values come from that one file.
+4. Run `fdroid checkupdates dev.vic41148.somn` locally and confirm it finds the tag
+   and the new `versionCode` before opening the MR.
+
+After tagging, add a new `Builds` entry and bump `CurrentVersion` /
+`CurrentVersionCode`:
+
+- `versionName` → the tag without `v` (for example `0.2.2`);
+- `versionCode` → the literal from `version.properties`.
 
 Keep `commit:` on the immutable tag commit SHA.
 
 ## Notes for reviewers
 
+- `scanignore` on `core/audio/build.gradle.kts` is for the SUSS "Google Play Core"
+  signature match on LiteRT. At v0.2.2 the store runtime classpath resolves
+  `com.google.ai.edge.litert:litert:1.0.1` as its only LiteRT artifact and contains
+  no `com.google.android.play`, `play-services`, `firebase`, `crashlytics`, `sentry`
+  or `mlkit` artifacts; 1.0.1 has no `ai-delivery` transitive.
 - `model/yamnet.tflite` is a source-tree test fixture (Apache-2.0); it is not
   packaged. If the binary scanner objects, `scandelete` it — the release build does
   not read it.

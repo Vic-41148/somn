@@ -183,12 +183,13 @@ to maintain.
    example `## Somn v0.2.0 — ...`. The release body will be exactly that section;
    use `### ` (or deeper) for subheadings inside it, since the next `## `-level
    header is what terminates the section.
-2. Set `versionName` in `version.properties` (for example `0.2.0`). `versionCode`
-   is derived from it (`0.2.0` → `2000`), so do not edit a code anywhere. The
-   `Release` workflow refuses to publish when the pushed tag and this file
-   disagree. Add the store changelog under
-   `fastlane/metadata/android/en-US/changelogs/` as `<versionCode>.txt` (for
-   example `2000.txt`).
+2. Set `versionName` and `versionCode` in `version.properties` (for example
+   `0.2.0` and `2000`). `versionCode` must equal
+   `major * 1_000_000 + minor * 1_000 + patch`; the Gradle build fails if the
+   literal and the value derived from `versionName` disagree. The `Release`
+   workflow refuses to publish when the pushed tag and this file disagree. Add the
+   store changelog under `fastlane/metadata/android/en-US/changelogs/` as
+   `<versionCode>.txt` (for example `2000.txt`).
 3. Run the release preflight: `scripts/run-release-preflight.sh`.
 4. Merge `dev` into `main`, then push the tag from `main` (for example
    `git push origin v0.2.0`). The workflow builds, signs, attaches

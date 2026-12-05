@@ -7,6 +7,12 @@ the tag — keep section headers unique and tag-containing (for example
 
 ## Unreleased
 
+## Somn v0.2.2 — portable NAS backup & F-Droid prep
+
+- **NAS backup restores after reinstall.** The uploaded snapshot is now a plaintext database export encrypted with the recovery key, not the device-bound SQLCipher file, so it opens after a wipe, a reinstall, or on a new phone. The settings copy now says the same.
+- **LiteRT 1.0.1.** The audio runtime no longer pulls `com.google.android.play:ai-delivery`, so the store build has no Play/GMS/Firebase artifacts. This replaces the previous LiteRT pin and its dependency exclude.
+- **BODY_SENSORS removed.** Sleep tracking uses the raw accelerometer, which needs no runtime permission; onboarding no longer asks for Body Sensors, and the foreground service uses the microphone or special-use type.
+
 ## Somn v0.2.1 — F-Droid unblock & import fix
 
 - **In-app updater fix.** Allow GitHub release asset CDN hosts and ignore store APKs in the standalone updater.
