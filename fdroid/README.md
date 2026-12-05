@@ -1,8 +1,10 @@
 # F-Droid submission
 
-The app is F-Droid-eligible but not submitted yet (issue #8). This directory holds
-the recipe to copy into [fdroiddata](https://gitlab.com/fdroid/fdroiddata) so the
-build configuration is reviewable here first.
+The app is submitted to fdroiddata as a new app-inclusion merge request on branch
+`Vic-41148/fdroiddata:dev.vic41148.somn`, superseding the closed
+[!56893](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/56893). This directory
+mirrors `metadata/dev.vic41148.somn.yml` so the build configuration is reviewable here
+first.
 
 ## What gets built
 
@@ -10,24 +12,30 @@ F-Droid builds `assembleStoreRelease` from the tag commit. The `store` flavor:
 
 - omits the self-updater and `REQUEST_INSTALL_PACKAGES`;
 - has no Google Play Services, Firebase, ML Kit or analytics on the runtime classpath;
-- ships the same universal APK as GitHub (`arm64-v8a` + `armeabi-v7a`), currently ~19 MB.
+- ships the same universal APK as GitHub (`arm64-v8a` + `armeabi-v7a`), currently ~16 MB.
 
-F-Droid signs the result with its own key, so an F-Droid install cannot update over a
-GitHub-release install (and vice versa). That is expected and worth stating in the MR.
+Once the app is accepted, the recipe's `Binaries:` and `AllowedAPKSigningKeys` mean
+F-Droid verifies that its build reproduces the published APK byte-for-byte and
+publishes it with the upstream signature. An F-Droid install can then update over a
+GitHub-release install (and vice versa).
 
 ## Submitting
 
-1. Fork `fdroiddata` and copy `fdroid/dev.vic41148.somn.yml` to
-   `metadata/dev.vic41148.somn.yml`.
-2. Run `fdroid readmeta`, `fdroid rewritemeta dev.vic41148.somn`, and
-   `fdroid lint dev.vic41148.somn`. (Checked locally with fdroidserver 2.4.5:
-   lint reports nothing, and `rewritemeta` only strips these comments.)
+1. In the `dev.vic41148.somn` branch of the fork, copy only
+   `fdroid/dev.vic41148.somn.yml` to `metadata/dev.vic41148.somn.yml`. Do not add
+   `Summary`, `Description`, or a `metadata/dev.vic41148.somn/en-US/` directory:
+   F-Droid reads the title, summary and full description from the upstream Fastlane
+   metadata (`fastlane/metadata/android/en-US/`), and the MR template asks that
+   upstream-provided text not be duplicated.
+2. Run `fdroid readmeta`, `fdroid rewritemeta dev.vic41148.somn` (a no-op on the
+   current file), and `fdroid lint dev.vic41148.somn`. (Checked locally with
+   fdroidserver 2.4.5: lint reports nothing.)
 3. Build and test it in the buildserver: `fdroid build dev.vic41148.somn --server`.
-   The first build verifies Gradle 9.8.2 resolution and AGP's SDK download for
+   The first build verifies Gradle 9.9.0 resolution and AGP's SDK download for
    `compileSdk 36`; both are known-good on the current buildserver.
-4. Open a merge request against `fdroiddata`. Mention in the MR: no GMS/analytics,
-   the self-updater is excluded from this flavor, and the YAMNet model is an
-   **opt-in, checksum-pinned** download (the APK does not bundle it).
+4. Open a new MR with the repository's app-inclusion template. Do not reopen
+   !56893. In the MR, explain `AutoUpdateMode: None` / `UpdateCheckMode: None` for
+   v0.2.1 (see below) and the `scanignore` reason.
 
 ## Releasing a new version
 
@@ -35,14 +43,14 @@ The current submission targets v0.2.1 (versionCode 2001), the first release whos
 version comes from `version.properties`. Keeping the version in a checked-in file
 rather than `git describe` is what makes tarball and reproducible builds match.
 
-v0.2.1 stays on `AutoUpdateMode: None` / `UpdateCheckMode: None`: its `versionCode`
-was computed in `app/build.gradle.kts`, not written as a literal that
-`fdroid checkupdates` could read out of `version.properties`.
+v0.2.1 stays on `AutoUpdateMode: None` / `UpdateCheckMode: None`: `versionCode` is
+computed in `app/build.gradle.kts` as `major * 1_000_000 + minor * 1_000 + patch`
+and is not a literal that `fdroid checkupdates` can read out of `version.properties`.
 
 ### v0.2.2 and later
 
-1. `version.properties` now declares both `versionName` and `versionCode`, and
-   `app/build.gradle.kts` fails the build if they disagree.
+1. `version.properties` declares both `versionName` and a literal `versionCode`, and
+   `app/build.gradle.kts` fails the build when they disagree.
 2. Add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`. `2001.txt`
    was missing for v0.2.1; v0.2.2 starts with `2002.txt`.
 3. Switch the fdroiddata recipe to auto update:
@@ -65,6 +73,15 @@ After tagging, add a new `Builds` entry and bump `CurrentVersion` /
 - `versionCode` → the literal from `version.properties`.
 
 Keep `commit:` on the immutable tag commit SHA.
+
+Before announcing a release:
+
+- The release workflow publishes both `Somn-v<version>.apk` (standalone) and
+  `Somn-store-v<version>.apk` (store). The recipe's `Binaries:` URL points at the
+  store artifact, so F-Droid's reproducible-build check has an upstream APK to
+  compare its rebuild against.
+- Keep `SHA256SUMS.txt` covering the standalone APK only, so the in-app updater's
+  checksum verification is unaffected.
 
 ## Notes for reviewers
 

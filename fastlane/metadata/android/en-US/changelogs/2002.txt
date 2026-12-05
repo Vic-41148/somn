@@ -1,5 +1,8 @@
 What's new in v0.2.2:
 
-- NAS backup now restores after a wipe, a reinstall, or on a new phone: uploads are a plaintext database export encrypted with your recovery key
+- NAS backups restore after a wipe, reinstall, or on a new phone: uploads are a plaintext database export encrypted with your recovery key
 - LiteRT 1.0.1: the store build has no Google Play dependency
-- BODY_SENSORS removed: sleep tracking uses the accelerometer, which needs no runtime permission
+- BODY_SENSORS removed: sleep tracking uses the accelerometer, no runtime permission
+- Health Connect works again (READ_STEPS and READ_EXERCISE)
+- Cycle settings hidden for non-cycle profiles
+- Nightly cleanup fails loudly on asset-delete errors
