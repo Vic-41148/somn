@@ -4,7 +4,6 @@
 
     <!-- Permissions -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
@@ -16,7 +15,6 @@
         tools:ignore="HighSamplingRate" />
     <!-- tools:ignore above: sonar sleep tracking genuinely needs >200Hz audio/IMU
         sampling; this is the app's core sensor path, not a casual read. -->
-    <uses-permission android:name="android.permission.BODY_SENSORS" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Dormant until targetSdk 37: Android 17 gates LAN traffic (the WebDAV NAS sync)

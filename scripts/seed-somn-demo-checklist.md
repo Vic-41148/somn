@@ -53,7 +53,7 @@ Sessions (night → duration → efficiency → score): 6h40m/85%/62 · 5h20m/76
    debug and release builds share the `dev.vic41148.somn` applicationId, so a debug
    install can't coexist with a signed install)
 3. **Install** — `adb install -r app-standalone-debug.apk`
-4. **Grant** — `pm grant` for `RECORD_AUDIO`, `BODY_SENSORS`, `POST_NOTIFICATIONS`
+4. **Grant** — `pm grant` for `RECORD_AUDIO`, `POST_NOTIFICATIONS`
 5. **First launch** — app creates the empty Room DB; do **not** touch the onboarding
    UI; `am force-stop` after ~8s
 6. **Pull** — `run-as` → `databases/sleep_tracker.db` (+ `-wal`/`-shm`), checkpoint WAL

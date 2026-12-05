@@ -28,12 +28,12 @@ class StartForegroundBranchSelectionTest {
             assertEquals(
                 "API $sdk must use the two-arg overload",
                 START_FOREGROUND_TWO_ARG,
-                startForegroundTypeForApi(sdk, recordAudioGranted = true, bodySensorsGranted = true)
+                startForegroundTypeForApi(sdk, recordAudioGranted = true)
             )
             assertEquals(
                 "API $sdk must use the two-arg overload regardless of grants",
                 START_FOREGROUND_TWO_ARG,
-                startForegroundTypeForApi(sdk, recordAudioGranted = false, bodySensorsGranted = false)
+                startForegroundTypeForApi(sdk, recordAudioGranted = false)
             )
         }
     }
@@ -45,12 +45,12 @@ class StartForegroundBranchSelectionTest {
             assertEquals(
                 "API $sdk must pass type 0 = manifest types",
                 0,
-                startForegroundTypeForApi(sdk, recordAudioGranted = true, bodySensorsGranted = true)
+                startForegroundTypeForApi(sdk, recordAudioGranted = true)
             )
             assertEquals(
                 "API $sdk must pass type 0 even with no permissions granted",
                 0,
-                startForegroundTypeForApi(sdk, recordAudioGranted = false, bodySensorsGranted = false)
+                startForegroundTypeForApi(sdk, recordAudioGranted = false)
             )
         }
     }
@@ -59,19 +59,11 @@ class StartForegroundBranchSelectionTest {
     fun `UpsideDownCake and later select the three-arg overload with the permission-derived mask`() {
         assertEquals(
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
-            startForegroundTypeForApi(34, recordAudioGranted = true, bodySensorsGranted = false)
-        )
-        assertEquals(
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH,
-            startForegroundTypeForApi(34, recordAudioGranted = false, bodySensorsGranted = true)
-        )
-        assertEquals(
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH,
-            startForegroundTypeForApi(35, recordAudioGranted = true, bodySensorsGranted = true)
+            startForegroundTypeForApi(34, recordAudioGranted = true)
         )
         assertEquals(
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
-            startForegroundTypeForApi(34, recordAudioGranted = false, bodySensorsGranted = false)
+            startForegroundTypeForApi(35, recordAudioGranted = false)
         )
     }
 }

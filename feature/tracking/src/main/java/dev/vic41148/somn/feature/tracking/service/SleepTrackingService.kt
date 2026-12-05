@@ -272,8 +272,6 @@ class SleepTrackingService : Service() {
             startForegroundTypeForApi(
                 sdkInt = Build.VERSION.SDK_INT,
                 recordAudioGranted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
-                    PackageManager.PERMISSION_GRANTED,
-                bodySensorsGranted = checkSelfPermission(android.Manifest.permission.BODY_SENSORS) ==
                     PackageManager.PERMISSION_GRANTED
             )
         )
@@ -705,30 +703,26 @@ enum class TrackingState { IDLE, TRACKING, PAUSED }
  * Computes the foreground-service type mask to pass to `startForeground(id, notification, type)`
  * on Android 14+ (the three-arg overload).
  *
- * Android 14+ (targetSdk 34+) enforces the mask at startForeground() time: claiming "health"
- * requires the BODY_SENSORS runtime permission and "microphone" requires RECORD_AUDIO - if a
- * claimed type's permission is not held, the system throws SecurityException. BODY_SENSORS is only
- * granted if the user opted in during onboarding, so the mask must never assume it. When neither
- * permission is held, it falls back to the permission-free "specialUse" type (declared in the
- * manifest), so the service can still start - audio stays off because [SleepTrackingService]
- * gates mic collection on RECORD_AUDIO separately.
+ * Android 14+ (targetSdk 34+) enforces the mask at startForeground() time: claiming "microphone"
+ * requires RECORD_AUDIO - if a claimed type's permission is not held, the system throws
+ * SecurityException. When RECORD_AUDIO is not held, it falls back to the permission-free
+ * "specialUse" type (declared in the manifest), so the service can still start - audio stays off
+ * because [SleepTrackingService] gates mic collection on RECORD_AUDIO separately.
  *
- * @return a bitwise OR of [ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE] and/or
- *   [ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH], or [ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE]
- *   when neither permission is granted.
+ * "health" is deliberately not claimed: Somn uses the raw accelerometer, which needs no runtime
+ * permission, and the app does not declare BODY_SENSORS.
+ *
+ * @return [ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE] when RECORD_AUDIO is granted, otherwise
+ *   [ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE].
  */
-internal fun foregroundServiceTypeMask(
-    recordAudioGranted: Boolean,
-    bodySensorsGranted: Boolean
-): Int {
-    var type = 0
-    if (recordAudioGranted) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-    if (bodySensorsGranted) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
-    // No sensor permission held (user denied or revoked) - specialUse is the one declared
-    // type that needs no runtime permission, so use it rather than crashing.
-    if (type == 0) type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-    return type
-}
+internal fun foregroundServiceTypeMask(recordAudioGranted: Boolean): Int =
+    if (recordAudioGranted) {
+        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+    } else {
+        // No mic permission held (user denied or revoked) - specialUse is the one declared
+        // type that needs no runtime permission, so use it rather than crashing.
+        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+    }
 
 /**
  * Sentinel returned by [startForegroundTypeForApi] on API 26-28: the three-arg
@@ -757,17 +751,15 @@ internal const val START_FOREGROUND_TWO_ARG = -1
  * Android 14+ (targetSdk 34+) enforces the mask at startForeground() time: the two-arg overload
  * throws MissingForegroundServiceTypeException when the manifest declares multiple types, and the
  * three-arg overload throws SecurityException when a claimed type's runtime permission is not held
- * ("health" requires BODY_SENSORS, "microphone" requires RECORD_AUDIO). BODY_SENSORS is only
- * granted if the user opted in during onboarding, so the service must never assume it - it must
+ * ("microphone" requires RECORD_AUDIO). The service must never assume the permission - it must
  * only ever claim the types it can prove it holds, falling back to the permission-free
- * "specialUse" type when none are granted.
+ * "specialUse" type when it is not granted.
  */
 internal fun startForegroundTypeForApi(
     sdkInt: Int,
-    recordAudioGranted: Boolean,
-    bodySensorsGranted: Boolean
+    recordAudioGranted: Boolean
 ): Int = when {
     sdkInt < Build.VERSION_CODES.Q -> START_FOREGROUND_TWO_ARG
     sdkInt < Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> 0
-    else -> foregroundServiceTypeMask(recordAudioGranted, bodySensorsGranted)
+    else -> foregroundServiceTypeMask(recordAudioGranted)
 }

@@ -13,39 +13,20 @@ import org.junit.Test
 class ForegroundServiceTypeMaskTest {
 
     @Test
-    fun `mic only claims microphone type`() {
-        val mask = foregroundServiceTypeMask(recordAudioGranted = true, bodySensorsGranted = false)
+    fun `mic granted claims microphone type`() {
+        val mask = foregroundServiceTypeMask(recordAudioGranted = true)
         assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE, mask)
         assertFalse(
-            "mic-only mask must not include health type",
+            "mic mask must not include health type",
             mask and ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH != 0
         )
     }
 
     @Test
-    fun `sensors only claims health type`() {
-        val mask = foregroundServiceTypeMask(recordAudioGranted = false, bodySensorsGranted = true)
-        assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH, mask)
-        assertFalse(
-            "sensors-only mask must not include microphone type",
-            mask and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE != 0
-        )
-    }
-
-    @Test
-    fun `both granted claims combined mask`() {
-        assertEquals(
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH,
-            foregroundServiceTypeMask(recordAudioGranted = true, bodySensorsGranted = true)
-        )
-    }
-
-    @Test
-    fun `neither granted falls back to specialUse`() {
+    fun `no mic falls back to specialUse`() {
         assertEquals(
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
-            foregroundServiceTypeMask(recordAudioGranted = false, bodySensorsGranted = false)
+            foregroundServiceTypeMask(recordAudioGranted = false)
         )
     }
 }

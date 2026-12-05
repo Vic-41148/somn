@@ -24,9 +24,9 @@ Other apps cannot read it.
 
 ## Sensors and permissions
 
-`RECORD_AUDIO`, `BODY_SENSORS` (API 30+) and `POST_NOTIFICATIONS` (Android 13+) are runtime
-permissions requested during onboarding. Every one of them can be declined without breaking the
-app, and each can be granted or revoked later from Android's app settings.
+`RECORD_AUDIO` and `POST_NOTIFICATIONS` (Android 13+) are runtime permissions requested during
+onboarding. Every one of them can be declined without breaking the app, and each can be granted
+or revoked later from Android's app settings.
 
 - **Microphone** (`RECORD_AUDIO`) — audio is analysed in memory to classify snoring, coughing
   and talking. Except for the sleep-talk clips described below, audio is never written to disk
@@ -34,12 +34,11 @@ app, and each can be granted or revoked later from Android's app settings.
   unaffected. Note the mic hears the whole room, not just you: if someone shares your bed or
   bedroom, they should know recording is on. Choosing continuous-mic sonar tracking shows a
   one-time reminder of exactly this.
-- **Motion sensors** (`BODY_SENSORS`, `HIGH_SAMPLING_RATE_SENSORS`) — movement drives sleep-stage
-  classification. `BODY_SENSORS` became a runtime permission on Android 11 (API 30) and is
-  requested during onboarding; on Android 14+ it is what lets sleep tracking run as the
-  "health" foreground-service type. Without it the health type is dropped — tracking runs under
-  whatever types remain (microphone if `RECORD_AUDIO` is granted, otherwise a permission-free
-  "special use" type).
+- **Motion sensors** (high-rate accelerometer) — movement drives sleep-stage classification.
+  Somn reads the raw accelerometer, which needs no runtime permission; `BODY_SENSORS` is not
+  requested. `HIGH_SAMPLING_RATE_SENSORS` is declared for >200 Hz sampling. On Android 14+
+  sleep tracking runs as the microphone foreground-service type when `RECORD_AUDIO` is granted,
+  otherwise as the permission-free "special use" type.
 - **Notifications** (`POST_NOTIFICATIONS`, Android 13+) — requested at onboarding for bedtime
   reminders, morning briefings and insights. Notifications are produced on-device and never
   leave the phone.
@@ -98,10 +97,9 @@ a bug report is a deliberate *Settings → About → Copy latest crash report* a
 The app deliberately avoids Google Play Services. Earlier versions used Google's ML Kit for QR
 scanning, which pulled in `play-services-basement` and Google's Cloud Client Telemetry transport
 and silently added the `INTERNET` permission. That is gone — replaced by
-[zxing-cpp](https://github.com/zxing-cpp/zxing-cpp) (Apache-2.0). LiteRT's
-`com.google.android.play:ai-delivery` transitive is likewise excluded
-(`core/audio/build.gradle.kts`). The release build has no Google Play Services artifacts on its
-classpath.
+[zxing-cpp](https://github.com/zxing-cpp/zxing-cpp) (Apache-2.0). The audio runtime is LiteRT
+1.0.1, which has no Play dependency. The release build has no Google Play Services artifacts on
+its classpath.
 
 ### Prebuilt binaries
 
