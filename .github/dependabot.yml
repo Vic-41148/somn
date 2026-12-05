@@ -38,10 +38,10 @@ updates:
         versions: [">= 15.0.0"]
       - dependency-name: "net.zetetic:sqlcipher-android"
         versions: [">= 4.18.0"]
-      # 2.1.5 pin is load-bearing (2.1.6+ splits litert-api namespace, AGP merger
-      # rejects the duplicate). See the tensorflow-lite comment in libs.versions.toml.
+      # 1.0.1 pin is load-bearing: newer LiteRT pulls Play's ai-delivery. See the
+      # tensorflow-lite comment in libs.versions.toml.
       - dependency-name: "com.google.ai.edge.litert:litert"
-        versions: ["> 2.1.5"]
+        versions: ["> 1.0.1"]
   - package-ecosystem: "github-actions"
     directory: "/"
     target-branch: "dev"

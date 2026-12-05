@@ -45,16 +45,10 @@ dependencies {
     implementation(libs.core.ktx)
     implementation(libs.coroutines.android)
     implementation(libs.jtransforms)
-    // LiteRT transitively pulls com.google.android.play:ai-delivery, which drags in
-    // play-services-basement and Play asset-delivery - Google Play Services components that
-    // are disqualifying under F-Droid's inclusion policy. ai-delivery only matters for models
-    // downloaded at runtime via Play; our YAMNet model is fetched over HTTPS by core:data's
+    // LiteRT 1.0.1 has no Play dependency. Our YAMNet model is fetched over HTTPS by core:data's
     // YamnetModelRepository (checksum-verified) and loaded straight into
-    // org.tensorflow.lite.Interpreter from a File (YamnetAudioClassifier.kt), so nothing on our
-    // code path touches Play asset delivery.
-    implementation(libs.tensorflow.lite) {
-        exclude(group = "com.google.android.play", module = "ai-delivery")
-    }
+    // org.tensorflow.lite.Interpreter from a File (YamnetAudioClassifier.kt).
+    implementation(libs.tensorflow.lite)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.core)
