@@ -15,13 +15,13 @@ import dev.vic41148.somn.app.MainActivity
 import dev.vic41148.somn.app.R
 import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
+import dev.vic41148.somn.core.domain.usecase.mainSleepByWakeDay
 import dev.vic41148.somn.feature.tracking.service.SleepTrackingService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -78,14 +78,14 @@ class RhythmWidget : AppWidgetProvider() {
                     RhythmEntryPoint::class.java
                 )
                 val zone = ZoneId.systemDefault()
-                val today = LocalDate.now()
-                val weekAgo = today.minusDays(6).atStartOfDay(zone).toInstant().toEpochMilli()
+                val today = LocalDate.now(zone)
+                // One extra day back: the query filters on start time, and a night that began
+                // before the window's first midnight can still wake inside it (wake-day rule).
+                val windowStart = today.minusDays(7).atStartOfDay(zone).toInstant().toEpochMilli()
                 val sessions = entryPoint.sleepRepository()
-                    .getMainSleepSessionsSince(weekAgo)
-                    .filter { it.isCompleted }
-                val byDay = sessions.groupBy {
-                    Instant.ofEpochMilli(it.startTimeMillis).atZone(zone).toLocalDate()
-                }.mapValues { (_, list) -> list.maxByOrNull { it.startTimeMillis }!! }
+                    .getMainSleepSessionsSince(windowStart)
+                // Same rule as the in-app card: filed under the wake day, longest main sleep wins.
+                val byDay = mainSleepByWakeDay(sessions, zone)
                 val bars = (6 downTo 0).map { ago ->
                     val session = byDay[today.minusDays(ago.toLong())]
                     WidgetCharts.WeekBar(

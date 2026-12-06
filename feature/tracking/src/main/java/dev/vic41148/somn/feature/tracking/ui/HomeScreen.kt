@@ -62,6 +62,7 @@ import dev.vic41148.somn.core.domain.usecase.assessReadiness
 import dev.vic41148.somn.core.domain.usecase.buildOutlook
 import dev.vic41148.somn.core.domain.usecase.formatDurationShort
 import dev.vic41148.somn.core.domain.usecase.summarizeSessions
+import dev.vic41148.somn.core.domain.usecase.weeklyRhythm
 import dev.vic41148.somn.core.ui.components.MetricChip
 import dev.vic41148.somn.core.ui.components.PillRow
 import dev.vic41148.somn.core.ui.components.SleepCard
@@ -521,19 +522,9 @@ fun HomeScreen(
 
         // Spec §5 Weekly Rhythm card: 7 tappable day bars plus the x/7 ring,
         // the widget-level expression of the Consistency Streak (showing up only).
-        val rhythmDays = remember(recentSessions) {
-            val zone = java.time.ZoneId.systemDefault()
-            val today = java.time.LocalDate.now()
-            (6 downTo 0).map { ago ->
-                val day = today.minusDays(ago.toLong())
-                val session = recentSessions.filter { it.isCompleted }
-                    .filter {
-                        java.time.Instant.ofEpochMilli(it.startTimeMillis)
-                            .atZone(zone).toLocalDate() == day
-                    }.maxByOrNull { it.startTimeMillis }
-                day to session
-            }
-        }
+        // A night is filed under the day you woke up (issue #143), main sleep only, the
+        // longest one when a day holds several. See SleepDay.kt for the rule.
+        val rhythmDays = remember(recentSessions) { weeklyRhythm(recentSessions) }
         if (rhythmDays.any { it.second != null }) {
             Spacer(modifier = Modifier.height(16.dp))
             WeeklyRhythmCard(
