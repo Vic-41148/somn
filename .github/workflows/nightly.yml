@@ -196,6 +196,16 @@ jobs:
             echo "No existing nightly release; nothing to delete."
           fi
 
+      - name: Move nightly tag to current commit
+        shell: bash
+        run: |
+          # GitHub's auto "Source code" archives follow the release tag. Without this, the APK
+          # updates but the source zip/tar.gz stays pinned to the old tag commit.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -fa nightly -m "Rolling nightly preview"
+          git push -f origin nightly
+
       - name: Create or update rolling nightly release
         shell: bash
         env:
@@ -211,6 +221,7 @@ jobs:
             --notes-file /tmp/nightly-body.md \
             --prerelease \
             --latest=false \
+            --target "${{ github.sha }}" \
             "$APK#$APK_NAME" \
             2>/dev/null \
           || gh release edit nightly \
