@@ -7,6 +7,7 @@ the tag — keep section headers unique and tag-containing (for example
 
 ## Unreleased
 
+- **Weekly Rhythm files sleep under the wake day.** Sessions that cross midnight are now grouped by the morning they end (main sleep only), so an overnight session no longer shows as "no data" on the wake day or hides an earlier same-day session. Fixes #143.
 - **Health Connect connects again.** The health module now declares `READ_STEPS` and `READ_EXERCISE`, the two permissions the client requests but the manifest was missing, so granting access no longer leaves the connection unusable.
 - **Cycle settings stay out of non-cycle profiles.** The “Cycle & hormones” card is hidden for male and not-specified profiles instead of rendering as an empty section. Fixes #116.
 - **Nightly cleanup fails loudly.** The rolling-release job no longer swallows a failed asset delete, so a broken cleanup cannot finish green with two assets.
