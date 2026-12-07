@@ -20,7 +20,7 @@ the tag — keep section headers unique and tag-containing (for example
 - **Tracking stops cleanly from the notification.** Stop finalizes the session in the service, so the night is no longer left incomplete, and the app moves on to Morning Review. Start also ignores double taps.
 - **Audio-less nights are labelled.** If the microphone permission is denied, the app says so before starting and the morning report notes that audio was unavailable instead of looking like a quiet night.
 - **NAS settings keep what you type.** Fast typing in the host, username and path fields no longer drops characters, the values survive a force-stop, and Sync Now shows queued, running and complete states.
-- **Menopause check-in saves visibly.** Save confirms the write and returns to Settings instead of appearing to do nothing.
+- **Menopause check-in saves visibly.** Save now confirms the write, then returns to Settings instead of appearing to do nothing.
 - **Nightly cleanup fails loudly.** The rolling-release job no longer swallows a failed asset delete, so a broken cleanup cannot finish green with two assets.
 - **Version metadata is cross-checked.** `versionCode` is now declared in `version.properties` next to `versionName`, and the build fails if the two disagree, so F-Droid can read the code from the same file the tag is validated against.
 - **Nightly previews are signed and installable alongside stable.** The nightly build is now a non-debuggable `store` build with its own application ID (`dev.vic41148.somn.nightly`) and a dedicated nightly signing key, so it keeps separate data and Health Connect grants from stable Somn and never uses the release key. Testers on an older debug nightly (`dev.vic41148.somn`) must uninstall it before installing stable Somn.

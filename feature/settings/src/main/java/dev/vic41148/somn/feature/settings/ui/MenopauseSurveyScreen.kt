@@ -124,7 +124,7 @@ fun MenopauseSurveyScreen(
                 onClick = { viewModel.saveMenoAnswers(answers) },
                 enabled = complete && !savedJustNow,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text(if (savedJustNow) "Saved ✓" else "Save check-in") }
+            ) { Text(if (savedJustNow) "Saved" else "Save check-in") }
             if (complete) {
                 val band: MenoBand = scoreMenopause(answers)
                 SleepCard(title = "Your result: ${band.displayName}") {
