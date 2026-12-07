@@ -1,6 +1,9 @@
 package dev.vic41148.somn.feature.tracking.ui
 
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.content.pm.PackageManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -53,6 +56,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import dev.vic41148.somn.core.domain.model.DebtLevel
 import dev.vic41148.somn.core.domain.model.SleepDebt
@@ -285,6 +289,18 @@ fun HomeScreen(
         var selectedSessionType by remember {
             mutableStateOf(dev.vic41148.somn.core.domain.model.SessionType.MAIN_SLEEP)
         }
+        // Mic-off warning: audio events, snoring detection and YAMNet silently disappear
+        // when RECORD_AUDIO is denied, so say so before starting and let the user decide.
+        // Tracking itself still works from motion, so this never blocks the start (K6/F9).
+        var showMicDialog by remember { mutableStateOf(false) }
+        val micLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { granted ->
+            if (granted) {
+                viewModel.startTracking(context, trackingMode, selectedSessionType)
+                onNavigateToTracking()
+            }
+        }
         AnimatedVisibility(visible = trackingState == TrackingState.IDLE, enter = fadeIn(), exit = fadeOut()) {
             dev.vic41148.somn.core.ui.components.ExpandablePickerCard(
                 title = "Session Type",
@@ -316,8 +332,16 @@ fun HomeScreen(
                     when (trackingState) {
                         // Start a new session and open the tracking screen.
                         TrackingState.IDLE -> {
-                            viewModel.startTracking(context, trackingMode, selectedSessionType)
-                            onNavigateToTracking()
+                            val micGranted = ContextCompat.checkSelfPermission(
+                                context,
+                                android.Manifest.permission.RECORD_AUDIO
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (micGranted) {
+                                viewModel.startTracking(context, trackingMode, selectedSessionType)
+                                onNavigateToTracking()
+                            } else {
+                                showMicDialog = true
+                            }
                         }
                         // A session is running but this screen is showing (app relaunched, or the
                         // process was restarted while the FGS kept tracking). The moon becomes the
@@ -349,6 +373,34 @@ fun HomeScreen(
                         MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
+        }
+
+        if (showMicDialog) {
+            AlertDialog(
+                onDismissRequest = { showMicDialog = false },
+                title = { Text("Microphone is off") },
+                text = {
+                    Text(
+                        "Audio events, snoring detection, sleep-talk clips and YAMNet " +
+                            "breathing analysis won't run without the microphone. Sleep " +
+                            "stages still work using motion. You can grant it later in " +
+                            "Settings → Apps → Somn → Permissions."
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showMicDialog = false
+                        micLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                    }) { Text("Allow microphone") }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        showMicDialog = false
+                        viewModel.startTracking(context, trackingMode, selectedSessionType)
+                        onNavigateToTracking()
+                    }) { Text("Continue anyway") }
+                }
+            )
         }
 
         Spacer(modifier = Modifier.height(40.dp))

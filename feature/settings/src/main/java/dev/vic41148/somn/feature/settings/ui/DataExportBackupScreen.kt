@@ -37,13 +37,22 @@ fun DataExportBackupScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(exportStatus) {
-        exportStatus?.let { snackbarHostState.showSnackbar(it) }
+        exportStatus?.let {
+            snackbarHostState.showSnackbar(it)
+            viewModel.clearExportStatus()
+        }
     }
     // Recovery key and passphrase fields live here: no screenshots or switcher thumbnail.
     dev.vic41148.somn.core.ui.components.SecureScreen()
     LaunchedEffect(importStatus) {
-        importStatus?.let { snackbarHostState.showSnackbar(it) }
+        importStatus?.let {
+            snackbarHostState.showSnackbar(it)
+            viewModel.clearImportStatus()
+        }
     }
+    val saveKeyLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri -> if (uri != null) viewModel.saveRecoveryKeyToFile(context, uri) }
 
     Scaffold(
         topBar = {
@@ -203,6 +212,13 @@ fun DataExportBackupScreen(
                             TextButton(onClick = { viewModel.dismissRecoveryKey() }) {
                                 Text("I saved it")
                             }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = {
+                                saveKeyLauncher.launch("somn-recovery-key.txt")
+                            }) {
+                                Text("Save to file…")
+                            }
                         }
                     )
                 }
@@ -216,7 +232,9 @@ fun DataExportBackupScreen(
 
                 Text(
                     text = "Replace everything on this device with the contents of a backup file. " +
-                        "The app re-arms the restored alarms automatically on the next app start.",
+                        "Sessions recorded after that backup are discarded, so a copy of the " +
+                        "current data is saved first. The app re-arms the restored alarms " +
+                        "automatically on the next app start.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 4.dp)
@@ -237,8 +255,10 @@ fun DataExportBackupScreen(
                         text = {
                             Column {
                                 Text(
-                                    "This replaces all sleep data on this device. Enter your recovery " +
-                                        "key if the backup is encrypted. Leave the field blank if the backup is not encrypted."
+                                    "This replaces all sleep data on this device. Sessions recorded " +
+                                        "after this backup will be lost. A portable copy of your current " +
+                                        "data is saved automatically first. Enter your recovery key if " +
+                                        "the backup is encrypted; leave it blank for a plaintext backup."
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
                                 OutlinedTextField(

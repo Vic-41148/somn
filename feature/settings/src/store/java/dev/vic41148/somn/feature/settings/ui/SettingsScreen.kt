@@ -63,6 +63,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import kotlinx.coroutines.flow.flowOf
 import zxingcpp.BarcodeReader
 import dev.vic41148.somn.core.domain.haptic.HapticsIntensity
 import dev.vic41148.somn.core.domain.model.HealthConnectStatus
@@ -95,6 +98,14 @@ fun SettingsScreen(
     val menoAnswers by viewModel.menoAnswers.collectAsState()
     val exportStatus by viewModel.exportStatus.collectAsState()
     val importStatus by viewModel.importStatus.collectAsState()
+    val nasSyncWorkId by viewModel.nasSyncWorkId.collectAsState()
+    // The work id lives in the ViewModel, so this survives config changes instead of
+    // re-guessing "the latest tagged job" among the whole WorkManager history (F4).
+    val nasWorkInfoFlow = remember(nasSyncWorkId) {
+        nasSyncWorkId?.let { WorkManager.getInstance(context).getWorkInfoByIdFlow(it) }
+            ?: flowOf(null as WorkInfo?)
+    }
+    val nasWorkInfo by nasWorkInfoFlow.collectAsState(initial = null)
     val clipDeletionStatus by viewModel.clipDeletionStatus.collectAsState()
     val haptics = LocalHaptics.current
 
@@ -112,13 +123,19 @@ fun SettingsScreen(
     // scrolling layout - easy to miss, never dismissed itself, no action. Snackbars instead.
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(exportStatus) {
-        exportStatus?.let { snackbarHostState.showSnackbar(it) }
+        exportStatus?.let {
+            snackbarHostState.showSnackbar(it)
+            viewModel.clearExportStatus()
+        }
     }
     LaunchedEffect(importStatus) {
         importStatus?.let { snackbarHostState.showSnackbar(it) }
     }
     LaunchedEffect(settings.nasTestResult) {
-        settings.nasTestResult?.let { snackbarHostState.showSnackbar(it) }
+        settings.nasTestResult?.let {
+            snackbarHostState.showSnackbar(it)
+            viewModel.clearNasTestResult()
+        }
     }
     LaunchedEffect(clipDeletionStatus) {
         clipDeletionStatus?.let {
@@ -147,12 +164,27 @@ fun SettingsScreen(
         var nasHostInput by rememberSaveable { mutableStateOf(settings.nasHost) }
         var nasPortInput by rememberSaveable { mutableStateOf(settings.nasPort.toString()) }
         var nasPasswordInput by remember { mutableStateOf("") }
+        // Username and Path get the same local buffer as Host/Port/Password: binding them
+        // straight to the async DataStore value makes each keystroke race the encrypted
+        // write, so characters are dropped and the cursor snaps to the end (K1/F1, K1/F2).
+        var nasUsernameInput by rememberSaveable { mutableStateOf(settings.nasUsername) }
+        var nasPathInput by rememberSaveable { mutableStateOf(settings.nasPath) }
     // Settings load asynchronously, so on a cold open the field can be composed before
     // DataStore emits the saved host. Adopt the stored value only while the field is still
     // untouched, so it never overwrites a host the user is typing.
     LaunchedEffect(settings.nasHost) {
         if (nasHostInput.isEmpty() && settings.nasHost.isNotEmpty()) {
             nasHostInput = settings.nasHost
+        }
+    }
+    LaunchedEffect(settings.nasUsername) {
+        if (nasUsernameInput.isEmpty() && settings.nasUsername.isNotEmpty()) {
+            nasUsernameInput = settings.nasUsername
+        }
+    }
+    LaunchedEffect(settings.nasPath) {
+        if (nasPathInput.isEmpty() && settings.nasPath.isNotEmpty()) {
+            nasPathInput = settings.nasPath
         }
     }
     val launcher = rememberLauncherForActivityResult(
@@ -192,8 +224,10 @@ fun SettingsScreen(
     val showWindDown = settingMatches("Wind-Down Toolkit", "wind down", "wind-down", "toolkit", "breathing", "relax", "cognitive", "ADHD", "cooldown")
     // Search matching alone is not enough for this section: showCycle is true for everyone when
     // no search is active, which used to render an empty card for male / NOT_SPECIFIED profiles (#116).
-    val hasCycleProfile = profile.hasCycleProfile()
-    val showCycleSection = showCycle && hasCycleProfile
+    // The only body content today is the menopause check-in, so gate the card on that
+    // content instead of any cycle profile. The broader gate left an empty
+    // "Cycle & hormones" card for cycling/pregnant profiles (K4/F7).
+    val showCycleSection = showCycle && profile?.showMenopauseFeatures == true
     val anySectionVisible = showSleepTarget || showRecovery || showCycleSection ||
         showHaptics || showAbout || showAppearance || showWakeVerify || showSnore ||
         showSleepTalk || showDeleteData || showSensor || showBattery || showOversleep ||
@@ -993,8 +1027,11 @@ fun SettingsScreen(
                                 modifier = Modifier.weight(0.3f)
                             )
                             OutlinedTextField(
-                                value = settings.nasPath,
-                                onValueChange = { viewModel.updateNasPath(it) },
+                                value = nasPathInput,
+                                onValueChange = {
+                                    nasPathInput = it
+                                    viewModel.updateNasPath(it)
+                                },
                                 label = { Text("Path") },
                                 singleLine = true,
                                 modifier = Modifier.weight(0.7f)
@@ -1022,8 +1059,11 @@ fun SettingsScreen(
 
                         // Username
                         OutlinedTextField(
-                            value = settings.nasUsername,
-                            onValueChange = { viewModel.updateNasUsername(it) },
+                            value = nasUsernameInput,
+                            onValueChange = {
+                                nasUsernameInput = it
+                                viewModel.updateNasUsername(it)
+                            },
                             label = { Text("Username") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
@@ -1064,6 +1104,45 @@ fun SettingsScreen(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text("Sync Now")
+                            }
+                        }
+
+                        // Minimal progress/completion feedback. Before this, Sync Now only
+                        // produced a one-shot snackbar and the upload was invisible (K2/F4).
+                        nasWorkInfo?.let { info ->
+                            val label = when (info.state) {
+                                WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> "Sync queued…"
+                                WorkInfo.State.RUNNING -> "Syncing…"
+                                WorkInfo.State.SUCCEEDED -> "Sync complete"
+                                WorkInfo.State.FAILED, WorkInfo.State.CANCELLED ->
+                                    "Sync failed — check the server log"
+                                else -> null
+                            }
+                            if (label != null) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (info.state == WorkInfo.State.ENQUEUED ||
+                                        info.state == WorkInfo.State.BLOCKED ||
+                                        info.state == WorkInfo.State.RUNNING
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                    }
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (info.state == WorkInfo.State.FAILED ||
+                                            info.state == WorkInfo.State.CANCELLED
+                                        ) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
                             }
                         }
 

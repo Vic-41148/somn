@@ -48,17 +48,31 @@ class BackupRepository @Inject constructor(
     }
 
     sealed interface RestoreResult {
-        /** DB replaced on disk. The process must restart before Room is reopened. */
-        data object SuccessRestartRequired : RestoreResult
+        /**
+         * DB replaced on disk. The process must restart before Room is reopened.
+         * [preRestoreSnapshot] names where the automatic safety copy of the old data went
+         * (a backup-folder file name or an app-cache path), or null if it could not be written.
+         */
+        data class SuccessRestartRequired(val preRestoreSnapshot: String? = null) : RestoreResult
         data class Failure(val message: String) : RestoreResult
     }
 
-    suspend fun performSilentBackup() = withContext(Dispatchers.IO) {
-        val backupUriStr = preferencesRepository.backupUri.first() ?: return@withContext
+    sealed interface BackupResult {
+        data object Success : BackupResult
+        data object NoTarget : BackupResult
+        data class Failure(val message: String) : BackupResult
+    }
+
+    suspend fun performSilentBackup(): BackupResult = withContext(Dispatchers.IO) {
+        // Every early return now reports *why* nothing was written. The old version returned
+        // Unit, so a missing folder / revoked grant / failed write still produced a green
+        // "Backup successful!" and the newest night silently went missing (K9/F14).
+        val backupUriStr = preferencesRepository.backupUri.first()
+            ?: return@withContext BackupResult.NoTarget
         val uri = Uri.parse(backupUriStr)
         val documentTree = DocumentFile.fromTreeUri(context, uri)
         if (documentTree == null || !documentTree.canWrite()) {
-            return@withContext
+            return@withContext BackupResult.Failure("the backup folder is not writable")
         }
 
         // Fold the write-ahead log into the main DB file first. Without this the copy below is a
@@ -67,40 +81,52 @@ class BackupRepository @Inject constructor(
         checkpointWal()
 
         val dbFile = databaseFile()
-        if (dbFile.exists()) {
-            val passphrase = preferencesRepository.getBackupPassphrase()
-            if (passphrase != null) {
-                val kek = portableCrypto.deriveKek(passphrase.toCharArray())
-                // Envelope a plaintext export, never the live ciphertext file: the envelope
-                // must restore on installs holding a different database key.
-                val plain = File.createTempFile("backup-plain", ".db", context.cacheDir)
-                try {
-                    exportDecryptedDatabase(plain)
-                    writeToDocumentTree(documentTree, DB_BACKUP_NAME_ENCRYPTED) { output ->
-                        plain.inputStream().use { portableCrypto.encrypt(it, output, kek) }
-                    }
-                } finally {
-                    plain.delete()
-                }
-                // Drop any plaintext copy left by a pre-passphrase backup so the two do not diverge.
-                documentTree.findFile(DB_BACKUP_NAME)?.delete()
-            } else {
-                // No passphrase yet, keep the existing plaintext behaviour rather than silently
-                // skipping the backup entirely. Restore still works. Off-site sync stays disabled.
-                writeToDocumentTree(documentTree, DB_BACKUP_NAME) { output ->
-                    dbFile.inputStream().use { it.copyTo(output) }
-                }
-            }
-        } else {
+        if (!dbFile.exists()) {
             Log.w(TAG, "Database file missing at ${dbFile.path}. Nothing to back up")
+            return@withContext BackupResult.Failure("the database file is missing")
+        }
+
+        val passphrase = preferencesRepository.getBackupPassphrase()
+        if (passphrase != null) {
+            val kek = portableCrypto.deriveKek(passphrase.toCharArray())
+            // Envelope a plaintext export, never the live ciphertext file: the envelope
+            // must restore on installs holding a different database key.
+            val plain = File.createTempFile("backup-plain", ".db", context.cacheDir)
+            try {
+                exportDecryptedDatabase(plain)
+                val written = writeToDocumentTree(documentTree, DB_BACKUP_NAME_ENCRYPTED) { output ->
+                    plain.inputStream().use { portableCrypto.encrypt(it, output, kek) }
+                }
+                if (!written || !documentStartsWithMagic(documentTree, DB_BACKUP_NAME_ENCRYPTED)) {
+                    return@withContext BackupResult.Failure("the encrypted backup was not written")
+                }
+            } finally {
+                plain.delete()
+            }
+            // Drop any plaintext copy left by a pre-passphrase backup so the two do not diverge.
+            documentTree.findFile(DB_BACKUP_NAME)?.delete()
+        } else {
+            // No passphrase yet, keep the existing plaintext behaviour rather than silently
+            // skipping the backup entirely. Restore still works. Off-site sync stays disabled.
+            val written = writeToDocumentTree(documentTree, DB_BACKUP_NAME) { output ->
+                dbFile.inputStream().use { it.copyTo(output) }
+            }
+            if (!written || documentLength(documentTree, DB_BACKUP_NAME) <= 0L) {
+                return@withContext BackupResult.Failure("the backup was not written")
+            }
         }
 
         val prefsFile = File(context.filesDir, PREFS_RELATIVE_PATH)
         if (prefsFile.exists()) {
-            writeToDocumentTree(documentTree, PREFS_BACKUP_NAME) { output ->
+            val prefsWritten = writeToDocumentTree(documentTree, PREFS_BACKUP_NAME) { output ->
                 prefsFile.inputStream().use { it.copyTo(output) }
             }
+            if (!prefsWritten) {
+                return@withContext BackupResult.Failure("the preferences backup was not written")
+            }
         }
+
+        BackupResult.Success
     }
 
     /**
@@ -174,38 +200,37 @@ class BackupRepository @Inject constructor(
 
             val key = keyManager.getOrCreatePassphrase()
             val target = databaseFile()
-            if (looksLikeSqlite(staging)) {
-                if (!keyManager.passesIntegrityCheck(staging, null)) {
-                    return@withContext RestoreResult.Failure(
-                        "Backup failed its integrity check and was not restored"
-                    )
-                }
-                // Only now is it safe to touch the live database.
-                checkpointWal()
-                database.close()
-                keyManager.importPlaintextCopy(staging)
-            } else if (keyManager.isEncryptedSQLite(staging, key)) {
-                // Raw ciphertext backup from this install (no-passphrase backups copy the live
-                // file). It only opens with this install's key.
-                if (!keyManager.passesIntegrityCheck(staging, key)) {
-                    return@withContext RestoreResult.Failure(
-                        "Backup failed its integrity check and was not restored"
-                    )
-                }
-                checkpointWal()
-                database.close()
-                staging.copyTo(target, overwrite = true)
-                // The old -wal/-shm describe the *previous* database and would corrupt the restored one.
-                File("${target.path}-wal").delete()
-                File("${target.path}-shm").delete()
-            } else {
+            val plaintextBackup = looksLikeSqlite(staging)
+            val rawCiphertextBackup = !plaintextBackup && keyManager.isEncryptedSQLite(staging, key)
+            if (!plaintextBackup && !rawCiphertextBackup) {
                 return@withContext RestoreResult.Failure(
                     "This file is not a readable Somn backup"
                 )
             }
+            if (!keyManager.passesIntegrityCheck(staging, if (plaintextBackup) null else key)) {
+                return@withContext RestoreResult.Failure(
+                    "Backup failed its integrity check and was not restored"
+                )
+            }
 
-            Log.i(TAG, "Database restored")
-            RestoreResult.SuccessRestartRequired
+            // Only now is it safe to touch the live database. Keep a copy of the current data
+            // first: a replace discards every session recorded after the chosen backup (K7/F13).
+            val preRestoreSnapshot = writePreRestoreSnapshot()
+            checkpointWal()
+            database.close()
+            if (plaintextBackup) {
+                keyManager.importPlaintextCopy(staging)
+            } else {
+                // Raw ciphertext backup from this install (no-passphrase backups copy the live
+                // file). It only opens with this install's key.
+                staging.copyTo(target, overwrite = true)
+                // The old -wal/-shm describe the *previous* database and would corrupt the restored one.
+                File("${target.path}-wal").delete()
+                File("${target.path}-shm").delete()
+            }
+
+            Log.i(TAG, "Database restored (pre-restore snapshot: ${preRestoreSnapshot ?: "none"})")
+            RestoreResult.SuccessRestartRequired(preRestoreSnapshot)
         } catch (e: Exception) {
             Log.e(TAG, "Restore failed (${e.javaClass.simpleName})")
             RestoreResult.Failure(e.message ?: "Restore failed")
@@ -251,6 +276,62 @@ class BackupRepository @Inject constructor(
         }
 
     /**
+     * Saves a portable copy of the current database before a destructive restore.
+     *
+     * Prefers the user's selected backup folder so the snapshot is restorable through the
+     * app's own file picker; falls back to the app cache. Returns a human-readable location
+     * for the success message, or null when no copy could be written.
+     */
+    suspend fun writePreRestoreSnapshot(): String? = withContext(Dispatchers.IO) {
+        try {
+            checkpointWal()
+            val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
+                .format(java.util.Date())
+            val passphrase = preferencesRepository.getBackupPassphrase()
+            val name = if (passphrase != null) {
+                "somn-pre-restore-$stamp.db.enc"
+            } else {
+                "somn-pre-restore-$stamp.db"
+            }
+            val kek = passphrase?.let { portableCrypto.deriveKek(it.toCharArray()) }
+
+            val tree = preferencesRepository.backupUri.first()
+                ?.let { DocumentFile.fromTreeUri(context, Uri.parse(it)) }
+                ?.takeIf { it.canWrite() }
+            if (tree != null) {
+                val plain = File.createTempFile("pre-restore-plain", ".db", context.cacheDir)
+                try {
+                    exportDecryptedDatabase(plain)
+                    val written = writeToDocumentTree(tree, name) { output ->
+                        if (kek != null) {
+                            plain.inputStream().use { portableCrypto.encrypt(it, output, kek) }
+                        } else {
+                            plain.inputStream().use { it.copyTo(output) }
+                        }
+                    }
+                    if (written) {
+                        return@withContext "your backup folder ($name)"
+                    }
+                } finally {
+                    plain.delete()
+                }
+            }
+
+            val dir = File(context.cacheDir, "pre-restore").apply { mkdirs() }
+            val dest = File(dir, name)
+            if (kek != null) {
+                writeEncryptedDatabaseSnapshot(dest, kek)
+            } else {
+                exportDecryptedDatabase(dest)
+            }
+            dest.absolutePath
+        } catch (e: Exception) {
+            Log.e(TAG, "Pre-restore snapshot failed", e)
+            null
+        }
+    }
+
+    /**
      * Merges the write-ahead log into the main database file so a plain file copy is a complete,
      * consistent snapshot.
      */
@@ -286,14 +367,59 @@ class BackupRepository @Inject constructor(
         tree: DocumentFile,
         destName: String,
         write: (java.io.OutputStream) -> Unit
-    ) {
-        try {
+    ): Boolean {
+        return try {
             val destDoc = tree.findFile(destName)
                 ?: tree.createFile("application/octet-stream", destName)
-                ?: return
-            context.contentResolver.openOutputStream(destDoc.uri, "wt")?.use(write)
+            if (destDoc == null) {
+                Log.e(TAG, "Could not create $destName in the backup tree")
+                false
+            } else {
+                val stream = context.contentResolver.openOutputStream(destDoc.uri, "wt")
+                if (stream == null) {
+                    Log.e(TAG, "Could not open $destName for writing")
+                    false
+                } else {
+                    stream.use(write)
+                    true
+                }
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed writing to backup tree (${e.javaClass.simpleName})")
+            false
+        }
+    }
+
+    /** Length of a just-written document, 0 when it is missing or unreadable. */
+    private fun documentLength(tree: DocumentFile, destName: String): Long =
+        try {
+            tree.findFile(destName)?.length() ?: 0L
+        } catch (e: Exception) {
+            Log.e(TAG, "Could not stat $destName (${e.javaClass.simpleName})")
+            0L
+        }
+
+    /** Re-opens a just-written encrypted backup and checks its SOMNBAK1 magic. */
+    private fun documentStartsWithMagic(tree: DocumentFile, destName: String): Boolean {
+        return try {
+            val doc = tree.findFile(destName)
+            if (doc == null) {
+                false
+            } else {
+                context.contentResolver.openInputStream(doc.uri)?.use { input ->
+                    val prefix = ByteArray(8)
+                    var offset = 0
+                    while (offset < prefix.size) {
+                        val read = input.read(prefix, offset, prefix.size - offset)
+                        if (read <= 0) break
+                        offset += read
+                    }
+                    offset == prefix.size && portableCrypto.isPortableEnvelope(prefix)
+                } ?: false
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Could not verify $destName (${e.javaClass.simpleName})")
+            false
         }
     }
 }

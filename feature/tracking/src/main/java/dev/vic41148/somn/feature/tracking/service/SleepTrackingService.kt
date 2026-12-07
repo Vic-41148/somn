@@ -33,6 +33,7 @@ import dev.vic41148.somn.feature.alarm.receiver.AlarmReceiver
 import dev.vic41148.somn.feature.alarm.service.AlarmService
 import dev.vic41148.somn.core.audio.sensor.AccelerometerCollector
 import dagger.hilt.android.AndroidEntryPoint
+import dev.vic41148.somn.feature.tracking.buildCompletedSession
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -65,6 +66,7 @@ class SleepTrackingService : Service() {
     @Inject lateinit var preferencesRepository: SomnPreferencesRepository
     @Inject lateinit var yamnetModelRepository: YamnetModelRepository
     @Inject lateinit var audioClipStore: dev.vic41148.somn.core.data.audio.AudioClipStore
+    @Inject lateinit var userProfileRepository: dev.vic41148.somn.core.data.repository.UserProfileRepository
 
     private var snoreNudgeEnabled = true
 
@@ -124,6 +126,10 @@ class SleepTrackingService : Service() {
         const val NOTIFICATION_ID = 1001
         const val ACTION_START    = "dev.vic41148.somn.action.START_TRACKING"
         const val ACTION_STOP     = "dev.vic41148.somn.action.STOP_TRACKING"
+        // Marks the notification-only stop path. The ViewModel's Wake Up path sends ACTION_STOP
+        // without it and owns finalization itself; without this flag the service would finalize
+        // the same session concurrently (F15).
+        const val EXTRA_FINALIZE_ON_STOP = "dev.vic41148.somn.extra.FINALIZE_ON_STOP"
         const val EXTRA_SESSION_ID    = "session_id"
         const val EXTRA_TRACKING_MODE = "tracking_mode"
         // Tapping the ongoing tracking notification opens MainActivity with this extra set, so
@@ -236,14 +242,32 @@ class SleepTrackingService : Service() {
                 }
             }
             ACTION_STOP -> {
-                // The ViewModel stopTracking() writes the held-back final epoch itself, so the
-                // service must not flush here. Doing so with runBlocking on the main thread used
-                // to wedge Room executors while the ViewModel ran concurrent queries. The flag
-                // tells onDestroy not to flush either, keeping the VM path fully deterministic.
+                // Capture before stopTracking() clears them. The notification action is a real
+                // stop path with no live ViewModel, so we must finalize the session here or the
+                // night stays isCompleted=0 and never appears in History/export (F15). The
+                // ViewModel's Wake Up path omits EXTRA_FINALIZE_ON_STOP and finalizes itself.
+                val finalizeHere = intent.getBooleanExtra(EXTRA_FINALIZE_ON_STOP, false)
+                val sessionId = _currentSessionId.value
+                val avgBrpm = _currentAvgBrpm.value
+                val finalEpoch = _finalEpoch.value
                 stopViaActionStop = true
                 stopTracking(flushFinalEpochHere = false)
                 stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                if (!finalizeHere) {
+                    stopSelf()
+                    return START_STICKY
+                }
+                // Independent scope: onDestroy() cancels serviceScope, so this work would die
+                // with it if launched there.
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                    try {
+                        finalizeSessionAfterStop(sessionId, avgBrpm, finalEpoch)
+                    } catch (e: Exception) {
+                        android.util.Log.e("SleepTrackingService", "Failed to finalize on ACTION_STOP", e)
+                    } finally {
+                        stopSelf()
+                    }
+                }
             }
         }
         return START_STICKY
@@ -663,6 +687,7 @@ class SleepTrackingService : Service() {
         // user until the timer runs out - expose the STOP action the service already handles.
         val stopIntent = android.content.Intent(this, SleepTrackingService::class.java).apply {
             action = ACTION_STOP
+            putExtra(EXTRA_FINALIZE_ON_STOP, true)
         }
         val stopPendingIntent = PendingIntent.getService(
             this,
@@ -683,6 +708,55 @@ class SleepTrackingService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    /**
+     * Finalizes a session stopped via the notification action. This mirrors the ViewModel's
+     * stop path so a notification STOP doesn't leave an orphaned isCompleted=0 session (F15).
+     * Runs best-effort on a background scope; the service has already left the foreground.
+     */
+    private suspend fun finalizeSessionAfterStop(
+        sessionId: Long?,
+        avgBrpm: Float?,
+        finalEpoch: SleepEpoch?
+    ) {
+        val id = sessionId ?: return
+        val session = sleepRepository.getActiveSession() ?: return
+        if (session.id != id) return
+
+        if (finalEpoch != null) {
+            sleepRepository.insertEpoch(finalEpoch)
+            _finalEpoch.value = null
+        }
+
+        val epochs = sleepRepository.getEpochs(session.id)
+        val now = System.currentTimeMillis()
+        val audioEvents = sleepRepository.getAudioEvents(session.id)
+        val targetSleepMinutes = ((userProfileRepository.getProfile()?.targetSleepHours ?: 8.0f) * 60).toInt()
+        val oversleepThresholdMinutes = preferencesRepository.oversleepThresholdMinutes.first()
+
+        val completedSession = buildCompletedSession(
+            session = session,
+            epochs = epochs,
+            coughCount = audioEvents.count { it.type == dev.vic41148.somn.core.domain.model.AudioEventType.COUGH },
+            endTimeMillis = now,
+            avgBrpm = avgBrpm,
+            isPartial = false,
+            targetSleepMinutes = targetSleepMinutes,
+            oversleepThresholdMinutes = oversleepThresholdMinutes
+        )
+
+        val score = dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase()(completedSession)
+        sleepRepository.completeSession(completedSession.copy(sleepScore = score.totalScore))
+
+        try {
+            val request = androidx.work.OneTimeWorkRequestBuilder<dev.vic41148.somn.core.data.backup.NasSyncWorker>()
+                .addTag(dev.vic41148.somn.core.data.backup.NasSyncWorker.TAG)
+                .build()
+            androidx.work.WorkManager.getInstance(applicationContext).enqueue(request)
+        } catch (e: Exception) {
+            android.util.Log.e("SleepTrackingService", "Failed to enqueue NAS sync after notification stop", e)
+        }
+    }
 
     override fun onDestroy() {
         // When the stop came via ACTION_STOP, the ViewModel owns the final-epoch flush - flushing
