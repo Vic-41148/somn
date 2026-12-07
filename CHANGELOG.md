@@ -9,6 +9,7 @@ the tag — keep section headers unique and tag-containing (for example
 
 ## Somn v0.2.2 — portable NAS backup & Health Connect fixes
 
+- **Weekly Rhythm files sleep under the wake day.** Sessions that cross midnight are now grouped by the morning they end (main sleep only), so an overnight session no longer shows as "no data" on the wake day or hides an earlier same-day session. Fixes #143.
 - **NAS backup restores after reinstall.** The uploaded snapshot is now a plaintext database export encrypted with the recovery key, not the device-bound SQLCipher file, so it opens after a wipe, a reinstall, or on a new phone. The settings copy now says the same.
 - **LiteRT 1.0.1.** The audio runtime no longer pulls `com.google.android.play:ai-delivery`, so the store build has no Play/GMS/Firebase artifacts. This replaces the previous LiteRT pin and its dependency exclude.
 - **BODY_SENSORS removed.** Sleep tracking uses the raw accelerometer, which needs no runtime permission; onboarding no longer asks for Body Sensors, and the foreground service uses the microphone or special-use type.
