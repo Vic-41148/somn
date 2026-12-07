@@ -34,46 +34,36 @@ GitHub-release install (and vice versa).
    The first build verifies Gradle 9.9.0 resolution and AGP's SDK download for
    `compileSdk 36`; both are known-good on the current buildserver.
 4. Open a new MR with the repository's app-inclusion template. Do not reopen
-   !56893. In the MR, explain `AutoUpdateMode: None` / `UpdateCheckMode: None` for
-   v0.2.1 (see below) and the `scanignore` reason.
+   !56893. The recipe targets v0.2.2 with tag-based update checks and no `scanignore`
+   (see below).
 
 ## Releasing a new version
 
-The current submission targets v0.2.1 (versionCode 2001), the first release whose
-version comes from `version.properties`. Keeping the version in a checked-in file
-rather than `git describe` is what makes tarball and reproducible builds match.
+The current submission targets v0.2.2 (versionCode 2002). Versioning comes from
+`version.properties`, which keeps the version in a checked-in file rather than
+`git describe`, so tarball and reproducible builds match.
 
-v0.2.1 stays on `AutoUpdateMode: None` / `UpdateCheckMode: None`: `versionCode` is
-computed in `app/build.gradle.kts` as `major * 1_000_000 + minor * 1_000 + patch`
-and is not a literal that `fdroid checkupdates` can read out of `version.properties`.
+v0.2.2 switched the recipe to tag-based update checks:
 
-### v0.2.2 and later
+```yaml
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
+UpdateCheckData: version.properties|versionCode=(\d+)|.|versionName=(.+)
+```
 
-1. Add a literal `versionCode=` line to `version.properties`, and assert in
-   `app/build.gradle.kts` that it matches the computed value (fail the build on a
-   mismatch) so the two cannot drift.
-2. Add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`. `2001.txt`
-   was missing for v0.2.1; start with `2002.txt`.
-3. Switch the fdroiddata recipe to auto update:
+The `.` reuses `version.properties` as the source for `versionName`, so both values
+come from that one file. `v0.2.1` had no literal `versionCode` there, so it stayed on
+`None`; that is no longer the case.
 
-   ```yaml
-   AutoUpdateMode: Version
-   UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
-   UpdateCheckData: version.properties|versionCode=(\d+)|.|versionName=(.+)
-   ```
+For every later release:
 
-   The `.` reuses `version.properties` as the source for `versionName`, so both
-   values come from that one file.
-4. Run `fdroid checkupdates dev.vic41148.somn` locally and confirm it finds the tag
-   and the new `versionCode` before opening the MR.
-
-After tagging, add a new `Builds` entry and bump `CurrentVersion` /
-`CurrentVersionCode`:
-
-- `versionName` → the tag without `v` (for example `0.2.2`);
-- `versionCode` → the literal from `version.properties`.
-
-Keep `commit:` on the immutable tag commit SHA.
+1. Bump both lines in `version.properties` and add
+   `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`.
+2. Run `fdroid checkupdates dev.vic41148.somn` locally and confirm it finds the tag
+   and the new `versionCode`.
+3. Replace the single `Builds` entry with the new tag's `versionName`,
+   `versionCode` and immutable commit SHA, and bump `CurrentVersion` /
+   `CurrentVersionCode`. Keep only the latest version in the MR.
 
 Before announcing a release:
 
@@ -85,12 +75,10 @@ Before announcing a release:
 
 ## Notes for reviewers
 
-- `scanignore` on `core/audio/build.gradle.kts` is for the SUSS "Google Play Core"
-  signature entry matching `com.google.ai.edge.litert:litert(-api)?:2`. At
-  `54f4c795` (the `v0.2.1` tag) the store runtime classpath resolves
-  `com.google.ai.edge.litert:litert:2.1.5` as its only LiteRT artifact and contains
-  no `com.google.android.play`, `play-services`, `firebase`, `crashlytics`,
-  `sentry` or `mlkit` artifacts; `ai-delivery` is excluded in that file.
+- v0.2.2 uses LiteRT 1.0.1, which has no
+  `com.google.android.play:ai-delivery` dependency, so no `scanignore` is needed.
+  `BODY_SENSORS` is also removed: sleep stages come from the accelerometer, which
+  needs no permission. The store APK's DEX contains no Play/GMS/Firebase classes.
 - `model/yamnet.tflite` is a source-tree test fixture (Apache-2.0); it is not
   packaged. If the binary scanner objects, `scandelete` it — the release build does
   not read it.
