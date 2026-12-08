@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,6 +53,14 @@ fun TrackingScreen(
     val trackingState       by viewModel.trackingState.collectAsState()
     val isSonar             = activeMode == TrackingMode.SONAR
     val isCalibrating       = isSonar && calibrationState == SonarCollector.SonarCalibrationState.CALIBRATING
+    // Audio features are silently absent when RECORD_AUDIO is denied; say it on the live
+    // screen instead of letting the morning report look like a quiet night (K6/F9).
+    val micGranted = remember {
+        androidx.core.content.ContextCompat.checkSelfPermission(
+            context,
+            android.Manifest.permission.RECORD_AUDIO
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
 
     // Back must never strand a live session. Popping this screen mid-tracking dumps the user
     // back on Home with a running foreground service and no in-app way to stop it (the Home
@@ -60,6 +69,24 @@ fun TrackingScreen(
     // alarm firing screen's BackHandler {}. Once tracking ends (Wake Up, or the service stops
     // via smart-alarm wake) the back stack unlocks again.
     BackHandler(enabled = trackingState == TrackingState.TRACKING) { }
+
+    // The notification Stop action finalizes the session in the service (F15) but does not
+    // navigate this screen. When tracking drops to IDLE after we have observed it running,
+    // leave the screen the same way the Wake Up button does.
+    var lastActiveSessionId by remember { mutableStateOf<Long?>(null) }
+    var hasSeenTracking by remember { mutableStateOf(false) }
+    var handledStop by remember { mutableStateOf(false) }
+    LaunchedEffect(activeSession?.id) {
+        activeSession?.id?.let { lastActiveSessionId = it }
+    }
+    LaunchedEffect(trackingState) {
+        if (trackingState == TrackingState.TRACKING) hasSeenTracking = true
+        if (hasSeenTracking && !handledStop && trackingState == TrackingState.IDLE) {
+            val id = lastActiveSessionId ?: return@LaunchedEffect
+            handledStop = true
+            onTrackingStopped(id)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -115,6 +142,17 @@ fun TrackingScreen(
             )
         }
 
+        if (!micGranted) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "Microphone is off — audio events, snoring and breathing " +
+                    "analysis are disabled for this session.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Center
+            )
+        }
+
         Spacer(modifier = Modifier.height(40.dp))
 
         // It is isolated in its own composable with its own 1Hz-ticking state. The per-second
@@ -153,10 +191,11 @@ fun TrackingScreen(
         // Stop button
         FilledTonalButton(
             onClick = {
+                if (handledStop) return@FilledTonalButton
+                val sessionId = activeSession?.id ?: lastActiveSessionId
+                handledStop = true
                 viewModel.stopTracking(context)
-                activeSession?.let { session ->
-                    onTrackingStopped(session.id)
-                }
+                sessionId?.let { onTrackingStopped(it) }
             },
             modifier = Modifier.size(width = 200.dp, height = 56.dp)
         ) {

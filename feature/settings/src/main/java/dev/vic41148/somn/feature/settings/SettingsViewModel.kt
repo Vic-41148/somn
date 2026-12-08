@@ -19,9 +19,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.stateIn
@@ -290,11 +293,21 @@ class SettingsViewModel @Inject constructor(
     fun saveMenoAnswers(answers: List<Int>) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             preferencesRepository.saveMenoAnswers(answers)
+            // Tell the screen the write actually landed so Save is not a silent no-op (K5/F8).
+            _menoSaved.emit(Unit)
         }
     }
 
+    private val _menoSaved = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val menoSaved: SharedFlow<Unit> = _menoSaved.asSharedFlow()
+
     private val _exportStatus = MutableStateFlow<String?>(null)
     val exportStatus: StateFlow<String?> = _exportStatus.asStateFlow()
+
+    // The single most recent manual NAS sync job, so the UI can show queued/running/done
+    // for that job rather than guessing among every historical tagged work request (K2/F4).
+    private val _nasSyncWorkId = MutableStateFlow<java.util.UUID?>(null)
+    val nasSyncWorkId: StateFlow<java.util.UUID?> = _nasSyncWorkId.asStateFlow()
 
     private val _clipDeletionStatus = MutableStateFlow<String?>(null)
     val clipDeletionStatus: StateFlow<String?> = _clipDeletionStatus.asStateFlow()
@@ -594,6 +607,37 @@ class SettingsViewModel @Inject constructor(
     }
 
     /**
+     * Writes the just-shown recovery key to a user-picked file. The key is the only way to
+     * open encrypted backups; until now it existed only on screen (K/F10).
+     */
+    fun saveRecoveryKeyToFile(context: Context, uri: android.net.Uri) {
+        val key = _newRecoveryKey.value ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val text = buildString {
+                appendLine("Somn recovery key")
+                appendLine()
+                appendLine(key)
+                appendLine()
+                appendLine("Keep this file somewhere safe. Anyone with this key can read your")
+                appendLine("encrypted Somn backups. Without it the backups cannot be opened.")
+            }
+            val ok = try {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(text.toByteArray(Charsets.UTF_8))
+                } != null
+            } catch (e: Exception) {
+                android.util.Log.e("SettingsViewModel", "Failed to write recovery key file", e)
+                false
+            }
+            _exportStatus.value = if (ok) {
+                "Recovery key saved to file"
+            } else {
+                "Could not save the recovery key file"
+            }
+        }
+    }
+
+    /**
      * Restores the database from [uri]. [passphrase] is required for encrypted backups. Leave null
      * for a plaintext one. On success the caller must restart the app, Room still holds the old file.
      */
@@ -602,7 +646,14 @@ class SettingsViewModel @Inject constructor(
             _exportStatus.value = "Restoring..."
             when (val result = backupRepository.restoreDatabase(uri, passphrase)) {
                 is BackupRepository.RestoreResult.SuccessRestartRequired -> {
-                    _exportStatus.value = "Restore complete. Restart Somn to load it."
+                    _exportStatus.value = buildString {
+                        append("Restore complete. Restart Somn to load it.")
+                        result.preRestoreSnapshot?.let {
+                            append(" Previous data saved to ")
+                            append(it)
+                            append(".")
+                        }
+                    }
                     _restartRequired.value = true
                 }
                 is BackupRepository.RestoreResult.Failure ->
@@ -615,8 +666,12 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             _exportStatus.value = "Backing up..."
             try {
-                backupRepository.performSilentBackup()
-                _exportStatus.value = "Backup successful!"
+                _exportStatus.value = when (val result = backupRepository.performSilentBackup()) {
+                    is BackupRepository.BackupResult.Success -> "Backup successful!"
+                    is BackupRepository.BackupResult.NoTarget -> "Backup failed: no backup folder selected"
+                    is BackupRepository.BackupResult.Failure ->
+                        "Backup failed: ${result.message}"
+                }
             } catch (e: Exception) {
                 _exportStatus.value = "Backup failed: ${e.message}"
             }
@@ -742,6 +797,16 @@ class SettingsViewModel @Inject constructor(
         _importStatus.value = null
     }
 
+    // A StateFlow does not re-emit an equal value, so without clearing, a second identical
+    // action result never reaches the snackbar (K2/F3).
+    fun clearExportStatus() {
+        _exportStatus.value = null
+    }
+
+    fun clearNasTestResult() {
+        _settings.value = _settings.value.copy(nasTestResult = null)
+    }
+
     // ── NAS ──────────────────────────────────────────────────────────
 
     fun updateNasEnabled(enabled: Boolean) {
@@ -809,6 +874,7 @@ class SettingsViewModel @Inject constructor(
             .addTag(NasSyncWorker.TAG)
             .build()
         WorkManager.getInstance(context).enqueue(request)
+        _nasSyncWorkId.value = request.id
         _exportStatus.value = "NAS sync queued"
     }
 

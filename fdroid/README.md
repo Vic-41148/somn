@@ -12,7 +12,7 @@ F-Droid builds `assembleStoreRelease` from the tag commit. The `store` flavor:
 
 - omits the self-updater and `REQUEST_INSTALL_PACKAGES`;
 - has no Google Play Services, Firebase, ML Kit or analytics on the runtime classpath;
-- ships the same universal APK as GitHub (`arm64-v8a` + `armeabi-v7a`), currently ~19 MB.
+- ships the same universal APK as GitHub (`arm64-v8a` + `armeabi-v7a`), currently ~16 MB.
 
 Once the app is accepted, the recipe's `Binaries:` and `AllowedAPKSigningKeys` mean
 F-Droid verifies that its build reproduces the published APK byte-for-byte and

@@ -97,7 +97,7 @@ class NasSyncWorker @AssistedInject constructor(
                 val encrypted = portableCrypto.encrypt(plainBytes, kek)
 
                 // Upload
-                val remoteName = "clips/${event.sessionId}/${clipFile.name}.enc"
+                val remoteName = NasRemotePaths.clip(event.sessionId, clipFile.name)
                 val uploaded = nasClient.upload(
                     config, remoteName,
                     ByteArrayInputStream(encrypted),
@@ -118,20 +118,13 @@ class NasSyncWorker @AssistedInject constructor(
         }
 
         // 4. Upload encrypted DB snapshot
-        val staging = File(applicationContext.cacheDir, "nas-db-snapshot.enc")
+        val staging = File.createTempFile("nas-db-snapshot", ".enc", applicationContext.cacheDir)
         try {
-            // Fold -wal into the main file, or the snapshot silently omits the most recent night.
-            backupRepository.checkpointWal()
-
             val dbFile = backupRepository.databaseFile()
             if (dbFile.exists()) {
-                // Encrypt to disk rather than memory: the upload API needs the ciphertext length up
-                // front, and a multi-year database is not something to hold twice on the heap.
-                dbFile.inputStream().use { input ->
-                    staging.outputStream().use { output ->
-                        portableCrypto.encrypt(input, output, kek)
-                    }
-                }
+                // Portable snapshot: a plaintext export enveloped under the recovery key, so it
+                // restores on a fresh install instead of requiring this device's Keystore key.
+                backupRepository.writeEncryptedDatabaseSnapshot(staging, kek)
                 val uploaded = staging.inputStream().use { encryptedStream ->
                     nasClient.upload(config, REMOTE_DB_PATH, encryptedStream, staging.length())
                 }

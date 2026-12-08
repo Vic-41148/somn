@@ -36,9 +36,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import android.content.pm.PackageManager
 import androidx.hilt.navigation.compose.hiltViewModel
 import dev.vic41148.somn.core.ui.components.ColorLegendItem
 import dev.vic41148.somn.core.ui.components.HypnogramWithTable
@@ -77,6 +80,13 @@ fun MorningReviewScreen(
     }
 
     val session = sessionFlow ?: return
+    val context = LocalContext.current
+    val micGranted = remember {
+        ContextCompat.checkSelfPermission(
+            context,
+            android.Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+    }
 
     Column(
         modifier = Modifier
@@ -232,6 +242,20 @@ fun MorningReviewScreen(
                     MetricChip(label = "Coughs", value = "$coughCount", modifier = Modifier.weight(1f).fillMaxHeight())
                     MetricChip(label = "Talking", value = "$talkCount", modifier = Modifier.weight(1f).fillMaxHeight())
                 }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+
+        // Mic off means the night was silent in the data by definition, not by reality (F9).
+        // Gated on no audio events so we don't mislabel an older session that did record audio.
+        if (!micGranted && audioEvents.isEmpty()) {
+            SleepCard(title = "Microphone off") {
+                Text(
+                    text = "Microphone access is off, so audio events, snoring and breathing " +
+                        "analysis were not recorded. Sleep stages still come from motion.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             Spacer(modifier = Modifier.height(16.dp))
         }

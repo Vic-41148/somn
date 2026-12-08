@@ -17,10 +17,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import kotlinx.coroutines.withTimeoutOrNull
 import dev.vic41148.somn.core.domain.usecase.MENOPAUSE_QUESTIONS
 import dev.vic41148.somn.core.domain.usecase.MenoBand
 import dev.vic41148.somn.core.domain.usecase.scoreMenopause
@@ -54,8 +58,21 @@ fun MenopauseSurveyScreen(
         mutableStateOf(saved ?: List(MENOPAUSE_QUESTIONS.size) { -1 })
     }
     val complete = answers.all { it >= 0 }
+    // Save used to be a silent no-op. Confirm the write, then leave the screen (K5/F8).
+    val snackbarHostState = remember { SnackbarHostState() }
+    var savedJustNow by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        viewModel.menoSaved.collect {
+            savedJustNow = true
+            // Confirm briefly, then return. A full snackbar timeout would hold the user
+            // on a screen they are done with.
+            withTimeoutOrNull(1_500) { snackbarHostState.showSnackbar("Check-in saved") }
+            onBack()
+        }
+    }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Menopause check-in") },
@@ -92,6 +109,7 @@ fun MenopauseSurveyScreen(
                                         selected = answers[i] == value,
                                         onClick = {
                                             answers = answers.toMutableList().also { it[i] = value }
+                                            savedJustNow = false
                                         },
                                         label = { Text(MENO_OPTIONS[value]) },
                                         modifier = Modifier.weight(1f)
@@ -104,9 +122,9 @@ fun MenopauseSurveyScreen(
             }
             Button(
                 onClick = { viewModel.saveMenoAnswers(answers) },
-                enabled = complete,
+                enabled = complete && !savedJustNow,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Save check-in") }
+            ) { Text(if (savedJustNow) "Saved" else "Save check-in") }
             if (complete) {
                 val band: MenoBand = scoreMenopause(answers)
                 SleepCard(title = "Your result: ${band.displayName}") {

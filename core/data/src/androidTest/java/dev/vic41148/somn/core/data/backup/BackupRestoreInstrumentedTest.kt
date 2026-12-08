@@ -203,7 +203,55 @@ class BackupRestoreInstrumentedTest {
         assertThat(markerRowsIn(repository.databaseFile())).isEqualTo(1)
     }
 
+    @Test
+    fun encryptedNasSnapshotPayloadIsAPlaintextExport() = runBlocking {
+        insertMarkerSession()
+        val sqliteHeader = "SQLite format 3".toByteArray(Charsets.US_ASCII) + 0x00.toByte()
+
+        // The live file is SQLCipher ciphertext, not something a fresh install can open.
+        repository.checkpointWal()
+        assertThat(header(repository.databaseFile())).isNotEqualTo(sqliteHeader)
+
+        val envelope = File(context.cacheDir, "backup-test-nas-snapshot.enc")
+        repository.writeEncryptedDatabaseSnapshot(
+            envelope,
+            portableCrypto.deriveKek(passphrase.toCharArray())
+        )
+
+        val payload = File(context.cacheDir, "backup-test-nas-payload.db")
+        envelope.inputStream().use { input ->
+            payload.outputStream().use { output ->
+                portableCrypto.decrypt(input, output, passphrase.toCharArray())
+            }
+        }
+
+        // The regression: the NAS snapshot must envelope a plaintext export. If it enveloped the
+        // live SQLCipher file instead, this header would be a random salt and the restore below
+        // would fail on any install holding a different database key.
+        assertThat(header(payload)).isEqualTo(sqliteHeader)
+
+        database.clearAllTables()
+        repository.checkpointWal()
+        val result = repository.restoreDatabase(Uri.fromFile(envelope), passphrase)
+
+        assertThat(result)
+            .isInstanceOf(BackupRepository.RestoreResult.SuccessRestartRequired::class.java)
+        assertThat(markerRowsIn(repository.databaseFile())).isEqualTo(1)
+    }
+
     // ---- Helpers ----
+
+    private fun header(file: File, size: Int = 16): ByteArray =
+        file.inputStream().use { input ->
+            ByteArray(size).also { buffer ->
+                var offset = 0
+                while (offset < size) {
+                    val read = input.read(buffer, offset, size - offset)
+                    if (read == -1) break
+                    offset += read
+                }
+            }
+        }
 
     private fun openDatabase(): SleepDatabase =
         Room.databaseBuilder(context, SleepDatabase::class.java, SleepDatabase.DATABASE_NAME)

@@ -33,6 +33,7 @@ import dev.vic41148.somn.feature.alarm.receiver.AlarmReceiver
 import dev.vic41148.somn.feature.alarm.service.AlarmService
 import dev.vic41148.somn.core.audio.sensor.AccelerometerCollector
 import dagger.hilt.android.AndroidEntryPoint
+import dev.vic41148.somn.feature.tracking.buildCompletedSession
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -65,6 +66,7 @@ class SleepTrackingService : Service() {
     @Inject lateinit var preferencesRepository: SomnPreferencesRepository
     @Inject lateinit var yamnetModelRepository: YamnetModelRepository
     @Inject lateinit var audioClipStore: dev.vic41148.somn.core.data.audio.AudioClipStore
+    @Inject lateinit var userProfileRepository: dev.vic41148.somn.core.data.repository.UserProfileRepository
 
     private var snoreNudgeEnabled = true
 
@@ -124,6 +126,10 @@ class SleepTrackingService : Service() {
         const val NOTIFICATION_ID = 1001
         const val ACTION_START    = "dev.vic41148.somn.action.START_TRACKING"
         const val ACTION_STOP     = "dev.vic41148.somn.action.STOP_TRACKING"
+        // Marks the notification-only stop path. The ViewModel's Wake Up path sends ACTION_STOP
+        // without it and owns finalization itself; without this flag the service would finalize
+        // the same session concurrently (F15).
+        const val EXTRA_FINALIZE_ON_STOP = "dev.vic41148.somn.extra.FINALIZE_ON_STOP"
         const val EXTRA_SESSION_ID    = "session_id"
         const val EXTRA_TRACKING_MODE = "tracking_mode"
         // Tapping the ongoing tracking notification opens MainActivity with this extra set, so
@@ -236,14 +242,32 @@ class SleepTrackingService : Service() {
                 }
             }
             ACTION_STOP -> {
-                // The ViewModel stopTracking() writes the held-back final epoch itself, so the
-                // service must not flush here. Doing so with runBlocking on the main thread used
-                // to wedge Room executors while the ViewModel ran concurrent queries. The flag
-                // tells onDestroy not to flush either, keeping the VM path fully deterministic.
+                // Capture before stopTracking() clears them. The notification action is a real
+                // stop path with no live ViewModel, so we must finalize the session here or the
+                // night stays isCompleted=0 and never appears in History/export (F15). The
+                // ViewModel's Wake Up path omits EXTRA_FINALIZE_ON_STOP and finalizes itself.
+                val finalizeHere = intent.getBooleanExtra(EXTRA_FINALIZE_ON_STOP, false)
+                val sessionId = _currentSessionId.value
+                val avgBrpm = _currentAvgBrpm.value
+                val finalEpoch = _finalEpoch.value
                 stopViaActionStop = true
                 stopTracking(flushFinalEpochHere = false)
                 stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                if (!finalizeHere) {
+                    stopSelf()
+                    return START_STICKY
+                }
+                // Independent scope: onDestroy() cancels serviceScope, so this work would die
+                // with it if launched there.
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                    try {
+                        finalizeSessionAfterStop(sessionId, avgBrpm, finalEpoch)
+                    } catch (e: Exception) {
+                        android.util.Log.e("SleepTrackingService", "Failed to finalize on ACTION_STOP", e)
+                    } finally {
+                        stopSelf()
+                    }
+                }
             }
         }
         return START_STICKY
@@ -272,8 +296,6 @@ class SleepTrackingService : Service() {
             startForegroundTypeForApi(
                 sdkInt = Build.VERSION.SDK_INT,
                 recordAudioGranted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
-                    PackageManager.PERMISSION_GRANTED,
-                bodySensorsGranted = checkSelfPermission(android.Manifest.permission.BODY_SENSORS) ==
                     PackageManager.PERMISSION_GRANTED
             )
         )
@@ -665,6 +687,7 @@ class SleepTrackingService : Service() {
         // user until the timer runs out - expose the STOP action the service already handles.
         val stopIntent = android.content.Intent(this, SleepTrackingService::class.java).apply {
             action = ACTION_STOP
+            putExtra(EXTRA_FINALIZE_ON_STOP, true)
         }
         val stopPendingIntent = PendingIntent.getService(
             this,
@@ -686,6 +709,55 @@ class SleepTrackingService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    /**
+     * Finalizes a session stopped via the notification action. This mirrors the ViewModel's
+     * stop path so a notification STOP doesn't leave an orphaned isCompleted=0 session (F15).
+     * Runs best-effort on a background scope; the service has already left the foreground.
+     */
+    private suspend fun finalizeSessionAfterStop(
+        sessionId: Long?,
+        avgBrpm: Float?,
+        finalEpoch: SleepEpoch?
+    ) {
+        val id = sessionId ?: return
+        val session = sleepRepository.getActiveSession() ?: return
+        if (session.id != id) return
+
+        if (finalEpoch != null) {
+            sleepRepository.insertEpoch(finalEpoch)
+            _finalEpoch.value = null
+        }
+
+        val epochs = sleepRepository.getEpochs(session.id)
+        val now = System.currentTimeMillis()
+        val audioEvents = sleepRepository.getAudioEvents(session.id)
+        val targetSleepMinutes = ((userProfileRepository.getProfile()?.targetSleepHours ?: 8.0f) * 60).toInt()
+        val oversleepThresholdMinutes = preferencesRepository.oversleepThresholdMinutes.first()
+
+        val completedSession = buildCompletedSession(
+            session = session,
+            epochs = epochs,
+            coughCount = audioEvents.count { it.type == dev.vic41148.somn.core.domain.model.AudioEventType.COUGH },
+            endTimeMillis = now,
+            avgBrpm = avgBrpm,
+            isPartial = false,
+            targetSleepMinutes = targetSleepMinutes,
+            oversleepThresholdMinutes = oversleepThresholdMinutes
+        )
+
+        val score = dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase()(completedSession)
+        sleepRepository.completeSession(completedSession.copy(sleepScore = score.totalScore))
+
+        try {
+            val request = androidx.work.OneTimeWorkRequestBuilder<dev.vic41148.somn.core.data.backup.NasSyncWorker>()
+                .addTag(dev.vic41148.somn.core.data.backup.NasSyncWorker.TAG)
+                .build()
+            androidx.work.WorkManager.getInstance(applicationContext).enqueue(request)
+        } catch (e: Exception) {
+            android.util.Log.e("SleepTrackingService", "Failed to enqueue NAS sync after notification stop", e)
+        }
+    }
+
     override fun onDestroy() {
         // When the stop came via ACTION_STOP, the ViewModel owns the final-epoch flush - flushing
         // here too would clear finalEpoch and async-write while the ViewModel is mid-suspend,
@@ -705,30 +777,26 @@ enum class TrackingState { IDLE, TRACKING, PAUSED }
  * Computes the foreground-service type mask to pass to `startForeground(id, notification, type)`
  * on Android 14+ (the three-arg overload).
  *
- * Android 14+ (targetSdk 34+) enforces the mask at startForeground() time: claiming "health"
- * requires the BODY_SENSORS runtime permission and "microphone" requires RECORD_AUDIO - if a
- * claimed type's permission is not held, the system throws SecurityException. BODY_SENSORS is only
- * granted if the user opted in during onboarding, so the mask must never assume it. When neither
- * permission is held, it falls back to the permission-free "specialUse" type (declared in the
- * manifest), so the service can still start - audio stays off because [SleepTrackingService]
- * gates mic collection on RECORD_AUDIO separately.
+ * Android 14+ (targetSdk 34+) enforces the mask at startForeground() time: claiming "microphone"
+ * requires RECORD_AUDIO - if a claimed type's permission is not held, the system throws
+ * SecurityException. When RECORD_AUDIO is not held, it falls back to the permission-free
+ * "specialUse" type (declared in the manifest), so the service can still start - audio stays off
+ * because [SleepTrackingService] gates mic collection on RECORD_AUDIO separately.
  *
- * @return a bitwise OR of [ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE] and/or
- *   [ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH], or [ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE]
- *   when neither permission is granted.
+ * "health" is deliberately not claimed: Somn uses the raw accelerometer, which needs no runtime
+ * permission, and the app does not declare BODY_SENSORS.
+ *
+ * @return [ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE] when RECORD_AUDIO is granted, otherwise
+ *   [ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE].
  */
-internal fun foregroundServiceTypeMask(
-    recordAudioGranted: Boolean,
-    bodySensorsGranted: Boolean
-): Int {
-    var type = 0
-    if (recordAudioGranted) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-    if (bodySensorsGranted) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
-    // No sensor permission held (user denied or revoked) - specialUse is the one declared
-    // type that needs no runtime permission, so use it rather than crashing.
-    if (type == 0) type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-    return type
-}
+internal fun foregroundServiceTypeMask(recordAudioGranted: Boolean): Int =
+    if (recordAudioGranted) {
+        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+    } else {
+        // No mic permission held (user denied or revoked) - specialUse is the one declared
+        // type that needs no runtime permission, so use it rather than crashing.
+        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+    }
 
 /**
  * Sentinel returned by [startForegroundTypeForApi] on API 26-28: the three-arg
@@ -757,17 +825,15 @@ internal const val START_FOREGROUND_TWO_ARG = -1
  * Android 14+ (targetSdk 34+) enforces the mask at startForeground() time: the two-arg overload
  * throws MissingForegroundServiceTypeException when the manifest declares multiple types, and the
  * three-arg overload throws SecurityException when a claimed type's runtime permission is not held
- * ("health" requires BODY_SENSORS, "microphone" requires RECORD_AUDIO). BODY_SENSORS is only
- * granted if the user opted in during onboarding, so the service must never assume it - it must
+ * ("microphone" requires RECORD_AUDIO). The service must never assume the permission - it must
  * only ever claim the types it can prove it holds, falling back to the permission-free
- * "specialUse" type when none are granted.
+ * "specialUse" type when it is not granted.
  */
 internal fun startForegroundTypeForApi(
     sdkInt: Int,
-    recordAudioGranted: Boolean,
-    bodySensorsGranted: Boolean
+    recordAudioGranted: Boolean
 ): Int = when {
     sdkInt < Build.VERSION_CODES.Q -> START_FOREGROUND_TWO_ARG
     sdkInt < Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> 0
-    else -> foregroundServiceTypeMask(recordAudioGranted, bodySensorsGranted)
+    else -> foregroundServiceTypeMask(recordAudioGranted)
 }

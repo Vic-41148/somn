@@ -101,7 +101,7 @@ echo "== [3/9] install debug APK"
 adb install -r "$APK"
 
 echo "== [4/9] grant runtime permissions (demo convenience)"
-for p in RECORD_AUDIO BODY_SENSORS POST_NOTIFICATIONS; do
+for p in RECORD_AUDIO POST_NOTIFICATIONS; do
   adb shell pm grant "$PKG" "android.permission.$p" >/dev/null 2>&1 || echo "  (grant $p skipped)"
 done
 
