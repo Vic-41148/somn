@@ -3,9 +3,13 @@
 All notable changes, newest first. The `Release` workflow publishes a GitHub
 Release for every `v*` tag using the section of this file whose header contains
 the tag — keep section headers unique and tag-containing (for example
-`## Somn v0.1.2 — ...`).
+`## Somn v0.2.3 — ...`).
 
 ## Unreleased
+
+## Somn v0.2.3 — live tracking fix
+
+- **Live tracking shows its epochs again.** The tracking screen now observes the running session's epochs on its own ViewModel instead of relying on Home's instance, so the epoch count and live hypnogram update during tracking instead of staying at zero.
 
 ## Somn v0.2.2 — portable NAS backup & Health Connect fixes
 
