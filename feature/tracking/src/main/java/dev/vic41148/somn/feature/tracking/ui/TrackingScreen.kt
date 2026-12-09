@@ -51,6 +51,13 @@ fun TrackingScreen(
     val activeMode          by viewModel.activeTrackingMode.collectAsState()
     val calibrationState    by viewModel.sonarCalibrationState.collectAsState()
     val trackingState       by viewModel.trackingState.collectAsState()
+    // This screen owns its own ViewModel instance (hiltViewModel() is scoped to the tracking
+    // destination), so the Home instance's collection started by startTracking() never feeds
+    // this screen. Start observing the active session's epochs here; the full list is emitted
+    // on subscribe, so epochs written before this point still appear.
+    LaunchedEffect(activeSession?.id) {
+        activeSession?.id?.let { viewModel.observeEpochs(it) }
+    }
     val isSonar             = activeMode == TrackingMode.SONAR
     val isCalibrating       = isSonar && calibrationState == SonarCollector.SonarCalibrationState.CALIBRATING
     // Audio features are silently absent when RECORD_AUDIO is denied; say it on the live

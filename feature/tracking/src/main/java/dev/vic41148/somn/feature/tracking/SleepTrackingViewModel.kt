@@ -24,6 +24,7 @@ import dev.vic41148.somn.core.domain.usecase.VitalsDeviation
 import dev.vic41148.somn.core.domain.usecase.lutealCoaching
 import dev.vic41148.somn.core.domain.usecase.refinePhase
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.withContext
 import dev.vic41148.somn.core.notifications.DeepSleepAlertNotifier
@@ -72,6 +73,10 @@ class SleepTrackingViewModel @Inject constructor(
 
     private val _audioEvents = MutableStateFlow<List<AudioEvent>>(emptyList())
     val audioEvents: StateFlow<List<AudioEvent>> = _audioEvents.asStateFlow()
+
+    /** Live-epoch collector owned by the screen showing the tracking UI. */
+    private var epochObservationJob: Job? = null
+    private var observedEpochSessionId: Long? = null
 
     val activeSession = sleepRepository.observeActiveSession()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -252,12 +257,26 @@ class SleepTrackingViewModel @Inject constructor(
                 sessionType = sessionType
             )
             SleepTrackingService.startTracking(context, sessionId, mode)
+        }
+    }
 
-            // Observe epochs for the real-time display
-            launch {
-                sleepRepository.observeEpochs(sessionId).collect { epochList ->
-                    _epochs.value = epochList
-                }
+    /**
+     * Collects the session's epochs into [epochs] for the live tracking screen.
+     *
+     * The tracking destination has its own [SleepTrackingViewModel] instance because
+     * `hiltViewModel()` is scoped to the destination's `NavBackStackEntry`. Collection
+     * therefore has to start on the instance that renders the live screen, not on Home's
+     * instance in [startTracking] (which used to leave the tracking screen stuck at
+     * "0 epochs recorded"). Idempotent so recompositions and config changes do not stack
+     * collectors for the same session.
+     */
+    fun observeEpochs(sessionId: Long) {
+        if (observedEpochSessionId == sessionId && epochObservationJob?.isActive == true) return
+        epochObservationJob?.cancel()
+        observedEpochSessionId = sessionId
+        epochObservationJob = viewModelScope.launch {
+            sleepRepository.observeEpochs(sessionId).collect { epochList ->
+                _epochs.value = epochList
             }
         }
     }
