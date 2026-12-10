@@ -52,6 +52,31 @@ class GravityBaselineTest {
     }
 
     @Test
+    fun `implausible zero samples do not seed the baseline`() {
+        // Emulator/virtual sensors can emit 0,0,0 before the first real reading. Seeding
+        // from that would make real gravity (~9.81) look like violent movement.
+        val baseline = GravityBaseline()
+        repeat(20) { i ->
+            assertEquals(0f, baseline.sample(0f, i * 100_000_000L), 0f)
+        }
+        // First plausible sample seeds; steady gravity then reads near-zero deviation.
+        val settled = feed(baseline, magnitude = 9.81f, fromNanos = 2_000_000_000L, samples = 100)
+        assertTrue("settled deviation was $settled", settled < 0.02f)
+    }
+
+    @Test
+    fun `startup ramp samples do not seed the baseline`() {
+        // Virtual sensors can ramp through mid-range magnitudes (e.g. 6.0) before real
+        // gravity arrives; seeding there makes settled gravity look like movement.
+        val baseline = GravityBaseline()
+        repeat(30) { i ->
+            assertEquals(0f, baseline.sample(6.0f, i * 100_000_000L), 0f)
+        }
+        val settled = feed(baseline, magnitude = 9.81f, fromNanos = 3_000_000_000L, samples = 100)
+        assertTrue("settled deviation was $settled", settled < 0.02f)
+    }
+
+    @Test
     fun `slow drift is tracked without large deviation`() {
         val baseline = GravityBaseline()
         var deviation = 0f

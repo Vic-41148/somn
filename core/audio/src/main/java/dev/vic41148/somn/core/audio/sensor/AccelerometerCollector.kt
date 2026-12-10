@@ -36,6 +36,7 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
 
     // Phone-lifted detection state
     private var lastZ = 0f
+    private var awaitingFirstSample = true
     private var liftDetected = false
     private val liftEventChannel = Channel<LiftEvent>(Channel.BUFFERED)
     val liftEvents: Flow<LiftEvent> = liftEventChannel.receiveAsFlow()
@@ -58,7 +59,10 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
         samples.clear()
         gravityBaseline.reset()
         epochStartTime = System.currentTimeMillis()
-        lastZ = GRAVITY  // Assume phone flat initially
+        // First sample establishes lastZ: assuming flat (z=+9.81) false-triggers a lift
+        // when tracking starts with the phone upright in hand (z≈0), which inserts an
+        // AWAKE epoch and can fire smart wake immediately inside the window.
+        awaitingFirstSample = true
         liftDetected = false
 
         val thread = HandlerThread("AccelerometerCollector").apply { start() }
@@ -98,7 +102,10 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
 
         // Phone-lifted detection: significant Z-axis change from resting position
         val zDelta = abs(z - lastZ)
-        if (zDelta > LIFT_Z_THRESHOLD && !liftDetected) {
+        if (awaitingFirstSample) {
+            lastZ = z
+            awaitingFirstSample = false
+        } else if (zDelta > LIFT_Z_THRESHOLD && !liftDetected) {
             liftDetected = true
             liftEventChannel.trySend(
                 LiftEvent(
