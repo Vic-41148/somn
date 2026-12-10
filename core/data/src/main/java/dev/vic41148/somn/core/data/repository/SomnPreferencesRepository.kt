@@ -104,6 +104,8 @@ class SomnPreferencesRepository @Inject constructor(
         val OVERSLEEP_THRESHOLD_MINUTES = intPreferencesKey("oversleep_threshold_minutes")
         val WAKE_VERIFICATION_ENABLED = booleanPreferencesKey("wake_verification_enabled")
         val WAKE_VERIFICATION_WINDOW_SECONDS = intPreferencesKey("wake_verification_window_seconds")
+        /** Master switch for smart early wake. Absent = on, preserving the pre-setting behavior. */
+        val SMART_WAKE_ENABLED = booleanPreferencesKey("smart_wake_enabled")
         /** Material You dynamic color on Android 12+, on by default so the theme stays as it was. */
         val USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
         /** Pinned color scheme override. Absent = SYSTEM, follows the OS dark mode. */
@@ -282,6 +284,15 @@ class SomnPreferencesRepository @Inject constructor(
 
     suspend fun updateWakeVerificationWindowSeconds(seconds: Int) {
         context.dataStore.edit { it[PreferencesKeys.WAKE_VERIFICATION_WINDOW_SECONDS] = seconds }
+    }
+
+    /** Smart early wake master switch: when off, tracking never wakes before the set time. */
+    val smartWakeEnabled: Flow<Boolean> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { it[PreferencesKeys.SMART_WAKE_ENABLED] ?: true }
+
+    suspend fun updateSmartWakeEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.SMART_WAKE_ENABLED] = enabled }
     }
 
     /** THEME-01: whether Material You should tint the app from the wallpaper on Android 12+. */

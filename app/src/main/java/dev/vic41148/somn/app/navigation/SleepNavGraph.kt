@@ -499,12 +499,11 @@ fun SleepNavGraph(
                     screens = bottomNavScreens,
                     selectedIndex = selectedIndex,
                     onSelect = { screen ->
+                        // Pop to the tab root on every tab tap (no save/restoreState): restoring
+                        // the last inner page made Home look dead after visiting a detail route.
                         navController.navigate(screen.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
+                            popUpTo(navController.graph.findStartDestination().id)
                             launchSingleTop = true
-                            restoreState = true
                         }
                     },
                     modifier = Modifier.align(Alignment.BottomCenter)

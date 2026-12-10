@@ -365,7 +365,19 @@ class AlarmService : Service() {
                 }
 
                 val pattern = longArrayOf(0, 500, 500, 500, 500, 500)
-                vibrator?.vibrate(VibrationEffect.createWaveform(pattern, 0))
+                val effect = VibrationEffect.createWaveform(pattern, 0)
+                // USAGE_ALARM tagging (API 33+ attribute overload): untagged vibration is
+                // treated as ordinary notification vibration and can be dropped by
+                // silent/DND policies on some OEM builds, alarm vibration must not be.
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    val alarmAttributes = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                    vibrator?.vibrate(effect, alarmAttributes)
+                } else {
+                    vibrator?.vibrate(effect)
+                }
             }
         }
     }
