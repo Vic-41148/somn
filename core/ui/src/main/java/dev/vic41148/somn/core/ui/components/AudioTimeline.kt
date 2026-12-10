@@ -39,6 +39,9 @@ import dev.vic41148.somn.core.ui.theme.AudioEventSnore
 import dev.vic41148.somn.core.ui.theme.AudioEventTalk
 import kotlin.math.abs
 
+/** Above this many events the timeline buckets markers per pixel column (see Canvas). */
+private const val MAX_TIMELINE_BARS = 240
+
 /** Screen-reader and legend label per audio event type. */
 fun AudioEventType.label(): String = when (this) {
     AudioEventType.TALK -> "Talk"
@@ -152,12 +155,35 @@ fun AudioTimeline(
                 end = Offset(size.width, size.height),
                 strokeWidth = 2f
             )
-            events.forEach { event ->
-                val startX = xFor(event.timestampMillis, size.width)
+            // A loud night can carry thousands of events; drawing every one at a 6dp
+            // minimum width overdraws them into a solid, clipped mass (and re-runs per
+            // recomposition). Past the cap, bucket by pixel column and draw only the
+            // loudest event per bucket - tap hit-testing still searches the full list.
+            // The selected event is always drawn so its outline is never bucketed away.
+            val toDraw: List<AudioEvent> = if (events.size <= MAX_TIMELINE_BARS) {
+                events
+            } else {
+                val bucketCount = MAX_TIMELINE_BARS
+                val bucketed = events.groupBy { event ->
+                    val fraction = ((event.timestampMillis - sessionStartTime).toFloat() /
+                        sessionDurationMillis).coerceIn(0f, 1f)
+                    (fraction * bucketCount).toInt().coerceIn(0, bucketCount - 1)
+                }.values.mapNotNull { bucket -> bucket.maxByOrNull { it.intensityDecibels } }
+                val selected = events.firstOrNull { it.id == selectedEventId }
+                if (selected != null && bucketed.none { it.id == selected.id }) {
+                    bucketed + selected
+                } else {
+                    bucketed
+                }
+            }
+            toDraw.forEach { event ->
                 val width = maxOf(
                     (event.durationSeconds * 1000f / sessionDurationMillis) * size.width,
                     barMinPx
                 )
+                // Clamp so bars (and the selection outline) never draw past the canvas edge.
+                val startX = xFor(event.timestampMillis, size.width)
+                    .coerceIn(0f, maxOf(0f, size.width - width))
                 // Loudness-scaled bar so a loud cough reads louder than a faint snore.
                 val loudness =
                     ((event.intensityDecibels - 30) / 60f).coerceIn(0f, 1f)

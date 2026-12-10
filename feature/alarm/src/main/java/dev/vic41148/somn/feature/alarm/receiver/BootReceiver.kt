@@ -21,7 +21,18 @@ class BootReceiver : BroadcastReceiver() {
     lateinit var alarmScheduler: AlarmScheduler
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+        // BOOT_COMPLETED: alarms were cleared with the reboot. TIME_SET / TIMEZONE_CHANGED /
+        // DATE_CHANGED: one-shot AlarmManager triggers are absolute epoch millis, so a clock
+        // or timezone change leaves them firing at the wrong local time (or cancelled) unless
+        // recomputed. MY_PACKAGE_REPLACED: app update, same recomputation.
+        val rescheduleActions = setOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_DATE_CHANGED
+        )
+        if (intent.action in rescheduleActions) {
             // onReceive() returning ends the receiver process-priority window. The OS can kill
             // a bare fire-and-forget coroutine here mid-reschedule right after boot, before it
             // re-arms any alarms. That silently loses every alarm across that reboot. goAsync() tells the OS to keep the process alive until finish() below.

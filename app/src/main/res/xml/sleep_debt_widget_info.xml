@@ -6,7 +6,7 @@
     android:targetCellWidth="4"
     android:targetCellHeight="2"
     android:updatePeriodMillis="1800000"
-    android:initialLayout="@layout/widget_sleep_debt_preview"
+    android:initialLayout="@layout/widget_sleep_debt"
     android:description="@string/widget_debt_desc"
     android:previewLayout="@layout/widget_sleep_debt_preview"
     android:resizeMode="horizontal|vertical"

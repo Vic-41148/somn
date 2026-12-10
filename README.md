@@ -145,7 +145,7 @@ feature/
 | DI | Hilt |
 | Database | Room |
 | Async | Kotlin Coroutines + Flow |
-| Build | Gradle 9.8.2 (Kotlin DSL) + Version Catalog |
+| Build | Gradle 9.9.0 (Kotlin DSL) + Version Catalog |
 | Kotlin | 2.3.21 |
 | Min SDK | 26 (Android 8.0) |
 | Target SDK | 36 |
@@ -166,7 +166,7 @@ cd somn
 
 The APK lands at `app/build/outputs/apk/standalone/debug/app-standalone-debug.apk`.
 Build flavors, the JDK-path override, tests, lint and demo-data seeding are all covered
-in [CONTRIBUTING.md](CONTRIBUTING.md). The full suite (# 369 unit tests) must stay green —
+in [CONTRIBUTING.md](CONTRIBUTING.md). The full suite (# 380 unit tests) must stay green —
 CI enforces the count quoted here and there.
 
 ---

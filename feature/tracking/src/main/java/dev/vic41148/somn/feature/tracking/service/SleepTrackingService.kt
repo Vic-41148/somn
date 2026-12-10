@@ -83,6 +83,7 @@ class SleepTrackingService : Service() {
 
     private var brpmSum = 0
     private var brpmCount = 0
+    private var lastLowBrpmAlertMillis = 0L
     private var skipNextEpoch = false
 
     // ── Stage smoothing state (3-epoch mode filter) ───────────────────
@@ -124,6 +125,7 @@ class SleepTrackingService : Service() {
         const val CHANNEL_ID      = "sleep_tracking_channel"
         const val ALERT_CHANNEL_ID = "sleep_alerts_channel"
         const val NOTIFICATION_ID = 1001
+        const val LOW_BRPM_COOLDOWN_MS = 5 * 60 * 1000L
         const val ACTION_START    = "dev.vic41148.somn.action.START_TRACKING"
         const val ACTION_STOP     = "dev.vic41148.somn.action.STOP_TRACKING"
         // Marks the notification-only stop path. The ViewModel's Wake Up path sends ACTION_STOP
@@ -302,12 +304,28 @@ class SleepTrackingService : Service() {
     }
 
     private fun startTracking(sessionId: Long, mode: TrackingMode) {
+        val recordAudioGranted = checkSelfPermission(
+            android.Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        // Sonar owns the microphone (emitter + recorder), so it cannot run without
+        // RECORD_AUDIO: on the phone-tested path it produced silent reads, never left
+        // calibration, and recorded degenerate stillness epochs. Fall back to the
+        // accelerometer transparently instead of starting a mic capture we cannot make.
+        val effectiveMode = if (mode == TrackingMode.SONAR && !recordAudioGranted) {
+            android.util.Log.w("SleepTrackingService",
+                "SONAR requested without RECORD_AUDIO; falling back to accelerometer")
+            TrackingMode.ACCELEROMETER
+        } else {
+            mode
+        }
+
         _currentSessionId.value = sessionId
         _trackingState.value    = TrackingState.TRACKING
         notifyTrackingStateChanged(this)
         _currentAvgBrpm.value   = null
-        _activeTrackingMode.value = mode
+        _activeTrackingMode.value = effectiveMode
         _audioRecordingFailed.value = false
+        lastLowBrpmAlertMillis = 0L
         brpmSum       = 0
         brpmCount     = 0
         skipNextEpoch = false
@@ -322,22 +340,14 @@ class SleepTrackingService : Service() {
 
         serviceScope.launch {
             nextAlarm = alarmRepository.getNextAlarm()
-            if (nextAlarm != null) {
-                val calendar = java.util.Calendar.getInstance().apply {
-                    set(java.util.Calendar.HOUR_OF_DAY, nextAlarm!!.hour)
-                    set(java.util.Calendar.MINUTE, nextAlarm!!.minute)
-                    set(java.util.Calendar.SECOND, 0)
-                    set(java.util.Calendar.MILLISECOND, 0)
-                    if (before(java.util.Calendar.getInstance())) add(java.util.Calendar.DAY_OF_YEAR, 1)
-                }
-                nextAlarmTimeMillis = calendar.timeInMillis
-            }
+            // Honors repeatDays: a weekday-only alarm must not be watched on the wrong day.
+            nextAlarmTimeMillis = nextAlarm?.nextTriggerMillis()
         }
 
         // ── Audio pipeline (mic-based events + breathing) ──────────────────────
-        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+        if (recordAudioGranted) {
             // Only start AudioCollector if NOT in sonar mode (sonar owns the mic)
-            if (mode != TrackingMode.SONAR) {
+            if (effectiveMode != TrackingMode.SONAR) {
                 serviceScope.launch {
                     // Task 14 (AUDIO-01): rebuild the classifier per-session so a mid-session
                     // preference change does not need a service restart to take effect. Read
@@ -385,7 +395,7 @@ class SleepTrackingService : Service() {
         }
 
         // ── Movement collection: sonar OR accelerometer ────────────────────────
-        when (mode) {
+        when (effectiveMode) {
             TrackingMode.SONAR -> startSonarCollection(sessionId)
             TrackingMode.ACCELEROMETER -> startAccelerometerCollection(sessionId)
         }
@@ -539,7 +549,13 @@ class SleepTrackingService : Service() {
             _currentAvgBrpm.value = brpmSum.toFloat() / brpmCount
             android.util.Log.i("SleepTrackingService",
                 "BRPM: $brpm / avg=${_currentAvgBrpm.value}")
-            if (brpm < 8) fireLowBreathRateAlarm(brpm)
+            // Per-buffer (~1s) estimate: without a cooldown a sustained low estimate
+            // re-alerts every second all night (same pattern SnoringNudgeController caps).
+            val nowMs = System.currentTimeMillis()
+            if (brpm < 8 && nowMs - lastLowBrpmAlertMillis >= LOW_BRPM_COOLDOWN_MS) {
+                lastLowBrpmAlertMillis = nowMs
+                fireLowBreathRateAlarm(brpm)
+            }
         }
     }
 
@@ -558,9 +574,26 @@ class SleepTrackingService : Service() {
             putExtra(AlarmReceiver.EXTRA_WAKE_WINDOW_MINUTES, alarm.wakeWindowMinutes)
         }
         startForegroundService(si)
-        // Smart-alarm wake: no ViewModel stop path follows, so flush the final epoch here
-        // (async, best-effort - never block the main thread).
-        stopTracking(flushFinalEpochHere = true)
+        // Smart-alarm wake: no ViewModel stop path follows, so this service must finalize
+        // the session itself (same path as the notification ACTION_STOP), or the night
+        // stays isCompleted=0 with no score and only late partial recovery. Capture the
+        // handoff state before stopTracking clears it, own the final epoch here, leave
+        // foreground, and stop after finalizing on an independent scope (onDestroy
+        // cancels serviceScope).
+        val sessionId = _currentSessionId.value
+        val avgBrpm = _currentAvgBrpm.value
+        val finalEpoch = _finalEpoch.value
+        stopTracking(flushFinalEpochHere = false)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                finalizeSessionAfterStop(sessionId, avgBrpm, finalEpoch)
+            } catch (e: Exception) {
+                android.util.Log.e("SleepTrackingService", "Failed to finalize on smart-alarm wake", e)
+            } finally {
+                stopSelf()
+            }
+        }
     }
 
     private fun fireLowBreathRateAlarm(brpm: Int) {

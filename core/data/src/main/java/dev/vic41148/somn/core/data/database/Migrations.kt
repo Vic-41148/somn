@@ -190,6 +190,30 @@ val MIGRATION_12_13 = object : Migration(12, 13) {
     }
 }
 
+/** v13 → v14: persisted alarm lifecycle events history. Intentionally no FK to alarms. */
+val MIGRATION_13_14 = object : Migration(13, 14) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `alarm_events` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `alarmId` INTEGER NOT NULL,
+                `type` TEXT NOT NULL,
+                `timestampMillis` INTEGER NOT NULL,
+                `label` TEXT NOT NULL,
+                `hour` INTEGER NOT NULL,
+                `minute` INTEGER NOT NULL,
+                `snoozeCount` INTEGER NOT NULL,
+                `detail` TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_alarm_events_alarmId` ON `alarm_events` (`alarmId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_alarm_events_timestampMillis` ON `alarm_events` (`timestampMillis`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_alarm_events_type` ON `alarm_events` (`type`)")
+    }
+}
+
 /**
  * Every migration, in order. Pass to `RoomDatabase.Builder.addMigrations`.
  *
@@ -207,5 +231,6 @@ val ALL_MIGRATIONS: Array<Migration> = arrayOf(
     MIGRATION_9_10,
     MIGRATION_10_11,
     MIGRATION_11_12,
-    MIGRATION_12_13
+    MIGRATION_12_13,
+    MIGRATION_13_14
 )

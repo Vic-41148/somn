@@ -110,20 +110,38 @@ class AlarmGlanceWidget : AppWidgetProvider() {
     }
 
     companion object {
-        data class NextAlarm(val alarm: Alarm, val isToday: Boolean)
+        data class NextAlarm(val alarm: Alarm, val isToday: Boolean, val triggerMillis: Long)
 
-        /** Same wrap math as AlarmRepository.getNextAlarm, plus the Today/Tomorrow flag. */
-        fun nextEnabled(alarms: List<Alarm>, nowMinutes: Int = nowMinutes()): NextAlarm? {
-            val next = alarms.filter { it.isEnabled }.minByOrNull {
-                ((it.hour * 60 + it.minute - nowMinutes) + 1440) % 1440
-            } ?: return null
-            return NextAlarm(next, next.hour * 60 + next.minute > nowMinutes)
+        /** Next firing via [Alarm.nextTriggerMillis] (honors repeatDays), plus Today/Tomorrow. */
+        fun nextEnabled(alarms: List<Alarm>, nowMillis: Long = System.currentTimeMillis()): NextAlarm? {
+            val next = alarms.filter { it.isEnabled }
+                .minByOrNull { it.nextTriggerMillis(nowMillis) } ?: return null
+            val trigger = java.util.Calendar.getInstance().apply { timeInMillis = next.nextTriggerMillis(nowMillis) }
+            val today = java.util.Calendar.getInstance().apply { timeInMillis = nowMillis }
+            val isToday = trigger.get(java.util.Calendar.YEAR) == today.get(java.util.Calendar.YEAR) &&
+                trigger.get(java.util.Calendar.DAY_OF_YEAR) == today.get(java.util.Calendar.DAY_OF_YEAR)
+            return NextAlarm(next, isToday, trigger.timeInMillis)
+        }
+
+        private fun dayLabel(next: NextAlarm): String {
+            if (next.isToday) return "Today"
+            val trigger = java.util.Calendar.getInstance()
+                .apply { timeInMillis = next.triggerMillis }
+            val tomorrow = java.util.Calendar.getInstance()
+                .apply { add(java.util.Calendar.DAY_OF_YEAR, 1) }
+            val isTomorrow = trigger.get(java.util.Calendar.YEAR) ==
+                tomorrow.get(java.util.Calendar.YEAR) &&
+                trigger.get(java.util.Calendar.DAY_OF_YEAR) ==
+                tomorrow.get(java.util.Calendar.DAY_OF_YEAR)
+            return if (isTomorrow) "Tomorrow"
+            else java.text.SimpleDateFormat("EEE", java.util.Locale.getDefault())
+                .format(java.util.Date(next.triggerMillis))
         }
 
         fun windowLabel(next: NextAlarm): String {
             val start = (next.alarm.hour * 60 + next.alarm.minute -
                 next.alarm.wakeWindowMinutes + 1440) % 1440
-            val day = if (next.isToday) "Today" else "Tomorrow"
+            val day = dayLabel(next)
             val label = next.alarm.label.ifBlank { null }
             return buildString {
                 append("$day · ${formatClock(start)} – ${next.alarm.timeFormatted}")
@@ -138,10 +156,5 @@ class AlarmGlanceWidget : AppWidgetProvider() {
             return "%d:%02d %s".format(h, wrapped % 60, if (h24 < 12) "AM" else "PM")
         }
 
-        private fun nowMinutes(): Int {
-            val cal = java.util.Calendar.getInstance()
-            return cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 +
-                cal.get(java.util.Calendar.MINUTE)
-        }
     }
 }

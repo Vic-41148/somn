@@ -7,9 +7,21 @@ the tag — keep section headers unique and tag-containing (for example
 
 ## Unreleased
 
-## Somn v0.2.3 — live tracking fix
+## Somn v0.2.3 — bugfix release
 
 - **Live tracking shows its epochs again.** The tracking screen now observes the running session's epochs on its own ViewModel instead of relying on Home's instance, so the epoch count and live hypnogram update during tracking instead of staying at zero.
+- **Upgrades open correctly.** Adds the missing database migration for the alarm-history table, so installs on the previous database version upgrade in place instead of failing to open.
+- **Alarms survive clock changes.** Enabled alarms are recomputed after time, timezone, date, reboot, and app-update events, and re-armed on every app start — including after a backup restore.
+- **Smart wake ends the night properly.** An early smart-alarm wake now finalizes, scores, and backs up the session like a manual stop, instead of leaving it incomplete. The smart-wake target also honors repeat days, so a weekday-only alarm is no longer watched on the wrong day.
+- **Sonar without the microphone falls back.** Starting sonar tracking with the mic permission denied switches to accelerometer tracking instead of recording silence and saving degenerate stillness nights.
+- **Alarm history actually records.** Rang, snoozed, dismissed, confirmed-awake, and missed (wake-confirmation cap) events are now written to history.
+- **The ringing screen is private.** Another app can no longer open the alarm screen when no alarm is ringing, and math captchas no longer ask for negative answers the number keyboard cannot type.
+- **Backups tell the truth.** Local backup failures are reported and retried instead of shown as success; NAS sync retries incomplete clip/database uploads instead of completing green; a backup made without a recovery key is a restorable export again (it previously copied the device-encrypted file); and restore now cancels before touching your data if its safety copy cannot be saved.
+- **Low breathing-rate alert works.** Estimates below 8 breaths/min are no longer discarded before the alert check, and the alert is rate-limited so a sustained low reading cannot re-post every second.
+- **Audio events scale to a full night.** Snoring breaths separated by short quiet gaps now merge into one event per bout instead of one saved clip per breath, the recordings list pages instead of composing thousands of rows at once, and the timeline buckets markers instead of overdrawing them into a solid block.
+- **Exports stay honest.** CSV numbers keep dot decimals in comma-decimal locales (previously corrupting columns), clip exports report clips that could not be written, and long rows in the doctor PDF report no longer overflow into the page footer.
+- **Dead settings removed.** The "Auto Do Not Disturb" and "Battery Threshold" settings never persisted or did anything, so they are gone until they are implemented for real.
+- **Widgets stop showing sample data.** Six home-screen widgets used fake preview data as their first layout; they now start from the live layout and update to your real numbers.
 
 ## Somn v0.2.2 — portable NAS backup & Health Connect fixes
 

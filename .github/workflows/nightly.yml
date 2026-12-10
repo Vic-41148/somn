@@ -147,7 +147,7 @@ jobs:
           cat > /tmp/nightly-body.md << EOF
           ## Somn nightly preview
 
-          > **⚠️ Not a stable release.** This is a preview build from \`main\` for early
+          > **Not a stable release.** This is a preview build from \`main\` for early
           > testers and issue reporters. It installs as a separate app (\`dev.vic41148.somn.nightly\`)
           > next to stable Somn, with its own data (starts empty) and its own Health Connect
           > permissions (grant them again). There is no in-app updater: install a newer nightly

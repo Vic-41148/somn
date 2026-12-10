@@ -215,28 +215,39 @@ class AnalyticsViewModel @Inject constructor(
                 var count = 0
                 
                 val rootDoc = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, folderUri)
-                
+                var clipsWritten = 0
+                var clipsFailed = 0
+
                 sessionIds.forEach { sessionId ->
                     val events = sleepRepository.getAudioEventsSynchronous(sessionId)
                     events.forEach { event ->
                         event.clipPath?.let { path ->
                             val file = java.io.File(path)
-                            if (file.exists()) {
-                                // Create the file in SAF
+                            // Null createFile/openOutputStream are SAF failures, not successes:
+                            // count them (and missing sources) instead of swallowing with ?. so
+                            // the status below never claims clips that were not written.
+                            val written = file.exists() && runCatching {
                                 val newFile = rootDoc?.createFile("audio/wav", "somn_audio_${sessionId}_${event.id}.wav")
-                                newFile?.uri?.let { destUri ->
-                                    context.contentResolver.openOutputStream(destUri)?.use { out ->
-                                        // Explicit user export: sealed clips are decrypted here.
-                                        out.write(audioClipStore.readClipBytes(path))
-                                    }
+                                    ?: return@runCatching false
+                                val stream = context.contentResolver.openOutputStream(newFile.uri)
+                                    ?: return@runCatching false
+                                stream.use { out ->
+                                    // Explicit user export: sealed clips are decrypted here.
+                                    out.write(audioClipStore.readClipBytes(path))
                                 }
-                            }
+                                true
+                            }.getOrDefault(false)
+                            if (written) clipsWritten++ else clipsFailed++
                         }
                     }
                     count++
                     _exportProgress.value = count.toFloat() / total
                 }
-                _exportStatus.value = "Exported $count sessions!"
+                _exportStatus.value = if (clipsFailed > 0) {
+                    "Exported $count sessions ($clipsWritten clips), but $clipsFailed clip(s) could not be written."
+                } else {
+                    "Exported $count sessions!"
+                }
             } catch (e: Exception) {
                 _exportStatus.value = "Export failed: ${e.message}"
             } finally {
@@ -270,10 +281,16 @@ class AnalyticsViewModel @Inject constructor(
         val path = event.clipPath ?: return
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val ok = try {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(audioClipStore.readClipBytes(path))
+                // A null stream is a failed save, not a successful no-op.
+                val stream = context.contentResolver.openOutputStream(uri)
+                if (stream == null) {
+                    false
+                } else {
+                    stream.use { out ->
+                        out.write(audioClipStore.readClipBytes(path))
+                    }
+                    true
                 }
-                true
             } catch (e: Exception) {
                 android.util.Log.e("AnalyticsViewModel", "Clip export failed", e)
                 false

@@ -213,7 +213,6 @@ fun SettingsScreen(
     val showSleepTalk = settingMatches("Sleep-Talk Recordings", "sleep talk", "recording", "microphone", "audio", "clip", "retention", "delete")
     val showDeleteData = settingMatches("Delete Data", "delete", "erase", "wipe", "purge", "reset", "remove")
     val showSensor = settingMatches("Sensor Mode", "sensor", "accelerometer", "sonar", "tracking mode", "contactless", "pets", "nightstand")
-    val showBattery = settingMatches("Battery Threshold", "battery", "threshold", "standby", "percent", "level")
     val showOversleep = settingMatches("Oversleep Threshold", "oversleep", "target", "late", "past")
     val showSeasonal = settingMatches("Seasonal Analysis", "seasonal", "season", "timezone", "hemisphere", "winter", "summer")
     val showCaptcha = settingMatches("Alarm CAPTCHA", "captcha", "alarm", "dismiss", "task", "QR", "math", "camera")
@@ -230,7 +229,7 @@ fun SettingsScreen(
     val showCycleSection = showCycle && profile?.showMenopauseFeatures == true
     val anySectionVisible = showSleepTarget || showRecovery || showCycleSection ||
         showHaptics || showAbout || showAppearance || showWakeVerify || showSnore ||
-        showSleepTalk || showDeleteData || showSensor || showBattery || showOversleep ||
+        showSleepTalk || showDeleteData || showSensor || showOversleep ||
         showSeasonal || showCaptcha || showExport || showNas || showHealth ||
         showExperimental || showWindDown
     LazyColumn(
@@ -385,7 +384,7 @@ fun SettingsScreen(
         }
 
         // Tracking
-        if (showSensor || showBattery || showRecovery || showSnore || showSleepTalk) item {
+        if (showSensor || showRecovery || showSnore || showSleepTalk) item {
             SettingCategory(title = "Tracking", forceExpand = searchQuery.isNotBlank()) {
 
             // Tracking (sensor selection + standby control)
@@ -463,37 +462,6 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     HorizontalDivider()
                     Spacer(modifier = Modifier.height(4.dp))
-                    SettingToggle(
-                        title = "Auto Do Not Disturb",
-                        checked = settings.dndEnabled,
-                        onCheckedChange = { viewModel.updateDndEnabled(it) }
-                    )
-                }
-
-
-            // Battery Threshold
-            if (showBattery) SettingSection(title = "Battery Threshold") {
-                    Text(
-                        text = "${settings.batteryThreshold}%",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Tracking enters standby mode below this level.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    // Same floating-value slider as the other thresholds, snapped to 5-point steps
-                    // (5/10/15/20/25/30). The value shown on the thumb repeats the header above.
-                    SliderWithValueLabel(
-                        value = settings.batteryThreshold.toFloat(),
-                        onValueChange = { viewModel.updateBatteryThreshold(it.roundToInt()) },
-                        valueRange = 5f..30f,
-                        steps = 4,
-                        valueLabel = "${settings.batteryThreshold}%",
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
 
 

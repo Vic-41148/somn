@@ -44,24 +44,37 @@ class NasSyncWorker @AssistedInject constructor(
     override suspend fun doWork(): Result {
         Log.d(TAG, "NAS sync started")
 
+        // Any step below that was requested but did not complete flips this, so the run ends
+        // in retry instead of a false "sync complete". Disabled-by-choice states stay success.
+        var hadFailure = false
+
         // 1. Always run local backup first
         try {
-            backupRepository.performSilentBackup()
-            Log.d(TAG, "Local backup complete")
+            when (val result = backupRepository.performSilentBackup()) {
+                is BackupRepository.BackupResult.Success ->
+                    Log.d(TAG, "Local backup complete")
+                is BackupRepository.BackupResult.NoTarget ->
+                    Log.d(TAG, "No local backup folder configured, skipping local backup")
+                is BackupRepository.BackupResult.Failure -> {
+                    Log.e(TAG, "Local backup failed: ${result.message}")
+                    hadFailure = true
+                }
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Local backup failed (${e.javaClass.simpleName})")
+            hadFailure = true
         }
 
         // 2. Check if NAS enabled
         val nasEnabled = preferencesRepository.nasEnabled.first()
         if (!nasEnabled) {
             Log.d(TAG, "NAS disabled, skipping remote sync")
-            return Result.success()
+            return if (hadFailure) Result.retry() else Result.success()
         }
 
         val config = loadNasConfig() ?: run {
-            Log.w(TAG, "NAS config incomplete, skipping")
-            return Result.success()
+            Log.w(TAG, "NAS enabled but config incomplete")
+            return Result.failure()
         }
 
         // Everything leaving the device is encrypted with the user's recovery passphrase, never with
@@ -69,8 +82,8 @@ class NasSyncWorker @AssistedInject constructor(
         // which defeats the point of having an off-device copy.
         val passphrase = preferencesRepository.getBackupPassphrase()
         if (passphrase == null) {
-            Log.w(TAG, "No backup passphrase set. Skipping NAS sync (uploads would be unrecoverable).")
-            return Result.success()
+            Log.w(TAG, "NAS enabled but no backup passphrase set. Failing run (uploads would be unrecoverable).")
+            return Result.failure()
         }
         // Derived once per run: the KDF is deliberately expensive, and a night can produce dozens of
         // clips. Each file still gets its own random data key wrapped under this one.
@@ -111,9 +124,13 @@ class NasSyncWorker @AssistedInject constructor(
                     audioEventDao.clearClipPath(event.id)
                     successCount++
                     Log.d(TAG, "Synced + pruned: ${clipFile.name}")
+                } else {
+                    Log.e(TAG, "Clip upload rejected: ${clipFile.name}")
+                    hadFailure = true
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to sync clip (${e.javaClass.simpleName})")
+                hadFailure = true
             }
         }
 
@@ -128,18 +145,30 @@ class NasSyncWorker @AssistedInject constructor(
                 val uploaded = staging.inputStream().use { encryptedStream ->
                     nasClient.upload(config, REMOTE_DB_PATH, encryptedStream, staging.length())
                 }
-                Log.d(TAG, if (uploaded) "DB snapshot uploaded" else "DB snapshot upload rejected")
+                if (uploaded) {
+                    Log.d(TAG, "DB snapshot uploaded")
+                } else {
+                    Log.e(TAG, "DB snapshot upload rejected")
+                    hadFailure = true
+                }
             } else {
-                Log.w(TAG, "Database missing at ${dbFile.path}. No snapshot uploaded.")
+                Log.e(TAG, "Database missing at ${dbFile.path}. No snapshot uploaded.")
+                hadFailure = true
             }
         } catch (e: Exception) {
             Log.e(TAG, "DB upload failed (${e.javaClass.simpleName})")
+            hadFailure = true
         } finally {
             staging.delete()
         }
 
-        Log.d(TAG, "NAS sync complete. Synced $successCount clips.")
-        return Result.success()
+        return if (hadFailure) {
+            Log.e(TAG, "NAS sync incomplete. Synced $successCount clips; retrying remaining work.")
+            Result.retry()
+        } else {
+            Log.d(TAG, "NAS sync complete. Synced $successCount clips.")
+            Result.success()
+        }
     }
 
     private suspend fun loadNasConfig(): NasConfig? {

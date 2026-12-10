@@ -210,8 +210,6 @@ class SettingsViewModel @Inject constructor(
     data class SettingsState(
         val targetSleepHours: Float = 8.0f,
         val sensorMode: String = "Accelerometer",
-        val dndEnabled: Boolean = true,
-        val batteryThreshold: Int = 15,
         val oversleepThresholdMinutes: Int = 60,
         val wakeVerificationEnabled: Boolean = true,
         val wakeVerificationWindowSeconds: Int = 15,
@@ -396,14 +394,6 @@ class SettingsViewModel @Inject constructor(
             val profile = userProfileRepository.getProfile() ?: return@launch
             userProfileRepository.saveProfile(profile.copy(targetSleepHours = hours))
         }
-    }
-
-    fun updateDndEnabled(enabled: Boolean) {
-        _settings.value = _settings.value.copy(dndEnabled = enabled)
-    }
-
-    fun updateBatteryThreshold(threshold: Int) {
-        _settings.value = _settings.value.copy(batteryThreshold = threshold)
     }
 
     fun updateOversleepThresholdMinutes(minutes: Int) {
@@ -825,8 +815,12 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferencesRepository.updateNasUsername(username) }
     }
 
-    /** REL-06: password is write-only here, never round-tripped back into [settings] state. */
+    /** REL-06: password is write-only here, never round-tripped back into [settings] state.
+     *  Blank inputs are ignored: the field says "leave blank to keep existing", and the
+     *  per-keystroke writes would otherwise store an empty password the moment the user
+     *  cleared the field after typing. */
     fun updateNasPassword(password: String) {
+        if (password.isBlank()) return
         viewModelScope.launch { preferencesRepository.updateNasPassword(password) }
     }
 

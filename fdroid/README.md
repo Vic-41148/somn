@@ -67,9 +67,8 @@ For every later release:
 
 Before announcing a release:
 
-- Upload `Somn-store-v<version>.apk` to the GitHub release. The recipe's
-  `Binaries:` URL points there, and `.github/workflows/release.yml` currently
-  uploads only the standalone APK.
+- The release workflow uploads `Somn-store-v<version>.apk` to the GitHub release
+  alongside the standalone APK. The recipe's `Binaries:` URL points there.
 - Keep `SHA256SUMS.txt` covering the standalone APK only, so the in-app updater's
   checksum verification is unaffected.
 
