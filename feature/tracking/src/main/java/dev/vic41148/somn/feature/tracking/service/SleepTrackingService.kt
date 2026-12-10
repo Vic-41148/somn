@@ -621,18 +621,24 @@ class SleepTrackingService : Service() {
                 // finalization below, the ViewModel recovery scores this as a normal
                 // alarm-ended night instead of an interrupted partial.
                 sessionId?.let { id ->
-                    AlarmEndedSessionStore.save(
-                        applicationContext,
-                        AlarmEndedSession(
-                            sessionId = id,
-                            startedBySmartWake = false,
-                            endedAtMillis = System.currentTimeMillis(),
-                            avgBrpm = avgBrpm
+                    runCatching {
+                        AlarmEndedSessionStore.save(
+                            applicationContext,
+                            AlarmEndedSession(
+                                sessionId = id,
+                                startedBySmartWake = false,
+                                endedAtMillis = System.currentTimeMillis(),
+                                avgBrpm = avgBrpm
+                            )
                         )
-                    )
+                    }.onFailure {
+                        android.util.Log.e("SleepTrackingService", "Failed to save alarm-ended marker", it)
+                    }
                 }
                 finalizeSessionAfterStop(sessionId, avgBrpm, finalEpoch)
-                sessionId?.let { AlarmEndedSessionStore.clear(applicationContext, it) }
+                sessionId?.let { id ->
+                    runCatching { AlarmEndedSessionStore.clear(applicationContext, id) }
+                }
             } catch (e: Exception) {
                 android.util.Log.e("SleepTrackingService", "Failed to finalize on smart-alarm wake", e)
             } finally {

@@ -34,6 +34,10 @@ class GravityBaseline(initial: Float = NOMINAL_GRAVITY) {
      * baseline toward [magnitude]. The first sample seeds the baseline (deviation 0).
      */
     fun sample(magnitude: Float, timestampNanos: Long): Float {
+        // Implausible magnitudes (sensor not reporting yet, e.g. emulator zeros/ramp at
+        // startup) must not seed or drag the baseline: a bad seed makes real gravity look
+        // like violent movement. Real accelerometers report ~9.81 from the first sample.
+        if (!initialized && magnitude !in MIN_SEED_MAGNITUDE..MAX_SEED_MAGNITUDE) return 0f
         if (!initialized) {
             value = magnitude
             initialized = true
@@ -45,18 +49,22 @@ class GravityBaseline(initial: Float = NOMINAL_GRAVITY) {
         }
 
         val deviation = abs(magnitude - value)
-        val elapsedMs = (timestampNanos - firstTimestampNanos) / 1_000_000L
-        if (elapsedMs < INITIAL_WINDOW_MS) {
-            initialSum += magnitude
-            initialCount++
-            value = (initialSum / initialCount).toFloat()
-        } else {
-            val dtMs = ((timestampNanos - lastTimestampNanos) / 1_000_000L)
-                .coerceIn(1L, MAX_DT_MS)
-            val alpha = (1.0 - exp(-dtMs.toDouble() / TAU_MS)).toFloat()
-            value += alpha * (magnitude - value)
+        // Only learn from plausible near-gravity samples: violent-movement magnitudes
+        // still report their deviation above, but must not drag the baseline around.
+        if (magnitude in MIN_PLAUSIBLE_MAGNITUDE..MAX_PLAUSIBLE_MAGNITUDE) {
+            val elapsedMs = (timestampNanos - firstTimestampNanos) / 1_000_000L
+            if (elapsedMs < INITIAL_WINDOW_MS) {
+                initialSum += magnitude
+                initialCount++
+                value = (initialSum / initialCount).toFloat()
+            } else {
+                val dtMs = ((timestampNanos - lastTimestampNanos) / 1_000_000L)
+                    .coerceIn(1L, MAX_DT_MS)
+                val alpha = (1.0 - exp(-dtMs.toDouble() / TAU_MS)).toFloat()
+                value += alpha * (magnitude - value)
+            }
+            lastTimestampNanos = timestampNanos
         }
-        lastTimestampNanos = timestampNanos
         return deviation
     }
 
@@ -80,5 +88,13 @@ class GravityBaseline(initial: Float = NOMINAL_GRAVITY) {
 
         /** Cap on a single EMA step so delivery gaps cannot jump the baseline. */
         const val MAX_DT_MS = 1_000L
+
+        /** Below/above this a magnitude reading is a not-ready sensor, not gravity. */
+        const val MIN_PLAUSIBLE_MAGNITUDE = 5.0f
+        const val MAX_PLAUSIBLE_MAGNITUDE = 15.0f
+
+        /** Seeding requires a near-gravity settled reading, not a startup ramp value. */
+        const val MIN_SEED_MAGNITUDE = 7.0f
+        const val MAX_SEED_MAGNITUDE = 13.0f
     }
 }
