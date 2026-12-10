@@ -617,7 +617,22 @@ class SleepTrackingService : Service() {
         stopForeground(STOP_FOREGROUND_REMOVE)
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
+                // Disk marker first (based on DevonHope/somn): if the process dies during
+                // finalization below, the ViewModel recovery scores this as a normal
+                // alarm-ended night instead of an interrupted partial.
+                sessionId?.let { id ->
+                    AlarmEndedSessionStore.save(
+                        applicationContext,
+                        AlarmEndedSession(
+                            sessionId = id,
+                            startedBySmartWake = false,
+                            endedAtMillis = System.currentTimeMillis(),
+                            avgBrpm = avgBrpm
+                        )
+                    )
+                }
                 finalizeSessionAfterStop(sessionId, avgBrpm, finalEpoch)
+                sessionId?.let { AlarmEndedSessionStore.clear(applicationContext, it) }
             } catch (e: Exception) {
                 android.util.Log.e("SleepTrackingService", "Failed to finalize on smart-alarm wake", e)
             } finally {
