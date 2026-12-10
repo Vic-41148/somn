@@ -7,8 +7,8 @@ import android.nfc.NfcAdapter
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dagger.hilt.android.AndroidEntryPoint
@@ -34,12 +35,13 @@ import dev.vic41148.somn.core.domain.model.AlarmPreferences
 import dev.vic41148.somn.feature.alarm.captcha.CaptchaTaskRegistry
 import dev.vic41148.somn.feature.alarm.captcha.tasks.NFCCaptchaTask
 import dev.vic41148.somn.feature.alarm.service.AlarmService
+import dev.vic41148.somn.feature.alarm.R
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlinx.coroutines.flow.first
 
 @AndroidEntryPoint
-class AlarmActivity : ComponentActivity() {
+class AlarmActivity : AppCompatActivity() {
 
     @javax.inject.Inject
     lateinit var preferencesRepository: dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
@@ -253,7 +255,7 @@ private fun AlarmFiringContent(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = alarmLabel.ifEmpty { "Wake now!" },
+                text = alarmLabel.ifEmpty { stringResource(R.string.wake_now) },
                 style = MaterialTheme.typography.headlineMedium
             )
 
@@ -271,7 +273,7 @@ private fun AlarmFiringContent(
                 }
             } else if (isCaptchaComplete || currentTask == null) {
                 Text(
-                    text = "Unlocked!",
+                    text = stringResource(R.string.unlocked),
                     color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.headlineSmall
                 )
@@ -291,7 +293,7 @@ private fun AlarmFiringContent(
                         },
                         modifier = Modifier.weight(1f).height(56.dp)
                     ) {
-                        Text("Snooze")
+                        Text(stringResource(R.string.snooze))
                     }
                     Spacer(modifier = Modifier.width(16.dp))
                 }
@@ -305,7 +307,7 @@ private fun AlarmFiringContent(
                     modifier = Modifier.weight(1f).height(56.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text(if (isCaptchaComplete) "Dismiss" else "Locked")
+                    Text(if (isCaptchaComplete) stringResource(R.string.dismiss) else stringResource(R.string.locked))
                 }
             }
         }
@@ -347,7 +349,7 @@ private fun WakeConfirmScreen(deadlineMillis: Long?, onConfirmAwake: () -> Unit)
             verticalArrangement = Arrangement.Center
         ) {
             Text(
-                text = "Are You Awake?",
+                text = stringResource(R.string.awake_question),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold
             )
@@ -355,7 +357,7 @@ private fun WakeConfirmScreen(deadlineMillis: Long?, onConfirmAwake: () -> Unit)
             Spacer(modifier = Modifier.height(16.dp))
 
             Text(
-                text = "Confirm within $windowLabel or the alarm will ring again.",
+                text = stringResource(R.string.wake_confirm, windowLabel),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -369,7 +371,7 @@ private fun WakeConfirmScreen(deadlineMillis: Long?, onConfirmAwake: () -> Unit)
                 },
                 modifier = Modifier.fillMaxWidth().height(56.dp)
             ) {
-                Text("I am Awake")
+                Text(stringResource(R.string.i_am_awake))
             }
         }
     }

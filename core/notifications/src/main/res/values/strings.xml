@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_alerts_name">Health alerts</string>
+    <string name="channel_alerts_description">Critical alerts such as postpartum risk or deep sleep deficit</string>
+    <string name="channel_reports_name">Weekly reports</string>
+    <string name="channel_reports_description">Weekly sleep summaries and habit insights</string>
+    <string name="channel_reminders_name">Habit reminders</string>
+    <string name="channel_reminders_description">Gentle reminders for wind-down and habits</string>
+    <string name="notification_deep_sleep_title">Brain detox interrupted</string>
+    <string name="notification_deep_sleep_content">Your deep sleep was below 10%% last night. Deep sleep is critical for glymphatic clearance (brain detox).</string>
+    <string name="notification_luteal_title">Luteal phase alert</string>
+    <string name="notification_luteal_content">You are entering the luteal phase. Progesterone levels may raise your core body temperature and fragment your sleep architecture. Keep your room cool.</string>
+    <string name="notification_postpartum_title">Postpartum check-in</string>
+    <string name="notification_postpartum_content">You\'ve experienced 3 weeks of severe sleep fragmentation. Please prioritize your mental health and reach out to support resources if you\'re struggling.</string>
+    <string name="notification_weekly_title">Weekly sleep report</string>
+    <string name="notification_weekly_empty">No sleep sessions were tracked this week. Try tracking tonight to start building insights!</string>
+    <string name="notification_weekly_trend_great">Great week of showing up.</string>
+    <string name="notification_weekly_trend_steady">Steady week.</string>
+    <string name="notification_weekly_trend_recovering">Recovering week. Logging matters more than scores.</string>
+    <string name="notification_weekly_summary">%1$d nights tracked\nAverage score: %2$d\nAverage duration: %3$dh %4$dm\nAverage efficiency: %5$d%%\n%6$s</string>
+    <string name="notification_wind_down_title">Time to wind down</string>
+    <string name="notification_wind_down_with_time">Your usual bedtime is around %1$s. Screens off, lights low, a short wind-down beats scrolling.</string>
+    <string name="notification_wind_down">Screens off, lights low. A short wind-down now beats scrolling.</string>
+</resources>

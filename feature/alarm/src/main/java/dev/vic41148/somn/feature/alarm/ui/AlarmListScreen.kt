@@ -33,10 +33,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import dev.vic41148.somn.core.domain.model.Alarm
+import dev.vic41148.somn.core.ui.localization.formatClock
 import dev.vic41148.somn.feature.alarm.AlarmViewModel
+import dev.vic41148.somn.feature.alarm.R
 
 @Composable
 fun AlarmListScreen(
@@ -60,7 +64,7 @@ fun AlarmListScreen(
                 onClick = onAddAlarm,
                 containerColor = MaterialTheme.colorScheme.primaryContainer
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Add alarm")
+                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_alarm))
             }
         }
     ) { padding ->
@@ -76,14 +80,14 @@ fun AlarmListScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Alarms",
+                        text = stringResource(R.string.alarms),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(onClick = onHistory) {
-                        Icon(Icons.Default.History, contentDescription = "Alarm history")
+                        Icon(Icons.Default.History, contentDescription = stringResource(R.string.alarm_history))
                     }
                 }
                 Box(
@@ -94,13 +98,13 @@ fun AlarmListScreen(
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = "No alarms set",
+                            text = stringResource(R.string.no_alarms),
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "Tap + to create your first smart alarm",
+                            text = stringResource(R.string.first_alarm),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -121,14 +125,14 @@ fun AlarmListScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Alarms",
+                            text = stringResource(R.string.alarms),
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground,
                             modifier = Modifier.weight(1f)
                         )
                         IconButton(onClick = onHistory) {
-                            Icon(Icons.Default.History, contentDescription = "Alarm history")
+                            Icon(Icons.Default.History, contentDescription = stringResource(R.string.alarm_history))
                         }
                     }
                 }
@@ -153,7 +157,7 @@ fun AlarmListScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = alarm.timeFormatted,
+                                    text = formatClock(alarm.hour, alarm.minute, LocalConfiguration.current.locales[0]),
                                     style = MaterialTheme.typography.headlineMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = if (alarm.isEnabled)
@@ -169,7 +173,7 @@ fun AlarmListScreen(
                                     )
                                 }
                                 Text(
-                                    text = "Smart wake: ${alarm.wakeWindowMinutes} min window",
+                                    text = stringResource(R.string.smart_wake_window, alarm.wakeWindowMinutes),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -180,7 +184,7 @@ fun AlarmListScreen(
                                 IconButton(onClick = { viewModel.deleteAlarm(alarm) }) {
                                     Icon(
                                         Icons.Default.Delete,
-                                        contentDescription = "Delete",
+                                        contentDescription = stringResource(R.string.delete),
                                         tint = MaterialTheme.colorScheme.error
                                     )
                                 }

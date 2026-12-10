@@ -49,13 +49,13 @@ fun BiologicalSexScreen(
                 .verticalScroll(rememberScrollState())
         ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back".localized())
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = "Biological sex",
+            text = "Biological sex".localized(),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
@@ -63,8 +63,8 @@ fun BiologicalSexScreen(
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = "This enables hormonal context for your sleep. For example, menstrual cycles " +
-                "directly alter sleep architecture, so we can adjust your scores accordingly.",
+            text = ("This enables hormonal context for your sleep. For example, menstrual cycles " +
+                "directly alter sleep architecture, so we can adjust your scores accordingly.").localized(),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -91,7 +91,7 @@ fun BiologicalSexScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = sex.displayName,
+                        text = sex.displayName.localized(),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                         color = if (isSelected) MaterialTheme.colorScheme.primary
@@ -111,7 +111,7 @@ fun BiologicalSexScreen(
             horizontalArrangement = Arrangement.End
         ) {
             Button(onClick = onNext) {
-                Text("Continue")
+                Text("Continue".localized())
             }
         }
     }

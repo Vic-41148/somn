@@ -7,7 +7,13 @@ the tag — keep section headers unique and tag-containing (for example
 
 ## Unreleased
 
-## Somn v0.2.3 — live tracking fix
+- **Russian localization.** App, core and feature strings now have Russian translations, including settings, analytics, onboarding, habits, alarms, widgets, notifications, domain-generated insights and PDF reports. Russian uses 24-hour time, locale-aware dates and decimal commas.
+- **Language picker on first launch.** Onboarding now starts with an English/Русский choice, and Settings keeps the same selector. The choice applies immediately and is stored by AppCompat.
+- **Consistent copy.** Section headers and labels follow one sentence-case style, with unified session terminology and SpO2/REM naming instead of mixed English/Russian labels.
+- **Home tab returns from Alarms.** The "Set an alarm" card switches tabs instead of stacking Alarms over Home, so tapping Home always returns to Home.
+- **Dock bubble only on hold.** Short tab taps commit on release with no bubble flash; the bubble appears after a 350 ms hold and previews the tab.
+
+## Somn v0.2.3 - live tracking fix
 
 - **Live tracking shows its epochs again.** The tracking screen now observes the running session's epochs on its own ViewModel instead of relying on Home's instance, so the epoch count and live hypnogram update during tracking instead of staying at zero.
 

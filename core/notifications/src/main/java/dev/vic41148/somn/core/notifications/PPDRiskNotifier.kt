@@ -16,8 +16,8 @@ class PPDRiskNotifier @Inject constructor(
                 // id would silently replace it (alerts must never share ids, per the 1001 fix).
                 id = 1005,
                 channelId = NotificationEngine.CHANNEL_ALERTS,
-                title = "Postpartum Check-in",
-                content = "You've experienced 3 weeks of severe sleep fragmentation. Please remember to prioritize your mental health, and reach out to support resources if you're struggling."
+                title = notificationEngine.text(R.string.notification_postpartum_title),
+                content = notificationEngine.text(R.string.notification_postpartum_content)
             )
         }
     }

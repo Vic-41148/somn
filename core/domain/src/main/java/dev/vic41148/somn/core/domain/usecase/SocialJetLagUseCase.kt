@@ -62,7 +62,8 @@ class SocialJetLagUseCase {
             riskLevel         = riskLevel,
             weekdaySessions   = weekdaySessions.size,
             weekendSessions    = weekendSessions.size,
-            insight           = buildInsight(jetLagMinutes, riskLevel, weekdayTime, weekendTime, weekendIsLater)
+            insight           = buildInsight(jetLagMinutes, riskLevel, weekdayTime, weekendTime, weekendIsLater),
+            russianInsight    = buildInsight(jetLagMinutes, riskLevel, weekdayTime, weekendTime, weekendIsLater, russian = true)
         )
     }
 
@@ -136,18 +137,38 @@ class SocialJetLagUseCase {
         risk: JetLagRisk,
         weekdayTime: LocalTime,
         weekendTime: LocalTime,
-        weekendIsLater: Boolean
+        weekendIsLater: Boolean,
+        russian: Boolean = false
     ): String {
         val h = jetLagMinutes / 60
         val m = jetLagMinutes % 60
         val lagStr = when {
-            h > 0 && m > 0 -> "${h}h ${m}m"
-            h > 0          -> "${h}h"
-            else           -> "${m}m"
+            h > 0 && m > 0 -> if (russian) "$h ч $m мин" else "${h}h ${m}m"
+            h > 0          -> if (russian) "$h ч" else "${h}h"
+            else           -> if (russian) "$m мин" else "${m}m"
         }
 
         val wdStr = weekdayTime.toString().substring(0, 5)
         val weStr = weekendTime.toString().substring(0, 5)
+
+        if (russian) {
+            val direction = if (weekendIsLater) "позже в выходные ($weStr), чем в будни ($wdStr)"
+                            else "раньше в выходные ($weStr), чем в будни ($wdStr)"
+            return when (risk) {
+                JetLagRisk.NONE ->
+                    "Середины сна в будни ($wdStr) и выходные ($weStr) почти совпадают. Отличная стабильность режима."
+                JetLagRisk.MILD ->
+                    "Середина сна смещается на $lagStr $direction. Небольшой социальный джетлаг. Стоит понаблюдать."
+                JetLagRisk.MODERATE ->
+                    "Середина сна смещается на $lagStr $direction. Такой социальный джетлаг связан с повышенным метаболическим риском и риском для настроения. " +
+                        if (weekendIsLater) "Старайтесь просыпаться в выходные не более чем на час позже обычного."
+                        else "Старайтесь вставать в будни не более чем на час раньше своего выходного ритма."
+                JetLagRisk.HIGH ->
+                    "Середина сна смещается на $lagStr $direction. Социальный джетлаг такой величины — независимый фактор риска для сердца (Frontiers in Sleep, 2025). " +
+                        "Это сравнимо с перелётом через несколько часовых поясов каждую неделю. Постепенное выравнивание режима может заметно улучшить здоровье."
+            }
+        }
+
         val direction = if (weekendIsLater) "later on weekends ($weStr) than weekdays ($wdStr)"
                         else "earlier on weekends ($weStr) than weekdays ($wdStr)"
 

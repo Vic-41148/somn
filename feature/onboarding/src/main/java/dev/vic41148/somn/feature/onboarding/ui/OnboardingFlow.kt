@@ -34,15 +34,20 @@ fun OnboardingFlow(
 ) {
     val state by viewModel.state.collectAsState()
 
-    BackHandler(enabled = state.currentStep != OnboardingStep.WELCOME) {
+    BackHandler(enabled = state.currentStep != OnboardingStep.LANGUAGE) {
         viewModel.previousStep()
     }
 
     Column(
         modifier = Modifier.fillMaxSize()
     ) {
-        // Progress bar (hidden on welcome and complete)
-        if (state.currentStep !in listOf(OnboardingStep.WELCOME, OnboardingStep.COMPLETE)) {
+        // Progress bar (hidden on the language picker, welcome and complete)
+        if (state.currentStep !in listOf(
+                OnboardingStep.LANGUAGE,
+                OnboardingStep.WELCOME,
+                OnboardingStep.COMPLETE
+            )
+        ) {
             LinearProgressIndicator(
                 progress = { state.progress },
                 modifier = Modifier
@@ -64,6 +69,9 @@ fun OnboardingFlow(
             label = "onboarding_step"
         ) { step ->
             when (step) {
+                OnboardingStep.LANGUAGE -> LanguageScreen(
+                    onNext = { viewModel.nextStep() }
+                )
                 OnboardingStep.WELCOME -> WelcomeScreen(
                     onNext = { viewModel.nextStep() }
                 )

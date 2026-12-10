@@ -206,6 +206,7 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
 
     implementation(libs.activity.compose)
+    implementation(libs.appcompat)
     implementation(libs.core.ktx)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.lifecycle.viewmodel.compose)

@@ -73,7 +73,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="7h 12m · 91%"
+                android:text="@string/widget_preview_daily"
                 android:textSize="15sp"
                 android:textColor="@color/widget_title"
                 android:textStyle="bold" />
@@ -81,7 +81,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Deep 18% · REM 22%"
+                android:text="@string/widget_preview_legend"
                 android:textSize="11sp"
                 android:textColor="@color/widget_insight" />
 

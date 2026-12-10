@@ -15,7 +15,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.fragment.app.FragmentActivity
+import androidx.appcompat.app.AppCompatActivity
 import dev.vic41148.somn.app.integration.UpdateIntegration
 import dev.vic41148.somn.app.lock.AppLockGate
 import dev.vic41148.somn.app.navigation.SleepNavGraph
@@ -31,7 +31,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
 @AndroidEntryPoint
-class MainActivity : FragmentActivity() {
+class MainActivity : AppCompatActivity() {
 
     @Inject lateinit var profileRepository: UserProfileRepository
     @Inject lateinit var preferencesRepository: SomnPreferencesRepository

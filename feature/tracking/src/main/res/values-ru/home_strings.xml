@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tracking_home_device_settings">Настройки устройства</string>
+    <string name="tracking_home_dismiss">Закрыть</string>
+    <string name="tracking_home_start">Начать отслеживание сна</string>
+    <string name="tracking_home_tracking">Идёт запись…</string>
+    <string name="tracking_home_mic_details">Для записи звуков, храпа, разговоров во сне и анализа дыхания с YAMNet нужен микрофон. Фазы сна по-прежнему определяются по движениям. Выдать разрешение можно позже в настройках устройства: Приложения → Somn → Разрешения.</string>
+    <string name="tracking_home_recovery">Поспите на %1$s дольше этой ночью, чтобы быстрее восполнить дефицит.</string>
+    <string name="tracking_home_wind_down">Уберите экран и приглушите свет. Несколько минут спокойной подготовки ко сну могут помочь быстрее заснуть.</string>
+    <string name="tracking_home_alarm_window">Интервал пробуждения: %1$s–%2$s</string>
+    <string name="tracking_home_alarm_empty">Будильник не настроен. Умное пробуждение срабатывает в выбранном интервале, когда сон наиболее поверхностный.</string>
+    <string name="tracking_home_tone_great">Отличная ночь</string>
+    <string name="tracking_home_tone_solid">Хорошая ночь</string>
+    <string name="tracking_home_tone_steady">Спокойная ночь</string>
+    <string name="tracking_home_tone_recovering">Ночь восстановления</string>
+    <string name="tracking_home_verdict_empty">Запишите сон этой ночью, чтобы утром увидеть оценку готовности.</string>
+    <string name="tracking_home_verdict_ready">Сегодня можно повысить нагрузку. Организм к этому готов.</string>
+    <string name="tracking_home_verdict_steady">Сил на обычные дела хватит. Самые тяжёлые нагрузки лучше отложить.</string>
+    <string name="tracking_home_verdict_rest">Поберегите силы. Сегодня лучше отдохнуть.</string>
+    <string name="tracking_home_rest_mode">Включён режим восстановления. Записи в этом режиме не влияют на расчёт.</string>
+    <string name="tracking_home_baseline_pending">Калибровка нормы: %1$d из 3 ночей</string>
+    <string name="tracking_home_baseline_done">В расчёте нормы: %1$d</string>
+    <string name="tracking_home_debt_more">Сон за 14 дней и план восстановления →</string>
+    <string name="tracking_home_debt_none">Нет дефицита</string>
+    <string name="tracking_home_debt_mild">Небольшой дефицит</string>
+    <string name="tracking_home_debt_moderate">Умеренный дефицит</string>
+    <string name="tracking_home_debt_severe">Выраженный дефицит</string>
+    <string name="tracking_home_duration_hr">%1$d ч %2$d мин</string>
+    <string name="tracking_home_duration_min">%1$d мин</string>
+</resources>

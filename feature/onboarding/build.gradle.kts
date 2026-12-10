@@ -52,6 +52,8 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
 
     implementation(libs.core.ktx)
+    // AppCompat is needed to apply the first-screen language choice immediately.
+    implementation(libs.appcompat)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.coroutines.android)

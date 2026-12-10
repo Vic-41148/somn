@@ -30,7 +30,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import dev.vic41148.somn.core.domain.usecase.ReportWindow
@@ -42,6 +44,7 @@ import dev.vic41148.somn.core.ui.components.PillRow
 import dev.vic41148.somn.core.ui.components.SleepCard
 import dev.vic41148.somn.core.ui.components.SlidingPillSelector
 import dev.vic41148.somn.feature.analytics.AnalyticsViewModel
+import dev.vic41148.somn.feature.analytics.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -65,18 +68,26 @@ fun ReportsScreen(
     var window by remember { mutableStateOf(ReportWindow.WEEK) }
     var status by remember { mutableStateOf<String?>(null) }
     var generating by remember { mutableStateOf(false) }
+    // Captured at composition: the export lambdas below are not composable and cannot
+    // read LocalConfiguration themselves.
+    val appLocale = LocalConfiguration.current.locales[0]
 
     val report = remember(sessions, window, restModeSince) {
-        buildPeriodReport(sessions, window, restModeSince)
+        buildPeriodReport(
+            sessions,
+            window,
+            restModeSince,
+            locale = appLocale
+        )
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Reports") },
+                title = { Text(stringResource(R.string.reports)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 }
             )
@@ -91,7 +102,7 @@ fun ReportsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             SlidingPillSelector(
-                options = listOf("Week", "Month", "Year"),
+                options = listOf("Week", "Month", "Year").map { it.localized() },
                 selectedIndex = ReportWindow.entries.indexOf(window).coerceAtLeast(0),
                 onSelect = { window = ReportWindow.entries[it] }
             )
@@ -100,13 +111,13 @@ fun ReportsScreen(
             if (summary == null) {
                 SleepCard {
                     Text(
-                        "No nights in this period yet.",
+                        "No nights in this period yet.".localized(),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        "Track sleep. Your ${window.title.lowercase()} appears here. " +
-                            "Reports stay available as long as your data does.",
+                        ("Track sleep. Your ${window.title.lowercase()} appears here. " +
+                            "Reports stay available as long as your data does.").localized(),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -115,7 +126,11 @@ fun ReportsScreen(
                 SleepCard {
                     Text(report.windowLabel, style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "${summary.nights} nights · ${report.calibration}",
+                        stringResource(
+                            R.string.report_nights_calibration,
+                            summary.nights,
+                            report.calibration
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -123,36 +138,36 @@ fun ReportsScreen(
                 PillRow {
                     if (showScores) {
                     MetricChip(
-                        label = "Average score",
+                        label = stringResource(R.string.average_score),
                         value = "${summary.avgScore}",
                         modifier = Modifier.weight(1f)
                     )
                     }
                     MetricChip(
-                        label = "Average sleep",
+                        label = stringResource(R.string.average_sleep),
                         value = formatDurationShort(summary.avgDurationMinutes),
                         modifier = Modifier.weight(1f)
                     )
                     MetricChip(
-                        label = "Efficiency",
+                        label = stringResource(R.string.efficiency),
                         value = "${summary.avgEfficiencyPercent}%",
                         modifier = Modifier.weight(1f)
                     )
                 }
                 PillRow {
                     MetricChip(
-                        label = "Total sleep",
+                        label = stringResource(R.string.total_sleep),
                         value = formatDurationShort(summary.totalSleepMinutes),
                         modifier = Modifier.weight(1f)
                     )
                     if (showScores) {
                     MetricChip(
-                        label = "Best night",
+                        label = stringResource(R.string.best_night),
                         value = "${summary.bestScore}",
                         modifier = Modifier.weight(1f)
                     )
                     MetricChip(
-                        label = "Trend",
+                        label = stringResource(R.string.trend),
                         value = when {
                             summary.scoreDelta > 0 -> "+${summary.scoreDelta}"
                             else -> "${summary.scoreDelta}"
@@ -177,7 +192,8 @@ fun ReportsScreen(
                                             sessions.filter { it.isCompleted }
                                                 .map { it.id }
                                         ),
-                                        includeScores = showScores
+                                        includeScores = showScores,
+                                        locale = appLocale
                                     )
                                     withContext(Dispatchers.IO) {
                                         ReportPdfRenderer.render(
@@ -198,7 +214,7 @@ fun ReportsScreen(
                         },
                         enabled = !generating,
                         modifier = Modifier.weight(1f)
-                    ) { Text(if (generating) "Saving…" else "Save PDF") }
+                    ) { Text(if (generating) "Saving…".localized() else "Save PDF".localized()) }
                     OutlinedButton(
                         onClick = {
                             scope.launch {
@@ -209,7 +225,8 @@ fun ReportsScreen(
                                             sessions.filter { it.isCompleted }
                                                 .map { it.id }
                                         ),
-                                        includeScores = showScores
+                                        includeScores = showScores,
+                                        locale = appLocale
                                     )
                                     val file = withContext(Dispatchers.IO) {
                                         ReportPdfRenderer.render(
@@ -240,11 +257,11 @@ fun ReportsScreen(
                             }
                         },
                         modifier = Modifier.weight(1f)
-                    ) { Text("Share PDF") }
+                    ) { Text(stringResource(R.string.share_pdf)) }
                 }
             }
             status?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium)
+                Text(it.localized(), style = MaterialTheme.typography.bodyMedium)
             }
         }
     }

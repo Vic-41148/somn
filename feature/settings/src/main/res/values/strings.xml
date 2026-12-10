@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="language">Language</string>
+    <!-- Theme segmented control. Kept as resources because "Light" is also a haptics
+         intensity label and a shared string map cannot translate the two contexts apart. -->
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+</resources>

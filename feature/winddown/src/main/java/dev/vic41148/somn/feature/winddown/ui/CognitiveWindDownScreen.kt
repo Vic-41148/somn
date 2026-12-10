@@ -8,7 +8,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.vic41148.somn.feature.winddown.R
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -20,10 +22,10 @@ fun CognitiveWindDownScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Cognitive Dump") },
+                title = { Text(stringResource(R.string.cognitive_dump)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 }
             )
@@ -37,7 +39,7 @@ fun CognitiveWindDownScreen(
             horizontalAlignment = Alignment.Start
         ) {
             Text(
-                text = "Enter any lingering thoughts or worries. The app saves nothing permanently. The entry leaves your mind for now.",
+                text = stringResource(R.string.cognitive_intro),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -49,7 +51,7 @@ fun CognitiveWindDownScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                placeholder = { Text("What is on your mind?") },
+                placeholder = { Text(stringResource(R.string.cognitive_placeholder)) },
                 textStyle = MaterialTheme.typography.bodyLarge
             )
 
@@ -59,7 +61,7 @@ fun CognitiveWindDownScreen(
                 onClick = { text = "" }, // Deliberately clear it to "let go"
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Let it go")
+                Text(stringResource(R.string.let_it_go))
             }
         }
     }

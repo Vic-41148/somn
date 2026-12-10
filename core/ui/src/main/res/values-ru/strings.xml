@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="audio_event_talk">Разговор</string>
+    <string name="audio_event_snore">Храп</string>
+    <string name="audio_event_cough">Кашель</string>
+    <string name="audio_event_other">Другое</string>
+    <string name="audio_timeline_summary">Аудиособытия: %1$s</string>
+    <string name="audio_event_count">%1$s (%2$d)</string>
+    <string name="picker_expand">Развернуть %1$s</string>
+    <string name="picker_collapse">Свернуть %1$s</string>
+    <string name="picker_expand_short">Развернуть</string>
+    <string name="picker_collapse_short">Свернуть</string>
+    <string name="view_as_chart">Показать график</string>
+    <string name="view_as_table">Показать таблицу</string>
+    <string name="sleep_score_description">Оценка сна %1$d, %2$s</string>
+    <string name="show_details_for">Показать подробности: %1$s</string>
+    <string name="stat_description">%1$s: %2$s%3$s</string>
+    <string name="score_tier_great">Отлично</string>
+    <string name="score_tier_good">Хорошо</string>
+    <string name="score_tier_fair">Удовлетворительно</string>
+    <string name="score_tier_poor">Плохо</string>
+    <string name="stage_awake">Бодрствование</string>
+    <string name="stage_light">Лёгкий сон</string>
+    <string name="stage_deep">Глубокий сон</string>
+    <string name="stage_rem">БДГ-сон</string>
+    <string name="stage_unknown">Неизвестно</string>
+    <string name="sleep_stages_summary">Фазы сна: %1$s</string>
+    <string name="stage_stage_minutes">%1$s, %2$d мин</string>
+    <string name="duration_hours_minutes">%1$d ч %2$d мин</string>
+    <string name="duration_minutes_short">%1$d мин</string>
+</resources>

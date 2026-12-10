@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tracking_home_device_settings">Device settings</string>
+    <string name="tracking_home_dismiss">Dismiss</string>
+    <string name="tracking_home_start">Start sleep tracking</string>
+    <string name="tracking_home_tracking">Tracking...</string>
+    <string name="tracking_home_mic_details">Audio events, snoring detection, sleep-talk clips and YAMNet breathing analysis won\'t run without the microphone. Sleep stages still work using motion. You can grant it later in Settings → Apps → Somn → Permissions.</string>
+    <string name="tracking_home_recovery">An extra %1$s tonight pays it down fastest.</string>
+    <string name="tracking_home_wind_down">Screens off, lights low. A short wind-down now makes sleep come easier than scrolling until you feel tired.</string>
+    <string name="tracking_home_alarm_window">Smart window %1$s – %2$s</string>
+    <string name="tracking_home_alarm_empty">No alarm set. A smart window wakes you at the lightest moment, not mid-deep-sleep.</string>
+    <string name="tracking_home_tone_great">Great night</string>
+    <string name="tracking_home_tone_solid">Solid night</string>
+    <string name="tracking_home_tone_steady">Steady night</string>
+    <string name="tracking_home_tone_recovering">Recovering night</string>
+    <string name="tracking_home_verdict_empty">Track tonight and read the verdict for tomorrow here.</string>
+    <string name="tracking_home_verdict_ready">Push today. Your body is primed for it.</string>
+    <string name="tracking_home_verdict_steady">A steady day. Normal load is fine, save max efforts.</string>
+    <string name="tracking_home_verdict_rest">Take it easy. Rest beats training today.</string>
+    <string name="tracking_home_rest_mode">Rest Mode is on. Sick nights do not count.</string>
+    <string name="tracking_home_baseline_pending">%1$d/3 nights, settling your baseline</string>
+    <string name="tracking_home_baseline_done">Nights in your baseline: %1$d</string>
+    <string name="tracking_home_debt_more">Tap for your 14-day breakdown and recovery plan →</string>
+    <string name="tracking_home_debt_none">No deficit</string>
+    <string name="tracking_home_debt_mild">Mild deficit</string>
+    <string name="tracking_home_debt_moderate">Moderate deficit</string>
+    <string name="tracking_home_debt_severe">Severe deficit</string>
+    <string name="tracking_home_duration_hr">%1$dh %2$dm</string>
+    <string name="tracking_home_duration_min">%1$dm</string>
+</resources>

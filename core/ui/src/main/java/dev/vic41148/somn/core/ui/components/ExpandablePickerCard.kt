@@ -43,8 +43,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.vic41148.somn.core.ui.R
 
 /**
  * Expandable single-select picker in the habit section card language: tinted icon
@@ -83,7 +85,10 @@ fun ExpandablePickerCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(
-                        onClickLabel = if (expanded) "Collapse $title" else "Expand $title",
+                        onClickLabel = stringResource(
+                            if (expanded) R.string.picker_collapse else R.string.picker_expand,
+                            title
+                        ),
                         role = Role.Button
                     ) { expanded = !expanded }
                     .padding(16.dp),
@@ -124,7 +129,9 @@ fun ExpandablePickerCard(
                 }
                 Icon(
                     imageVector = if (expanded) Icons.Default.Close else Icons.Default.Add,
-                    contentDescription = if (expanded) "Collapse" else "Expand",
+                    contentDescription = stringResource(
+                        if (expanded) R.string.picker_collapse_short else R.string.picker_expand_short
+                    ),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

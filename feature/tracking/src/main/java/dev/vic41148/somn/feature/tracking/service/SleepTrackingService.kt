@@ -1,5 +1,6 @@
 package dev.vic41148.somn.feature.tracking.service
 
+import dev.vic41148.somn.core.ui.localization.withAppLocale
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -551,7 +552,7 @@ class SleepTrackingService : Service() {
         AlarmReceiver.cancelAlarm(this, alarm.id)
         val si = Intent(this, AlarmService::class.java).apply {
             putExtra(AlarmReceiver.EXTRA_ALARM_ID,       alarm.id)
-            putExtra(AlarmReceiver.EXTRA_ALARM_LABEL,    "Smart Wake (Early)")
+            putExtra(AlarmReceiver.EXTRA_ALARM_LABEL,    withAppLocale().getString(dev.vic41148.somn.feature.tracking.R.string.smart_wake_early))
             putExtra(AlarmReceiver.EXTRA_VIBRATION,      alarm.vibrationEnabled)
             putExtra(AlarmReceiver.EXTRA_GRADUAL_SECONDS, alarm.gradualVolumeSeconds)
             putExtra(AlarmReceiver.EXTRA_CAPTCHA_TYPE,   alarm.captchaType.name)
@@ -565,8 +566,8 @@ class SleepTrackingService : Service() {
 
     private fun fireLowBreathRateAlarm(brpm: Int) {
         val notification = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
-            .setContentTitle("Low Breath Rate Alert")
-            .setContentText("Your breathing rate dropped to $brpm breaths per minute.")
+            .setContentTitle(withAppLocale().getString(dev.vic41148.somn.feature.tracking.R.string.low_breath_rate_alert))
+            .setContentText(withAppLocale().getString(dev.vic41148.somn.feature.tracking.R.string.low_breath_rate_message, brpm))
             .setSmallIcon(dev.vic41148.somn.core.ui.R.drawable.ic_somn_notification)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setAutoCancel(true)
@@ -652,15 +653,15 @@ class SleepTrackingService : Service() {
 
     private fun createNotificationChannel() {
         val channel = NotificationChannel(
-            CHANNEL_ID, "Sleep Tracking", NotificationManager.IMPORTANCE_LOW
-        ).apply { description = "Shows while tracking your sleep"; setShowBadge(false) }
+            CHANNEL_ID, withAppLocale().getString(dev.vic41148.somn.feature.tracking.R.string.tracking_channel), NotificationManager.IMPORTANCE_LOW
+        ).apply { description = withAppLocale().getString(dev.vic41148.somn.feature.tracking.R.string.tracking_channel_description); setShowBadge(false) }
         // Breathing-rate alerts are time-sensitive and sound-bearing, so they get a dedicated
         // high-importance channel - posting them on IMPORTANCE_LOW would mute the sound/heads-up
         // no matter what priority the builder requests (the channel wins).
         val alertChannel = NotificationChannel(
-            ALERT_CHANNEL_ID, "Sleep Alerts", NotificationManager.IMPORTANCE_HIGH
+            ALERT_CHANNEL_ID, withAppLocale().getString(dev.vic41148.somn.feature.tracking.R.string.alerts_channel), NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Low breathing-rate and other urgent sleep alerts"
+            description = withAppLocale().getString(dev.vic41148.somn.feature.tracking.R.string.alerts_channel_description)
             setShowBadge(false)
         }
         val manager = getSystemService(NotificationManager::class.java)
@@ -696,14 +697,14 @@ class SleepTrackingService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Sleep Tracking Active")
-            .setContentText("Monitoring your sleep… Tap to open")
+            .setContentTitle(withAppLocale().getString(dev.vic41148.somn.feature.tracking.R.string.tracking_active))
+            .setContentText(withAppLocale().getString(dev.vic41148.somn.feature.tracking.R.string.tracking_active_message))
             .setSmallIcon(dev.vic41148.somn.core.ui.R.drawable.ic_somn_notification)
             .setOngoing(true).setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(contentIntent)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopPendingIntent)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, withAppLocale().getString(dev.vic41148.somn.feature.tracking.R.string.stop), stopPendingIntent)
             .build()
     }
 
