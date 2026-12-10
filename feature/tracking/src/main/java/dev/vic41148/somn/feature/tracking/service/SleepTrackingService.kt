@@ -69,7 +69,6 @@ class SleepTrackingService : Service() {
     @Inject lateinit var userProfileRepository: dev.vic41148.somn.core.data.repository.UserProfileRepository
 
     private var snoreNudgeEnabled = true
-    private var smartWakeEnabled = true
 
     private val classifyStage = ClassifySleepStageUseCase()
     // Rebuilt per-session in startTracking() once yamnetClassificationEnabled is read. It starts
@@ -220,9 +219,6 @@ class SleepTrackingService : Service() {
         createNotificationChannel()
         serviceScope.launch {
             preferencesRepository.snoreNudgeEnabled.collect { snoreNudgeEnabled = it }
-        }
-        serviceScope.launch {
-            preferencesRepository.smartWakeEnabled.collect { smartWakeEnabled = it }
         }
     }
 
@@ -528,9 +524,8 @@ class SleepTrackingService : Service() {
 
     /** Fires the early smart wake when [stage] qualifies inside the alarm's wake window. */
     private fun checkSmartWake(stage: SleepStage) {
-        if (!smartWakeEnabled) return
         val windowMinutes = nextAlarm?.wakeWindowMinutes ?: 30
-        if (windowMinutes <= 0) return // per-alarm opt-out: ring only at the set time
+        if (windowMinutes <= 0) return // ring only at the set time
         val alarmTime = nextAlarmTimeMillis ?: return
         if (smartAlarmUseCase.shouldWakeEarly(
                 System.currentTimeMillis(), alarmTime,
