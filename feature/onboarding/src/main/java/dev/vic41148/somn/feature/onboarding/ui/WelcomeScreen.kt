@@ -21,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import dev.vic41148.somn.feature.onboarding.R
 
 @Composable
 fun WelcomeScreen(onNext: () -> Unit) {
@@ -50,7 +52,7 @@ fun WelcomeScreen(onNext: () -> Unit) {
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = "The first sleep app that understands\nyour body, not just your bedtime.",
+            text = stringResource(R.string.welcome_tagline),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
@@ -59,8 +61,7 @@ fun WelcomeScreen(onNext: () -> Unit) {
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = "We will ask a few questions to personalize your experience. " +
-                "Your data stays on your device, always.",
+            text = stringResource(R.string.welcome_privacy),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
@@ -78,7 +79,7 @@ fun WelcomeScreen(onNext: () -> Unit) {
             )
         ) {
             Text(
-                text = "Get Started",
+                text = stringResource(R.string.get_started),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )

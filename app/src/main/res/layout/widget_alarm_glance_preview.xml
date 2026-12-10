@@ -37,7 +37,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="6:45 AM"
+        android:text="@string/widget_preview_alarm_time"
         android:textSize="22sp"
         android:textColor="@color/widget_title"
         android:textStyle="bold" />
@@ -45,7 +45,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Today · 6:15 AM – 6:45 AM"
+        android:text="@string/widget_preview_alarm"
         android:textSize="12sp"
         android:textColor="@color/widget_insight"
         android:maxLines="2"

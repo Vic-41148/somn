@@ -37,7 +37,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="3h 20m · Behind"
+        android:text="@string/widget_preview_debt"
         android:textSize="22sp"
         android:textColor="@color/widget_title"
         android:textStyle="bold" />
@@ -54,7 +54,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="An extra 30m tonight pays it down fastest."
+        android:text="@string/widget_preview_tip"
         android:textSize="12sp"
         android:textColor="@color/widget_insight"
         android:maxLines="2"

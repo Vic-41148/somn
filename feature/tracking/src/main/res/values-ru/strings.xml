@@ -1,0 +1,12 @@
+<resources>
+    <string name="smart_wake_early">Умное пробуждение (раннее)</string>
+    <string name="low_breath_rate_alert">Низкая частота дыхания</string>
+    <string name="low_breath_rate_message">Частота дыхания снизилась до %1$d вдохов в минуту.</string>
+    <string name="tracking_channel">Отслеживание сна</string>
+    <string name="tracking_channel_description">Показывается во время отслеживания сна</string>
+    <string name="alerts_channel">Предупреждения о сне</string>
+    <string name="alerts_channel_description">Низкая частота дыхания и другие срочные предупреждения о сне</string>
+    <string name="tracking_active">Отслеживание сна включено</string>
+    <string name="tracking_active_message">Отслеживаем ваш сон. Нажмите, чтобы открыть</string>
+    <string name="stop">Остановить</string>
+</resources>

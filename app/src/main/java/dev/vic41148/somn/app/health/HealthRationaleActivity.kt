@@ -1,7 +1,9 @@
 package dev.vic41148.somn.app.health
 
+import androidx.compose.ui.res.stringResource
+import dev.vic41148.somn.app.R
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -21,7 +23,7 @@ import dev.vic41148.somn.core.ui.theme.SomnTheme
  * `HealthConnectRationaleAlias` covers the framework path, this covers Health Connect as
  * a separate app. Reads the same story as the in-app toggle: optional, on-device, pausable.
  */
-class HealthRationaleActivity : ComponentActivity() {
+class HealthRationaleActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -33,21 +35,17 @@ class HealthRationaleActivity : ComponentActivity() {
                         .padding(24.dp)
                 ) {
                     Text(
-                        text = "Why Somn asks for health data",
+                        text = stringResource(R.string.health_rationale_title),
                         style = MaterialTheme.typography.headlineSmall
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "Somn reads sleep and vitals from Health Connect only to enrich " +
-                            "your sleep history: heart rate, HRV, SpO2, and skin temperature " +
-                            "next to your tracked nights. Nothing leaves your phone: there is " +
-                            "no account, no analytics, no cloud. You can pause sync any time " +
-                            "in Settings without revoking the system permission.",
+                        text = stringResource(R.string.health_rationale_details),
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Spacer(modifier = Modifier.height(24.dp))
                     Button(onClick = { finish() }) {
-                        Text("Done")
+                        Text(stringResource(R.string.health_done))
                     }
                 }
             }

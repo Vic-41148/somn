@@ -1,0 +1,12 @@
+<resources>
+    <string name="smart_wake_early">Smart Wake (Early)</string>
+    <string name="low_breath_rate_alert">Low Breath Rate Alert</string>
+    <string name="low_breath_rate_message">Your breathing rate dropped to %1$d breaths per minute.</string>
+    <string name="tracking_channel">Sleep Tracking</string>
+    <string name="tracking_channel_description">Shows while tracking your sleep</string>
+    <string name="alerts_channel">Sleep Alerts</string>
+    <string name="alerts_channel_description">Low breathing-rate and other urgent sleep alerts</string>
+    <string name="tracking_active">Sleep Tracking Active</string>
+    <string name="tracking_active_message">Monitoring your sleep… Tap to open</string>
+    <string name="stop">Stop</string>
+</resources>

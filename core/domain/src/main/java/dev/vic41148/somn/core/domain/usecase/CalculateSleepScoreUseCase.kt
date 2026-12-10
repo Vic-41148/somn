@@ -66,7 +66,11 @@ class CalculateSleepScoreUseCase {
             deepSleepScore = deepSleepScore,
             consistencyScore = consistencyScore,
             wakeEventsScore = wakeEventsScore,
-            explanation = explanation
+            explanation = explanation,
+            russianExplanation = generateExplanation(
+                totalScore, durationScore, efficiencyScore,
+                deepSleepScore, consistencyScore, wakeEventsScore, session, russian = true
+            )
         )
     }
 
@@ -219,7 +223,10 @@ class CalculateSleepScoreUseCase {
             rawScore = rawScore,
             adjustedScore = adjustedScore,
             adjustmentReasons = adjustments,
-            explanation = explanation
+            explanation = explanation,
+            russianExplanation = buildAdjustedExplanation(
+                rawScore, adjustedScore, adjustments, session, russian = true
+            )
         )
     }
 
@@ -351,7 +358,8 @@ class CalculateSleepScoreUseCase {
     private fun generateExplanation(
         total: Int, duration: Int, efficiency: Int,
         deep: Int, consistency: Int, wake: Int,
-        session: SleepSession
+        session: SleepSession,
+        russian: Boolean = false
     ): String {
         // Find the weakest factor
         val scores = mapOf(
@@ -362,6 +370,22 @@ class CalculateSleepScoreUseCase {
             "wake events" to wake
         )
         val weakest = scores.minByOrNull { it.value }
+
+        if (russian) {
+            val factor = when (weakest?.key) {
+                "sleep duration" -> "длительность сна"
+                "sleep efficiency" -> "эффективность сна"
+                "deep sleep" -> "глубокий сон"
+                "schedule consistency" -> "регулярность режима"
+                else -> "число пробуждений"
+            }
+            return when {
+                total >= 80 -> "Отличная ночь! Все показатели сна в норме."
+                total >= 60 -> "Хороший сон. Можно улучшить: $factor."
+                total >= 40 -> "Сон ниже среднего. Сильнее всего повлияло: $factor. Стоит скорректировать режим."
+                else -> "Тяжёлая ночь. Показатель «$factor» заметно ниже вашей нормы."
+            }
+        }
 
         return when {
             total >= 80 -> "Great night! All your sleep metrics look healthy."
@@ -375,9 +399,18 @@ class CalculateSleepScoreUseCase {
         rawScore: Int,
         adjustedScore: Int,
         adjustments: List<AdjustmentReason>,
-        session: SleepSession
+        session: SleepSession,
+        russian: Boolean = false
     ): String {
         if (adjustments.isEmpty()) {
+            if (russian) {
+                return when {
+                    rawScore >= 80 -> "Отличная ночь! Все показатели сна в норме."
+                    rawScore >= 60 -> "В целом сон хороший."
+                    rawScore >= 40 -> "Сон ниже среднего. Стоит скорректировать режим."
+                    else -> "Тяжёлая ночь. Постарайтесь сегодня отдохнуть."
+                }
+            }
             return when {
                 rawScore >= 80 -> "Great night! All your sleep metrics look healthy."
                 rawScore >= 60 -> "Decent sleep overall."
@@ -386,11 +419,43 @@ class CalculateSleepScoreUseCase {
             }
         }
 
-        val adjustmentSummary = adjustments.joinToString("; ") { it.factor }
+        val adjustmentSummary = adjustments.joinToString("; ") {
+            if (russian) factorRu(it.factor) else it.factor
+        }
+        if (russian) {
+            return when {
+                adjustedScore >= 80 ->
+                    "Оценка $rawScore, с поправками — $adjustedScore. Учтено: $adjustmentSummary. Отличный сон для ваших условий!"
+                adjustedScore >= 60 ->
+                    "Оценка $rawScore, с поправками — $adjustedScore ($adjustmentSummary). Сон в целом хороший. Организм старается."
+                else ->
+                    "Оценка $rawScore, с поправками — $adjustedScore ($adjustmentSummary). Стоит уделить приоритет отдыху."
+            }
+        }
         return when {
             adjustedScore >= 80 -> "You scored $rawScore, adjusted to $adjustedScore. Accounting for: $adjustmentSummary. Great sleep given your circumstances!"
             adjustedScore >= 60 -> "You scored $rawScore, adjusted to $adjustedScore ($adjustmentSummary). Decent sleep. Your body is doing its best."
             else -> "You scored $rawScore, adjusted to $adjustedScore ($adjustmentSummary). Consider prioritizing rest."
         }
+    }
+
+    /** Russian names for the fixed adjustment-factor labels shown in the score summary. */
+    private fun factorRu(factor: String): String = when {
+        factor == "Age-calibrated deep sleep" -> "глубокий сон с поправкой на возраст"
+        factor == "Adolescent sleep need met" -> "норма сна для подростка"
+        factor == "Menopausal sleep disruption" -> "нарушения сна при менопаузе"
+        factor == "Postpartum recovery" -> "послеродовое восстановление"
+        factor == "ADHD chronotype" -> "хронотип при СДВГ"
+        factor.endsWith(" phase") -> when (factor.removeSuffix(" phase")) {
+            "Menstrual" -> "менструальная фаза"
+            "Follicular" -> "фолликулярная фаза"
+            "Ovulation" -> "овуляция"
+            "Luteal" -> "лютеиновая фаза"
+            "Premenstrual" -> "предменструальная фаза"
+            else -> factor
+        }
+        factor.startsWith("Pregnancy (trimester") ->
+            "беременность (${factor.filter { it.isDigit() }.ifEmpty { "?" }}-й триместр)"
+        else -> factor
     }
 }

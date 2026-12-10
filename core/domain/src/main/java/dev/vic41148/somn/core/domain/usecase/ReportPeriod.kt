@@ -5,6 +5,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
  * R3 Reports: fixed reporting windows over the local session history.
@@ -38,7 +39,10 @@ fun buildPeriodReport(
     sessions: List<SleepSession>,
     window: ReportWindow,
     excludeSinceMillis: Long? = null,
-    nowMillis: Long = System.currentTimeMillis()
+    nowMillis: Long = System.currentTimeMillis(),
+    // Defaults stay English so the pure-domain tests and PDF copy are deterministic;
+    // the UI passes the active app locale explicitly.
+    locale: Locale = Locale.US
 ): PeriodReport {
     val cutoff = nowMillis - window.days * 24 * 60 * 60 * 1000L
     val inWindow = sessions.filter { it.isCompleted && it.startTimeMillis >= cutoff }
@@ -47,8 +51,9 @@ fun buildPeriodReport(
     return PeriodReport(
         window = window,
         nightsTracked = nights,
-        windowLabel = formatPeriodLabel(cutoff, nowMillis),
-        calibration = "$nights/${window.days} nights",
+        windowLabel = formatPeriodLabel(cutoff, nowMillis, locale),
+        calibration = if (locale.language == "ru") "$nights/${window.days} ночей"
+        else "$nights/${window.days} nights",
         summary = summary,
         scoreTrend = inWindow
             .filter { excludeSinceMillis == null || it.startTimeMillis < excludeSinceMillis }
@@ -57,10 +62,15 @@ fun buildPeriodReport(
     )
 }
 
-private val dayMonth = DateTimeFormatter.ofPattern("d MMM")
-private val dayMonthYear = DateTimeFormatter.ofPattern("d MMM yyyy")
-
-fun formatPeriodLabel(startMillis: Long, endMillis: Long): String {
+fun formatPeriodLabel(
+    startMillis: Long,
+    endMillis: Long,
+    locale: Locale = Locale.US
+): String {
+    // Formatters take the app locale explicitly: the JVM default locale is not
+    // guaranteed to follow the in-app language picker.
+    val dayMonth = DateTimeFormatter.ofPattern("d MMM", locale)
+    val dayMonthYear = DateTimeFormatter.ofPattern("d MMM yyyy", locale)
     val zone = ZoneId.systemDefault()
     val start: LocalDate = Instant.ofEpochMilli(startMillis).atZone(zone).toLocalDate()
     val end: LocalDate = Instant.ofEpochMilli(endMillis).atZone(zone).toLocalDate()
@@ -88,45 +98,76 @@ fun toReportPdfModel(
     report: PeriodReport,
     tagNames: List<String>,
     /** Spec §6.6: off drops every score-derived row, raw sleep numbers stay. */
-    includeScores: Boolean = true
+    includeScores: Boolean = true,
+    locale: Locale = Locale.US
 ): ReportPdfModel {
+    val ru = locale.language == "ru"
+    fun t(en: String, ruText: String) = if (ru) ruText else en
     val s = report.summary
     val statsRows = if (s == null) {
-        listOf("Nights tracked" to "0")
+        listOf(t("Nights tracked", "Ночей с отслеживанием") to "0")
     } else {
         buildList {
-            add("Nights tracked" to "${s.nights}")
-            if (includeScores) add("Average score" to "${s.avgScore}")
-            add("Average sleep" to formatDurationShort(s.avgDurationMinutes))
-            add("Average efficiency" to "${s.avgEfficiencyPercent}%")
-            add("Total sleep" to formatDurationShort(s.totalSleepMinutes))
+            add(t("Nights tracked", "Ночей с отслеживанием") to "${s.nights}")
+            if (includeScores) add(t("Average score", "Средняя оценка") to "${s.avgScore}")
+            add(t("Average sleep", "Средняя длительность сна") to formatDurationShort(s.avgDurationMinutes))
+            add(t("Average efficiency", "Средняя эффективность") to "${s.avgEfficiencyPercent}%")
+            add(t("Total sleep", "Всего сна") to formatDurationShort(s.totalSleepMinutes))
             if (includeScores) {
-                add("Best night" to "${s.bestScore}")
+                add(t("Best night", "Лучшая ночь") to "${s.bestScore}")
                 add(
-                    "Trend" to when {
-                        s.scoreDelta > 0 -> "Improving (+${s.scoreDelta})"
-                        s.scoreDelta < 0 -> "Declining (${s.scoreDelta})"
-                        else -> "Steady"
+                    t("Trend", "Тенденция") to when {
+                        s.scoreDelta > 0 -> if (ru) "Растёт (+${s.scoreDelta})" else "Improving (+${s.scoreDelta})"
+                        s.scoreDelta < 0 -> if (ru) "Снижается (${s.scoreDelta})" else "Declining (${s.scoreDelta})"
+                        else -> t("Steady", "Стабильно")
                     }
                 )
                 add(
-                    "Streak" to "${s.streakNights} night" +
-                        if (s.streakNights == 1) "" else "s"
+                    t("Streak", "Серия") to if (ru) {
+                        russianNights(s.streakNights)
+                    } else {
+                        "${s.streakNights} night" + if (s.streakNights == 1) "" else "s"
+                    }
                 )
             }
         }
     }
+    val title = if (ru) {
+        "Somn · " + when (report.window) {
+            ReportWindow.WEEK -> "недельный отчёт"
+            ReportWindow.MONTH -> "месячный отчёт"
+            ReportWindow.YEAR -> "итоги года"
+        }
+    } else {
+        "Somn ${report.window.title}"
+    }
     return ReportPdfModel(
-        title = "Somn ${report.window.title}",
+        title = title,
         subtitle = "${report.windowLabel} · ${report.calibration}",
         sections = listOf(
-            ReportPdfSection("Sleep summary", statsRows),
+            ReportPdfSection(t("Sleep summary", "Сводка сна"), statsRows),
             ReportPdfSection(
-                "Tags",
-                if (tagNames.isEmpty()) listOf("Logged tags" to "None this period")
-                else listOf("Logged tags" to tagNames.sorted().joinToString(", "))
+                t("Tags", "Метки"),
+                if (tagNames.isEmpty()) {
+                    listOf(t("Logged tags", "Записанные метки") to t("None this period", "Нет за этот период"))
+                } else {
+                    listOf(t("Logged tags", "Записанные метки") to tagNames.sorted().joinToString(", "))
+                }
             ),
-            ReportPdfSection("About this report", listOf("Note" to REPORT_PDF_DISCLAIMER))
+            ReportPdfSection(
+                t("About this report", "О приложении"),
+                listOf(t("Note", "Примечание") to t(REPORT_PDF_DISCLAIMER, REPORT_PDF_DISCLAIMER_RU))
+            )
         )
     )
 }
+
+private fun russianNights(n: Int): String = when {
+    n % 10 == 1 && n % 100 != 11 -> "$n ночь"
+    n % 10 in 2..4 && n % 100 !in 12..14 -> "$n ночи"
+    else -> "$n ночей"
+}
+
+const val REPORT_PDF_DISCLAIMER_RU =
+    "Информация о самочувствии, а не медицинская рекомендация. " +
+        "Если что-то здесь вас беспокоит, об этом стоит рассказать врачу."

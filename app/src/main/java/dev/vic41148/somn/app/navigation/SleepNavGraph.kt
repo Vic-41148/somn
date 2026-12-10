@@ -1,5 +1,6 @@
 package dev.vic41148.somn.app.navigation
 
+import dev.vic41148.somn.app.R
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
@@ -30,6 +31,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -67,12 +69,12 @@ import dev.vic41148.somn.feature.winddown.ui.BreathingExerciseScreen
 import dev.vic41148.somn.feature.winddown.ui.CognitiveWindDownScreen
 import dev.vic41148.somn.feature.winddown.ui.WindDownToolkitScreen
 
-sealed class Screen(val route: String, val label: String, val icon: ImageVector) {
-    data object Home : Screen("home", "Home", Icons.Default.Nightlight)
-    data object Habits : Screen("habits", "Habits", Icons.Default.Spa)
-    data object History : Screen("history", "History", Icons.Default.BarChart)
-    data object Alarms : Screen("alarms", "Alarms", Icons.Default.AccessAlarm)
-    data object Settings : Screen("settings", "Settings", Icons.Default.Settings)
+sealed class Screen(val route: String, val label: Int, val icon: ImageVector) {
+    data object Home : Screen("home", R.string.nav_home, Icons.Default.Nightlight)
+    data object Habits : Screen("habits", R.string.nav_habits, Icons.Default.Spa)
+    data object History : Screen("history", R.string.nav_history, Icons.Default.BarChart)
+    data object Alarms : Screen("alarms", R.string.nav_alarms, Icons.Default.AccessAlarm)
+    data object Settings : Screen("settings", R.string.nav_settings, Icons.Default.Settings)
 }
 
 private val bottomNavScreens = listOf(
@@ -84,6 +86,18 @@ private val bottomNavScreens = listOf(
 )
 
 private val bottomNavRoutes = bottomNavScreens.map { it.route }.toSet()
+
+/**
+ * Switches to a top-level tab and pops it back to its root. Restoring a tab's last inner
+ * page made Home look dead after visiting a detail route. Shared by the dock taps and
+ * Home's "Set an alarm" card so both switch tabs instead of stacking Alarms over Home.
+ */
+private fun NavHostController.navigateToTab(screen: Screen) {
+    navigate(screen.route) {
+        popUpTo(graph.findStartDestination().id)
+        launchSingleTop = true
+    }
+}
 
 /** Routes where the bottom bar should be hidden. */
 private val hideNavRoutes = setOf(
@@ -239,7 +253,10 @@ fun SleepNavGraph(
                         onNavigateToDebt = { navController.navigate("sleep_debt") },
                         onNavigateToTrends = { navController.navigate("trends") },
                         onNavigateToWindDown = { navController.navigate("wind_down") },
-                        onNavigateToAlarms = { navController.navigate("alarms") }
+                        // Switch to the Alarms tab instead of pushing it on top of Home:
+                        // otherwise Home and Alarms both sit in the stack and the tab bar
+                        // could not reliably return to Home.
+                        onNavigateToAlarms = { navController.navigateToTab(Screen.Alarms) }
                     )
                     // In-app update banner (standalone channel only). Rendered as an overlay so the
                     // store channel, whose integration is a no-op composable, draws nothing here.
@@ -498,14 +515,7 @@ fun SleepNavGraph(
                 SomnBottomBar(
                     screens = bottomNavScreens,
                     selectedIndex = selectedIndex,
-                    onSelect = { screen ->
-                        // Pop to the tab root on every tab tap (no save/restoreState): restoring
-                        // the last inner page made Home look dead after visiting a detail route.
-                        navController.navigate(screen.route) {
-                            popUpTo(navController.graph.findStartDestination().id)
-                            launchSingleTop = true
-                        }
-                    },
+                    onSelect = { screen -> navController.navigateToTab(screen) },
                     modifier = Modifier.align(Alignment.BottomCenter)
                 )
             }

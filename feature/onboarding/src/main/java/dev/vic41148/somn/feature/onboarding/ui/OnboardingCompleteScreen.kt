@@ -23,8 +23,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.intl.Locale
 import dev.vic41148.somn.core.domain.model.Chronotype
 import dev.vic41148.somn.feature.onboarding.OnboardingViewModel
+import dev.vic41148.somn.feature.onboarding.R
 
 @Composable
 fun OnboardingCompleteScreen(
@@ -32,6 +35,10 @@ fun OnboardingCompleteScreen(
     isSaving: Boolean,
     onComplete: () -> Unit
 ) {
+    val targetHours = java.text.NumberFormat.getNumberInstance(Locale.current.platformLocale).apply {
+        maximumFractionDigits = 1
+        minimumFractionDigits = 0
+    }.format(state.targetSleepHours)
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -49,7 +56,7 @@ fun OnboardingCompleteScreen(
         Spacer(modifier = Modifier.height(24.dp))
 
         Text(
-            text = "You are all set!",
+            text = stringResource(R.string.all_set),
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold
         )
@@ -57,7 +64,7 @@ fun OnboardingCompleteScreen(
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = "We personalized your sleep tracking for your biology.",
+            text = stringResource(R.string.personalized_tracking),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
@@ -70,23 +77,23 @@ fun OnboardingCompleteScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
-                ProfileRow("Sleep target", "${state.targetSleepHours}h per night")
+                ProfileRow(stringResource(R.string.sleep_target), stringResource(R.string.per_night, targetHours))
 
                 if (state.chronotype != Chronotype.UNKNOWN) {
-                    ProfileRow("Chronotype", state.chronotype.displayName)
+                    ProfileRow(stringResource(R.string.chronotype), chronotypeName(state.chronotype))
                 }
 
                 if (state.biologicalSex != dev.vic41148.somn.core.domain.model.BiologicalSex.NOT_SPECIFIED) {
                     if (state.lifeStage != dev.vic41148.somn.core.domain.model.LifeStage.DEFAULT) {
-                        ProfileRow("Life stage", state.lifeStage.displayName)
+                        ProfileRow(stringResource(R.string.life_stage), state.lifeStage.displayName.localized())
                     }
                 }
 
                 if (state.adhdMode) {
-                    ProfileRow("ADHD mode", "Enabled")
+                    ProfileRow(stringResource(R.string.adhd_mode), stringResource(R.string.enabled))
                 }
                 if (state.asdMode) {
-                    ProfileRow("Sensory-sensitive mode", "Enabled")
+                    ProfileRow(stringResource(R.string.sensory_sensitive_mode), stringResource(R.string.enabled))
                 }
             }
         }
@@ -111,7 +118,7 @@ fun OnboardingCompleteScreen(
                 )
             } else {
                 Text(
-                    text = "Start Tracking",
+                    text = stringResource(R.string.start_tracking),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )

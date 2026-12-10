@@ -18,13 +18,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.vic41148.somn.core.domain.model.SleepStage
+import dev.vic41148.somn.core.ui.R
 import dev.vic41148.somn.core.ui.theme.StageAwake
 import dev.vic41148.somn.core.ui.theme.StageDeep
 import dev.vic41148.somn.core.ui.theme.StageLight
@@ -121,13 +124,14 @@ fun HypnogramWithTable(
             }
         }
     }
-    val summary = remember(runs, epochSeconds) {
-        val totals = runs.groupBy({ it.first }, { it.second })
-            .mapValues { (_, counts) -> counts.sum() * epochSeconds / 60 }
-        "Sleep stages: " + totals.entries.joinToString(", ") { (stage, minutes) ->
-            "${stage.displayName()} $minutes minutes"
-        }
+    val context = LocalContext.current
+    val stageNames = SleepStage.entries.associateWith { context.getString(it.labelRes()) }
+    val totals = runs.groupBy({ it.first }, { it.second })
+        .mapValues { (_, counts) -> counts.sum() * epochSeconds / 60 }
+    val stageList = totals.entries.joinToString(", ") { (stage, minutes) ->
+        context.getString(R.string.stage_stage_minutes, stageNames.getValue(stage), minutes)
     }
+    val summary = stringResource(R.string.sleep_stages_summary, stageList)
 
     Column(modifier = modifier.fillMaxWidth()) {
         TableToggleRow(showTable = showTable, onToggle = { showTable = !showTable })
@@ -156,12 +160,16 @@ private fun StageRunsTable(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${index + 1}. ${stage.displayName()}",
+                    text = "${index + 1}. ${stage.localizedDisplayName()}",
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = if (minutes >= 60) "${minutes / 60}h ${minutes % 60}m" else "${minutes}m",
+                    text = if (minutes >= 60) {
+                        stringResource(R.string.duration_hours_minutes, minutes / 60, minutes % 60)
+                    } else {
+                        stringResource(R.string.duration_minutes_short, minutes)
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

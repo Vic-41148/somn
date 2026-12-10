@@ -23,7 +23,7 @@ class OnboardingViewModel @Inject constructor(
 ) : ViewModel() {
 
     data class OnboardingState(
-        val currentStep: OnboardingStep = OnboardingStep.WELCOME,
+        val currentStep: OnboardingStep = OnboardingStep.LANGUAGE,
         val dateOfBirth: LocalDate? = null,
         val biologicalSex: BiologicalSex = BiologicalSex.NOT_SPECIFIED,
         val lifeStage: LifeStage = LifeStage.DEFAULT,
@@ -56,6 +56,7 @@ class OnboardingViewModel @Inject constructor(
     }
 
     enum class OnboardingStep {
+        LANGUAGE,
         WELCOME,
         BIRTH_DATE,
         BIOLOGICAL_SEX,

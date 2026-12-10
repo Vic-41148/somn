@@ -70,13 +70,13 @@ fun LifeStageScreen(
             .verticalScroll(rememberScrollState())
     ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back".localized())
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = "Life stage",
+            text = "Life stage".localized(),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
@@ -84,8 +84,8 @@ fun LifeStageScreen(
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = "Each stage has unique hormonal effects on sleep. We will adjust your scores " +
-                "to show what is healthy for your body right now.",
+            text = ("Each stage has unique hormonal effects on sleep. We will adjust your scores " +
+                "to show what is healthy for your body right now.").localized(),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -112,12 +112,12 @@ fun LifeStageScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = stage.displayName,
+                        text = stage.displayName.localized(),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                     )
                     Text(
-                        text = stage.description,
+                        text = stage.description.localized(),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -130,7 +130,7 @@ fun LifeStageScreen(
             Spacer(modifier = Modifier.height(24.dp))
 
             Text(
-                text = "Cycle details",
+                text = "Cycle details".localized(),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -168,7 +168,7 @@ fun LifeStageScreen(
             ) {
                 Text(
                     text = lastPeriodStart?.format(DateTimeFormatter.ofPattern("MMMM d, yyyy"))
-                        ?: "When did your last period start?"
+                        ?: "When did your last period start?".localized()
                 )
             }
         }
@@ -178,7 +178,7 @@ fun LifeStageScreen(
             Spacer(modifier = Modifier.height(24.dp))
 
             Text(
-                text = "Which trimester?",
+                text = "Which trimester?".localized(),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -205,7 +205,9 @@ fun LifeStageScreen(
                             horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = "${trimester}${if (trimester == 1) "st" else if (trimester == 2) "nd" else "rd"}",
+                                // Plain numerals: English ordinal suffixes ("1st", "2nd")
+                                // have no Russian equivalent and looked broken in RU.
+                                text = "$trimester",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -222,7 +224,7 @@ fun LifeStageScreen(
             horizontalArrangement = Arrangement.End
         ) {
             Button(onClick = onNext) {
-                Text("Continue")
+                Text("Continue".localized())
             }
         }
 

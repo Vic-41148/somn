@@ -1,5 +1,6 @@
 package dev.vic41148.somn.app.widget
 
+import dev.vic41148.somn.core.ui.localization.withAppLocale
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -51,6 +52,7 @@ class MorningBriefingWidget : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetId: Int
     ) {
+        val localized = context.withAppLocale()
         widgetScope.launch {
             val views = RemoteViews(context.packageName, R.layout.widget_morning_briefing)
             val launch = Intent(context, MainActivity::class.java).apply {
@@ -90,18 +92,18 @@ class MorningBriefingWidget : AppWidgetProvider() {
                     val readiness = assessReadiness(domainSessions, null, null)
                     val hour = java.util.Calendar.getInstance()
                         .get(java.util.Calendar.HOUR_OF_DAY)
-                    val insight = buildOutlook(readiness, null, null, isMorning = hour < 12)
+                    val insight = buildOutlook(readiness, null, null, isMorning = hour < 12, locale = localized.resources.configuration.locales[0])
                     views.setTextViewText(R.id.widget_insight, insight)
                 } else {
                     views.setTextViewText(R.id.widget_score, "--")
-                    views.setTextViewText(R.id.widget_insight, "No sleep data yet. Track tonight!")
+                    views.setTextViewText(R.id.widget_insight, localized.getString(R.string.widget_briefing_empty))
                 }
 
                 appWidgetManager.updateAppWidget(appWidgetId, views)
             } catch (e: Exception) {
                 // Fallback if DB not available
                 views.setTextViewText(R.id.widget_score, "--")
-                views.setTextViewText(R.id.widget_insight, "Open Somn to start tracking")
+                views.setTextViewText(R.id.widget_insight, localized.getString(R.string.widget_briefing_open))
                 appWidgetManager.updateAppWidget(appWidgetId, views)
             }
         }
