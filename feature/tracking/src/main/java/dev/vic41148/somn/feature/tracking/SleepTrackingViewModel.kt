@@ -30,6 +30,8 @@ import kotlinx.coroutines.withContext
 import dev.vic41148.somn.core.notifications.DeepSleepAlertNotifier
 import dev.vic41148.somn.core.notifications.HormonalPhaseNotifier
 import dev.vic41148.somn.core.notifications.PPDRiskNotifier
+import dev.vic41148.somn.feature.tracking.service.AlarmEndedSession
+import dev.vic41148.somn.feature.tracking.service.AlarmEndedSessionStore
 import dev.vic41148.somn.feature.tracking.service.SleepTrackingService
 import dev.vic41148.somn.feature.tracking.service.TrackingState
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -45,6 +47,8 @@ import javax.inject.Inject
 
 @HiltViewModel
 class SleepTrackingViewModel @Inject constructor(
+    @dagger.hilt.android.qualifiers.ApplicationContext
+    private val appContext: android.content.Context,
     private val sleepRepository: SleepRepository,
     private val userProfileRepository: UserProfileRepository,
     private val preferencesRepository: SomnPreferencesRepository,
@@ -195,11 +199,48 @@ class SleepTrackingViewModel @Inject constructor(
             val latestEpoch = sleepRepository.getLatestEpoch(session.id)
             val referenceMillis = latestEpoch?.timestampMillis ?: session.startTimeMillis
             val staleThresholdMillis = 2 * EPOCH_DURATION_MS
+            val isStale = System.currentTimeMillis() - referenceMillis > staleThresholdMillis
 
-            if (System.currentTimeMillis() - referenceMillis > staleThresholdMillis) {
-                finalizeIncompleteSession(session)
+            // An alarm ended this session but the process died before it was scored
+            // (AlarmEndedSessionStore marker, based on DevonHope/somn): score it as a
+            // normal night ending at the alarm, not as an interrupted partial.
+            val endedByAlarm = AlarmEndedSessionStore.get(appContext, session.id)
+            when (incompleteFinalizeMode(endedByAlarm?.sessionId, session.id, isStale)) {
+                IncompleteFinalizeMode.FULL_ALARM_ENDED -> {
+                    finalizeAlarmEndedSession(session, endedByAlarm!!)
+                    AlarmEndedSessionStore.clear(appContext, session.id)
+                }
+                IncompleteFinalizeMode.PARTIAL_STALE ->
+                    finalizeIncompleteSession(session)
+                IncompleteFinalizeMode.NONE -> Unit
             }
         }
+    }
+
+    /** Full finalize for an alarm-ended session the marker survived for. */
+    private suspend fun finalizeAlarmEndedSession(
+        session: SleepSession,
+        ended: AlarmEndedSession
+    ) {
+        flushPendingFinalEpoch()
+
+        val epochs = sleepRepository.getEpochs(session.id)
+        val audioEventsForSession = sleepRepository.getAudioEvents(session.id)
+        _audioEvents.value = audioEventsForSession
+        val endTimeMillis = maxOf(
+            ended.endedAtMillis,
+            epochs.maxOfOrNull { it.timestampMillis } ?: session.startTimeMillis
+        )
+        completeAndScore(
+            session = session,
+            epochs = epochs,
+            audioEvents = audioEventsForSession,
+            endTimeMillis = endTimeMillis,
+            avgBrpm = ended.avgBrpm
+                ?: session.avgBreathingRateBrpm
+                ?: SleepTrackingService.currentAvgBrpm.value,
+            isPartial = ended.startedBySmartWake
+        )
     }
 
     private suspend fun finalizeIncompleteSession(session: SleepSession) {
@@ -298,39 +339,64 @@ class SleepTrackingViewModel @Inject constructor(
 
             val sessionAudioEvents = sleepRepository.getAudioEvents(session.id)
             _audioEvents.value = sessionAudioEvents
-            val (targetSleepMinutes, oversleepThresholdMinutes) = loadOversleepInputs()
 
-            val completedSession = buildCompletedSession(
+            completeAndScore(
                 session = session,
                 epochs = epochs,
-                coughCount = sessionAudioEvents.count { it.type == dev.vic41148.somn.core.domain.model.AudioEventType.COUGH },
+                audioEvents = sessionAudioEvents,
                 endTimeMillis = now,
                 avgBrpm = SleepTrackingService.currentAvgBrpm.value,
-                isPartial = false,
-                targetSleepMinutes = targetSleepMinutes,
-                oversleepThresholdMinutes = oversleepThresholdMinutes
+                isPartial = false
             )
+            AlarmEndedSessionStore.clear(appContext, session.id)
+        }
+    }
 
-            // Calculate the score
-            val score = calculateScore(completedSession)
-            val scoredSession = completedSession.copy(sleepScore = score.totalScore)
+    /**
+     * Shared full finalization for the user-stop and alarm-ended paths: build the completed
+     * session, score it, persist it, publish last-session state, fire morning alerts,
+     * best-effort Health Connect sync, and enqueue the NAS backup. Epochs/audio must already
+     * be flushed to the DB by the caller.
+     */
+    private suspend fun completeAndScore(
+        session: SleepSession,
+        epochs: List<SleepEpoch>,
+        audioEvents: List<AudioEvent>,
+        endTimeMillis: Long,
+        avgBrpm: Float?,
+        isPartial: Boolean
+    ) {
+        val (targetSleepMinutes, oversleepThresholdMinutes) = loadOversleepInputs()
 
-            sleepRepository.completeSession(scoredSession)
-            _lastSession.value = scoredSession
-            _lastScore.value = score
+        val completedSession = buildCompletedSession(
+            session = session,
+            epochs = epochs,
+            coughCount = audioEvents.count { it.type == dev.vic41148.somn.core.domain.model.AudioEventType.COUGH },
+            endTimeMillis = endTimeMillis,
+            avgBrpm = avgBrpm,
+            isPartial = isPartial,
+            targetSleepMinutes = targetSleepMinutes,
+            oversleepThresholdMinutes = oversleepThresholdMinutes
+        )
 
-            notifyMorningAlerts(scoredSession)
-            syncToHealthConnect(scoredSession, epochs)
+        val score = calculateScore(completedSession)
+        val scoredSession = completedSession.copy(sleepScore = score.totalScore)
 
-            // Trigger NAS sync (silent backup + NAS upload + prune)
-            try {
-                val request = androidx.work.OneTimeWorkRequestBuilder<dev.vic41148.somn.core.data.backup.NasSyncWorker>()
-                    .addTag(dev.vic41148.somn.core.data.backup.NasSyncWorker.TAG)
-                    .build()
-                androidx.work.WorkManager.getInstance(context).enqueue(request)
-            } catch (e: Exception) {
-                android.util.Log.e("SleepTrackingViewModel", "Failed to enqueue NAS sync", e)
-            }
+        sleepRepository.completeSession(scoredSession)
+        _lastSession.value = scoredSession
+        _lastScore.value = score
+
+        notifyMorningAlerts(scoredSession)
+        syncToHealthConnect(scoredSession, epochs)
+
+        // Trigger NAS sync (silent backup + NAS upload + prune)
+        try {
+            val request = androidx.work.OneTimeWorkRequestBuilder<dev.vic41148.somn.core.data.backup.NasSyncWorker>()
+                .addTag(dev.vic41148.somn.core.data.backup.NasSyncWorker.TAG)
+                .build()
+            androidx.work.WorkManager.getInstance(appContext).enqueue(request)
+        } catch (e: Exception) {
+            android.util.Log.e("SleepTrackingViewModel", "Failed to enqueue NAS sync", e)
         }
     }
 
@@ -431,5 +497,24 @@ class SleepTrackingViewModel @Inject constructor(
         return targetSleepMinutes to oversleepThresholdMinutes
     }
 
+}
 
+/** How an abandoned active session should be finalized on recovery. */
+internal enum class IncompleteFinalizeMode { FULL_ALARM_ENDED, PARTIAL_STALE, NONE }
+
+/**
+ * Recovery decision for [SleepTrackingViewModel]'s incomplete-session check: a surviving
+ * alarm-ended marker for this exact session wins over staleness (the alarm definitively
+ * ended the night), a stale session with no marker recovers as partial, anything else is
+ * left alone. Pure seam so the decision is unit-testable without the ViewModel graph.
+ */
+internal fun incompleteFinalizeMode(
+    markerSessionId: Long?,
+    activeSessionId: Long,
+    isStale: Boolean
+): IncompleteFinalizeMode = when {
+    markerSessionId != null && markerSessionId == activeSessionId ->
+        IncompleteFinalizeMode.FULL_ALARM_ENDED
+    isStale -> IncompleteFinalizeMode.PARTIAL_STALE
+    else -> IncompleteFinalizeMode.NONE
 }
