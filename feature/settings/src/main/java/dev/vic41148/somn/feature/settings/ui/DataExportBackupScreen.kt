@@ -110,6 +110,25 @@ fun DataExportBackupScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(if (settings.backupUri != null) "Change Directory" else "Select Backup Directory")
                 }
+                // Say plainly what lands in the folder: without a recovery key the database
+                // snapshot is an unencrypted copy, readable by anyone with folder access
+                // (including a cloud-synced folder). This must be visible before picking one.
+                Text(
+                    text = if (settings.backupPassphraseSet) {
+                        "Backups written to this folder are encrypted with your recovery key."
+                    } else {
+                        "No recovery key is set: backups written to this folder are " +
+                            "UNENCRYPTED, and anyone who can access the folder can read your " +
+                            "sleep data. Set a recovery key below to encrypt them."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (settings.backupPassphraseSet) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
+                    modifier = Modifier.padding(top = 4.dp)
+                )
                 settings.backupDirectoryError?.let { error ->
                     Text(
                         text = error,
@@ -139,8 +158,12 @@ fun DataExportBackupScreen(
                     text = if (settings.backupPassphraseSet) {
                         "Your recovery key encrypts the backups"
                     } else {
-                        "You set no recovery key. Backups stay on this device only. Off-site sync " +
-                            "stays off. An upload is not a backup when it dies with the phone."
+                        "You set no recovery key. Backups in your chosen folder are " +
+                            "unencrypted copies — anyone with access to that folder can read " +
+                            "your sleep data — and off-site (NAS) sync stays off, because an " +
+                            "upload under a device-bound key is not a backup when it dies " +
+                            "with the phone. Generate a key to encrypt local backups and " +
+                            "enable NAS sync."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (settings.backupPassphraseSet) {

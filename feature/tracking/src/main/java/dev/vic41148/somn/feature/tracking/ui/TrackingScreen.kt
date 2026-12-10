@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -79,10 +80,13 @@ fun TrackingScreen(
 
     // The notification Stop action finalizes the session in the service (F15) but does not
     // navigate this screen. When tracking drops to IDLE after we have observed it running,
-    // leave the screen the same way the Wake Up button does.
-    var lastActiveSessionId by remember { mutableStateOf<Long?>(null) }
-    var hasSeenTracking by remember { mutableStateOf(false) }
-    var handledStop by remember { mutableStateOf(false) }
+    // leave the screen the same way the Wake Up button does. rememberSaveable on all three:
+    // this screen is disposed while the alarm_firing route covers it during a smart wake,
+    // and plain remember would lose hasSeenTracking/lastActiveSessionId, so on return the
+    // already-IDLE state could never trigger the Morning Review navigation.
+    var lastActiveSessionId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var hasSeenTracking by rememberSaveable { mutableStateOf(false) }
+    var handledStop by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(activeSession?.id) {
         activeSession?.id?.let { lastActiveSessionId = it }
     }

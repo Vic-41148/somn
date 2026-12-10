@@ -76,6 +76,14 @@ Only if you explicitly configure it:
 
 - **Manual export** — CSV or JSON, written to a location you pick. Whatever you do with the file
   afterwards is up to you.
+- **Local backup folder** — off until you pick a folder in Settings → Data Export & Backup.
+  Somn then writes database and preferences snapshots there (daily, on alarm dismiss, or on
+  demand). If a recovery key is set, the database snapshot is encrypted (AES-256-GCM under a
+  key derived from the recovery key, same envelope as NAS). **If no recovery key is set, the
+  snapshot is an unencrypted copy**: anyone who can access that folder — including a
+  cloud-synced folder — can read your sleep history in it. Set a recovery key if the folder
+  is shared or synced. The folder backup never uploads by itself; NAS sync below is separate
+  and always requires a key.
 - **NAS backup** — off by default. When you enable it and set a recovery passphrase, Somn uploads
   encrypted backups to the self-hosted server you configure. Files are encrypted with AES-256-GCM
   under a key derived from your passphrase, with a fresh random data key per file. Somn refuses to
