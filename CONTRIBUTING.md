@@ -252,6 +252,18 @@ or the build fails. If you add a feature, add tests for it — especially for
 pure logic like scoring, classification, and parsing. Pure functions with
 well-defined inputs are the cheapest, highest-value tests you can write.
 
+Two more suites run only in the nightly workflow (`.github/workflows/nightly.yml`),
+not on PRs — they are slow, and a red nightly is the signal they exist:
+
+- **Instrumented tests** (`instrumented-tests` job): the `core:data` backup/restore
+  suite and the YAMNet synthetic-tone smoke test run on an Android emulator. Run them
+  locally with `./gradlew :core:data:connectedStandaloneDebugAndroidTest` (the audio
+  test needs `adb push model/yamnet.tflite /data/local/tmp/yamnet.tflite` first).
+- **Coverage** (`coverage` job): `./gradlew koverHtmlReport` merges unit-test coverage
+  across the Kover-applied modules (merged baseline ≈20% lines; `core:domain` ≈78%).
+  Informational only — no gate. New code in pure modules should not drag their module
+  percentage down.
+
 ## Privacy guardrails
 
 Somn's privacy claims (see [PRIVACY.md](PRIVACY.md)) are enforced by CI, not

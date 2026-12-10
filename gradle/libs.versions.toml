@@ -17,6 +17,7 @@ robolectric = "4.17"
 androidx-test-core = "1.7.0"
 truth = "1.4.5"
 coroutines-test = "1.11.0"
+kover = "0.9.11"
 
 [libraries]
 # Compose BOM
@@ -148,4 +149,5 @@ kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "ko
 hilt-android = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 cyclonedx = { id = "org.cyclonedx.bom", version = "3.5.1" }
+kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }
 aboutlibraries-plugin = { id = "com.mikepenz.aboutlibraries.plugin", version = "14.2.1" }
