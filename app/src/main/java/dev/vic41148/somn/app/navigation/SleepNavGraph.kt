@@ -362,7 +362,15 @@ fun SleepNavGraph(
             }
 
             composable("alarm_firing") {
-                AlarmFiringScreen()
+                AlarmFiringScreen(
+                    onEpisodeEnded = {
+                        // Loop past any duplicate alarm_firing entry: one pop would land on
+                        // the copy below with unchanged effect keys and strand the user.
+                        while (navController.currentDestination?.route == "alarm_firing") {
+                            if (!navController.popBackStack()) break
+                        }
+                    }
+                )
             }
 
             // ---- Phase 2: Habits detail screens ----

@@ -84,6 +84,7 @@ class SleepTrackingService : Service() {
     private var brpmSum = 0
     private var brpmCount = 0
     private var lastLowBrpmAlertMillis = 0L
+    private var lastMotionEpochInsertMillis = 0L
     private var skipNextEpoch = false
 
     // ── Stage smoothing state (3-epoch mode filter) ───────────────────
@@ -126,6 +127,7 @@ class SleepTrackingService : Service() {
         const val ALERT_CHANNEL_ID = "sleep_alerts_channel"
         const val NOTIFICATION_ID = 1001
         const val LOW_BRPM_COOLDOWN_MS = 5 * 60 * 1000L
+        const val MOTION_EPOCH_DEBOUNCE_MS = 30_000L
         const val ACTION_START    = "dev.vic41148.somn.action.START_TRACKING"
         const val ACTION_STOP     = "dev.vic41148.somn.action.STOP_TRACKING"
         // Marks the notification-only stop path. The ViewModel's Wake Up path sends ACTION_STOP
@@ -324,6 +326,7 @@ class SleepTrackingService : Service() {
         _activeTrackingMode.value = effectiveMode
         _audioRecordingFailed.value = false
         lastLowBrpmAlertMillis = 0L
+        lastMotionEpochInsertMillis = 0L
         brpmSum       = 0
         brpmCount     = 0
         skipNextEpoch = false
@@ -446,21 +449,36 @@ class SleepTrackingService : Service() {
         // buffer in handleEpoch() - a real lift is a strong signal, not single-epoch noise.
         // Note the skip it causes (skipNextEpoch below) can make the next smoothing window
         // non-consecutive (e.g. [E1, E2, E4]), harmless, mode-of-3 stays sane.
+        //
+        // SIGNIFICANT_MOTION fires per sensor sample above threshold, so sustained shaking
+        // used to insert an epoch row per sample (217 rows in 101s on a Samsung) AND keep
+        // re-arming skipNextEpoch, which then suppressed the regular 30s epoch — the one
+        // carrying the smart-wake check — for exactly the windows that should trigger it.
+        // Debounce motion inserts to one per epoch window and run the smart-wake check on
+        // this path too, so a motion burst inside the wake window fires early wake even
+        // when its regular epoch is skipped.
         serviceScope.launch {
             accelerometerCollector.liftEvents.collect { liftEvent ->
-                if (liftEvent.type == AccelerometerCollector.LiftEventType.PHONE_LIFTED ||
-                    liftEvent.type == AccelerometerCollector.LiftEventType.SIGNIFICANT_MOTION) {
-                    sleepRepository.insertEpoch(
-                        SleepEpoch(
-                            sessionId          = sessionId,
-                            timestampMillis    = liftEvent.timestampMillis,
-                            stage              = SleepStage.AWAKE,
-                            movementMagnitude  = 2.0f,
-                            movementVariability = 1.0f
-                        )
-                    )
-                    skipNextEpoch = true
+                val isLift = liftEvent.type == AccelerometerCollector.LiftEventType.PHONE_LIFTED
+                val isMotion = liftEvent.type == AccelerometerCollector.LiftEventType.SIGNIFICANT_MOTION
+                if (!isLift && !isMotion) return@collect
+                if (isMotion) {
+                    if (!motionEpochDue(lastMotionEpochInsertMillis, liftEvent.timestampMillis)) {
+                        return@collect
+                    }
+                    lastMotionEpochInsertMillis = liftEvent.timestampMillis
                 }
+                sleepRepository.insertEpoch(
+                    SleepEpoch(
+                        sessionId          = sessionId,
+                        timestampMillis    = liftEvent.timestampMillis,
+                        stage              = SleepStage.AWAKE,
+                        movementMagnitude  = 2.0f,
+                        movementVariability = 1.0f
+                    )
+                )
+                skipNextEpoch = true
+                checkSmartWake(SleepStage.AWAKE)
             }
         }
 
@@ -501,11 +519,18 @@ class SleepTrackingService : Service() {
         // Smart alarm uses the raw current stage - it is the freshest signal available (the
         // current epoch has no successor to smooth against yet, so this is what the
         // pre-smoothing code would have used anyway).
-        nextAlarmTimeMillis?.let { alarmTime ->
-            if (smartAlarmUseCase.shouldWakeEarly(System.currentTimeMillis(), alarmTime,
-                    nextAlarm?.wakeWindowMinutes ?: 30, stage)) {
-                fireSmartAlarm()
-            }
+        checkSmartWake(stage)
+    }
+
+    /** Fires the early smart wake when [stage] qualifies inside the alarm's wake window. */
+    private fun checkSmartWake(stage: SleepStage) {
+        val alarmTime = nextAlarmTimeMillis ?: return
+        if (smartAlarmUseCase.shouldWakeEarly(
+                System.currentTimeMillis(), alarmTime,
+                nextAlarm?.wakeWindowMinutes ?: 30, stage
+            )
+        ) {
+            fireSmartAlarm()
         }
     }
 
@@ -868,6 +893,15 @@ internal const val START_FOREGROUND_TWO_ARG = -1
  * pure seam (same pattern as [foregroundServiceTypeMask]) so the decision is unit-testable
  * without a device or Robolectric.
  */
+/**
+ * Whether a significant-motion event may insert its immediate AWAKE epoch: at most one per
+ * [MOTION_EPOCH_DEBOUNCE_MS] window. Without the debounce every above-threshold sensor
+ * sample inserted a row (hundreds during one shake) and re-armed the skip that suppresses
+ * the regular epoch carrying the smart-wake check. Pure seam, unit-tested like the others.
+ */
+internal fun motionEpochDue(lastInsertMillis: Long, nowMillis: Long): Boolean =
+    nowMillis - lastInsertMillis >= SleepTrackingService.MOTION_EPOCH_DEBOUNCE_MS
+
 internal fun effectiveTrackingMode(
     requested: TrackingMode,
     recordAudioGranted: Boolean

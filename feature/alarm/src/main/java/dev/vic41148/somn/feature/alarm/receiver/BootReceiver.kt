@@ -11,6 +11,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/**
+ * Re-arms every enabled alarm through the scheduler. Extracted from [BootReceiver] so the
+ * reschedule path (DB read -> AlarmManager) is testable on the JVM with a fake DAO and
+ * ShadowAlarmManager, without standing up the Hilt-generated receiver.
+ */
+internal suspend fun rescheduleEnabledAlarms(
+    alarmRepository: AlarmRepository,
+    alarmScheduler: AlarmScheduler
+) {
+    alarmRepository.getEnabledAlarms().forEach { alarm ->
+        alarmScheduler.schedule(alarm)
+    }
+}
+
 @AndroidEntryPoint
 class BootReceiver : BroadcastReceiver() {
 
@@ -30,10 +44,7 @@ class BootReceiver : BroadcastReceiver() {
             val pendingResult = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
                 try {
-                    val alarms = alarmRepository.getEnabledAlarms()
-                    alarms.forEach { alarm ->
-                        alarmScheduler.schedule(alarm)
-                    }
+                    rescheduleEnabledAlarms(alarmRepository, alarmScheduler)
                 } finally {
                     pendingResult.finish()
                 }

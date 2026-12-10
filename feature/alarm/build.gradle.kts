@@ -28,6 +28,14 @@ android {
     buildFeatures {
         compose = true
     }
+
+    testOptions {
+        unitTests {
+            // Robolectric scheduler/receiver tests need the merged resources/manifest.
+            isIncludeAndroidResources = true
+            isReturnDefaultValues = true
+        }
+    }
     flavorDimensions += "channel"
     productFlavors {
         create("standalone") {
@@ -61,6 +69,7 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.truth)
+    testImplementation(libs.robolectric)
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
