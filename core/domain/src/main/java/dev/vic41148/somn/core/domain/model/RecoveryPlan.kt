@@ -1,5 +1,7 @@
 package dev.vic41148.somn.core.domain.model
 
+import java.util.Locale
+
 /**
  * A personalised sleep debt recovery plan.
  *
@@ -15,15 +17,21 @@ data class RecoveryPlan(
     /** Estimated nights to fully clear the debt at this rate. */
     val estimatedRecoveryDays: Int,
     /** Human-readable explanation for the UI. */
-    val explanation: String
+    val explanation: String,
+    /** Optional Russian equivalent retained with the plan for locale changes in the UI. */
+    val russianExplanation: String? = null
 ) {
+    fun explanationFor(locale: Locale): String =
+        if (locale.language == "ru") russianExplanation ?: explanation else explanation
+
     companion object {
         /** Represents no recovery needed (no debt). */
         val NONE = RecoveryPlan(
             additionalMinutesPerNight = 0,
             suggestedBedtimeShiftMinutes = 0,
             estimatedRecoveryDays = 0,
-            explanation = "You're on track. No sleep debt to recover."
+            explanation = "You're on track. No sleep debt to recover.",
+            russianExplanation = "Вы идёте по плану. Восстанавливать дефицит сна не нужно."
         )
     }
 }

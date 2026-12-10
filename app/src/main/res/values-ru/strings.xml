@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Somn</string>
+    <!-- Morning briefing widget defaults (RemoteViews placeholders before data loads). -->
+    <string name="widget_score_placeholder">--</string>
+    <string name="widget_no_data">Пока нет данных о сне</string>
+    <!-- Tracking toggle widget (RemoteViews placeholders + picker description). -->
+    <string name="widget_toggle_idle">Сон</string>
+    <string name="widget_toggle_hint_idle">Нажмите, чтобы начать</string>
+    <string name="widget_toggle_desc">Запускает отслеживание сна или открывает текущую запись</string>
+    <!-- Daily and weekly stats widgets. -->
+    <string name="widget_daily_title">Прошлая ночь</string>
+    <string name="widget_daily_desc">Оценка, длительность и эффективность сна за прошлую ночь</string>
+    <string name="widget_weekly_title">Последние 7 дней</string>
+    <string name="widget_weekly_desc">Средние показатели сна и число записанных ночей за неделю</string>
+    <!-- Sleep debt, alarm glance and weekly rhythm widgets. -->
+    <string name="widget_debt_title">Дефицит сна</string>
+    <string name="widget_debt_desc">Текущий дефицит сна и совет по восстановлению</string>
+    <string name="widget_alarm_none">Нет будильника</string>
+    <string name="widget_alarm_none_hint">Нажмите, чтобы настроить</string>
+    <string name="widget_alarm_title">Ближайший будильник</string>
+    <string name="widget_alarm_desc">Ближайший будильник и интервал умного пробуждения</string>
+    <string name="widget_rhythm_title">На этой неделе</string>
+    <string name="widget_rhythm_desc">График сна и число записанных ночей за неделю</string>
+    <string name="widget_rhythm_count">Ночей: %1$d из 7</string>
+    <string name="widget_toggle_live">Запись</string>
+    <string name="widget_toggle_live_hint">Идёт запись. Нажмите, чтобы открыть</string>
+    <string name="widget_briefing_empty">Данных пока нет. Включите отслеживание перед сном.</string>
+    <string name="widget_briefing_open">Откройте Somn, чтобы начать отслеживание</string>
+    <string name="widget_today">Сегодня</string>
+    <string name="widget_tomorrow">Завтра</string>
+    <string name="widget_daily_legend">Глубокий %1$d%% · БДГ %2$d%%</string>
+    <string name="widget_weekly_average">В среднем %1$s</string>
+    <string name="widget_weekly_count">Ночей: %1$d</string>
+    <string name="widget_weekly_best">Лучшая: %1$d</string>
+    <string name="widget_ahead">С запасом</string>
+    <string name="widget_behind">Не хватает сна</string>
+    <string name="widget_none">Нет</string>
+    <string name="widget_hours_minutes">%1$d ч %2$d мин</string>
+    <string name="widget_minutes">%1$d мин</string>
+    <string name="widget_debt_caught_up">Дефицита сна нет. Сохраняйте этот режим.</string>
+    <string name="widget_debt_extra">Поспите на %1$s дольше этой ночью, чтобы быстрее восполнить дефицит.</string>
+    <string name="widget_debt_early">Сегодня лучше лечь пораньше.</string>
+    <string name="widget_preview_alarm_time">06:45</string>
+    <string name="widget_preview_alarm">Сегодня · 06:15–06:45</string>
+    <string name="widget_preview_daily" formatted="false">7 ч 12 мин · 91%</string>
+    <string name="widget_preview_legend" formatted="false">Глубокий 18% · БДГ 22%</string>
+    <string name="widget_preview_briefing">Сил на обычные дела хватит. Самые тяжёлые нагрузки лучше отложить.</string>
+    <string name="widget_preview_rhythm">Ночей: 6 из 7</string>
+    <string name="widget_preview_debt">3 ч 20 мин · Не хватает сна</string>
+    <string name="widget_preview_tip">Поспите сегодня на 30 минут дольше.</string>
+    <string name="widget_preview_weekly">В среднем 6 ч 58 мин</string>
+    <string name="widget_preview_count">Ночей: 6</string>
+    <string name="widget_preview_best">Лучшая: 88</string>
+</resources>

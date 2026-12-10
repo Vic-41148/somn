@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="audio_event_talk">Talk</string>
+    <string name="audio_event_snore">Snore</string>
+    <string name="audio_event_cough">Cough</string>
+    <string name="audio_event_other">Other</string>
+    <string name="audio_timeline_summary">Audio timeline: %1$s</string>
+    <string name="audio_event_count">%1$s (%2$d)</string>
+    <string name="picker_expand">Expand %1$s</string>
+    <string name="picker_collapse">Collapse %1$s</string>
+    <string name="picker_expand_short">Expand</string>
+    <string name="picker_collapse_short">Collapse</string>
+    <string name="view_as_chart">View as chart</string>
+    <string name="view_as_table">View as table</string>
+    <string name="sleep_score_description">Sleep score %1$d, %2$s</string>
+    <string name="show_details_for">Show details for %1$s</string>
+    <string name="stat_description">%1$s: %2$s%3$s</string>
+    <!-- Shared domain vocabulary. Kept here so every feature module labels the same
+         session type, sleep stage and score band identically. -->
+    <string name="score_tier_great">Great</string>
+    <string name="score_tier_good">Good</string>
+    <string name="score_tier_fair">Fair</string>
+    <string name="score_tier_poor">Poor</string>
+    <string name="stage_awake">Awake</string>
+    <string name="stage_light">Light sleep</string>
+    <string name="stage_deep">Deep sleep</string>
+    <string name="stage_rem">REM sleep</string>
+    <string name="stage_unknown">Unknown</string>
+    <string name="sleep_stages_summary">Sleep stages: %1$s</string>
+    <string name="stage_stage_minutes">%1$s, %2$d min</string>
+    <string name="duration_hours_minutes">%1$dh %2$dm</string>
+    <string name="duration_minutes_short">%1$dm</string>
+</resources>

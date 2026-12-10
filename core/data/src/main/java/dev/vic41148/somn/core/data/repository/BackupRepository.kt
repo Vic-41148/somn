@@ -1,6 +1,7 @@
 package dev.vic41148.somn.core.data.repository
 
 import android.content.Context
+import androidx.core.content.ContextCompat
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
@@ -9,6 +10,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.vic41148.somn.core.data.backup.BoundedInputStream
 import dev.vic41148.somn.core.data.backup.PortableCrypto
 import dev.vic41148.somn.core.data.database.SleepDatabase
+import dev.vic41148.somn.core.data.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -72,7 +74,7 @@ class BackupRepository @Inject constructor(
         val uri = Uri.parse(backupUriStr)
         val documentTree = DocumentFile.fromTreeUri(context, uri)
         if (documentTree == null || !documentTree.canWrite()) {
-            return@withContext BackupResult.Failure("the backup folder is not writable")
+            return@withContext BackupResult.Failure(text(R.string.backup_folder_not_writable))
         }
 
         // Fold the write-ahead log into the main DB file first. Without this the copy below is a
@@ -83,7 +85,7 @@ class BackupRepository @Inject constructor(
         val dbFile = databaseFile()
         if (!dbFile.exists()) {
             Log.w(TAG, "Database file missing at ${dbFile.path}. Nothing to back up")
-            return@withContext BackupResult.Failure("the database file is missing")
+            return@withContext BackupResult.Failure(text(R.string.backup_database_missing))
         }
 
         val passphrase = preferencesRepository.getBackupPassphrase()
@@ -98,7 +100,7 @@ class BackupRepository @Inject constructor(
                     plain.inputStream().use { portableCrypto.encrypt(it, output, kek) }
                 }
                 if (!written || !documentStartsWithMagic(documentTree, DB_BACKUP_NAME_ENCRYPTED)) {
-                    return@withContext BackupResult.Failure("the encrypted backup was not written")
+                    return@withContext BackupResult.Failure(text(R.string.backup_encrypted_not_written))
                 }
             } finally {
                 plain.delete()
@@ -112,7 +114,7 @@ class BackupRepository @Inject constructor(
                 dbFile.inputStream().use { it.copyTo(output) }
             }
             if (!written || documentLength(documentTree, DB_BACKUP_NAME) <= 0L) {
-                return@withContext BackupResult.Failure("the backup was not written")
+                return@withContext BackupResult.Failure(text(R.string.backup_not_written))
             }
         }
 
@@ -122,7 +124,7 @@ class BackupRepository @Inject constructor(
                 prefsFile.inputStream().use { it.copyTo(output) }
             }
             if (!prefsWritten) {
-                return@withContext BackupResult.Failure("the preferences backup was not written")
+                return@withContext BackupResult.Failure(text(R.string.backup_preferences_not_written))
             }
         }
 
@@ -151,7 +153,7 @@ class BackupRepository @Inject constructor(
                     if (cursor.moveToFirst()) cursor.getLong(0) else -1L
                 } ?: -1L
             if (declaredSize > MAX_RESTORE_BYTES) {
-                return@withContext RestoreResult.Failure("Backup file is larger than expected")
+                return@withContext RestoreResult.Failure(text(R.string.backup_file_too_large))
             }
 
             val prefix = resolver.openInputStream(backupUri)?.use { input ->
@@ -163,11 +165,11 @@ class BackupRepository @Inject constructor(
                         offset += read
                     }
                 }
-            } ?: return@withContext RestoreResult.Failure("Could not open the backup file")
+            } ?: return@withContext RestoreResult.Failure(text(R.string.backup_file_open_failed))
 
             val encrypted = portableCrypto.isPortableEnvelope(prefix)
             if (encrypted && passphrase.isNullOrBlank()) {
-                return@withContext RestoreResult.Failure("This backup is encrypted. Enter your recovery passphrase.")
+                return@withContext RestoreResult.Failure(text(R.string.backup_passphrase_required))
             }
 
             // A device-bound Keystore blob from an older Somn names its own failure: no key
@@ -175,9 +177,7 @@ class BackupRepository @Inject constructor(
             // including raw ciphertext backups, which carry no SQLite header by design.
             if (!encrypted && !prefix.startsWithSqliteHeader() && looksLikeLegacyKeystoreBlob(prefix)) {
                 return@withContext RestoreResult.Failure(
-                    "This backup was encrypted with a device-bound key from an older version of " +
-                        "Somn and can only be restored on the device that wrote it. No recovery " +
-                        "key can open it."
+                    text(R.string.backup_legacy_device_key)
                 )
             }
 
@@ -192,10 +192,10 @@ class BackupRepository @Inject constructor(
                         bounded.copyTo(output)
                     }
                 }
-            } ?: return@withContext RestoreResult.Failure("Could not open the backup file")
+            } ?: return@withContext RestoreResult.Failure(text(R.string.backup_file_open_failed))
 
             if (staging.length() > MAX_RESTORE_BYTES) {
-                return@withContext RestoreResult.Failure("Backup file is larger than expected")
+                return@withContext RestoreResult.Failure(text(R.string.backup_file_too_large))
             }
 
             val key = keyManager.getOrCreatePassphrase()
@@ -204,12 +204,12 @@ class BackupRepository @Inject constructor(
             val rawCiphertextBackup = !plaintextBackup && keyManager.isEncryptedSQLite(staging, key)
             if (!plaintextBackup && !rawCiphertextBackup) {
                 return@withContext RestoreResult.Failure(
-                    "This file is not a readable Somn backup"
+                    text(R.string.backup_invalid)
                 )
             }
             if (!keyManager.passesIntegrityCheck(staging, if (plaintextBackup) null else key)) {
                 return@withContext RestoreResult.Failure(
-                    "Backup failed its integrity check and was not restored"
+                    text(R.string.backup_integrity_failed)
                 )
             }
 
@@ -233,7 +233,7 @@ class BackupRepository @Inject constructor(
             RestoreResult.SuccessRestartRequired(preRestoreSnapshot)
         } catch (e: Exception) {
             Log.e(TAG, "Restore failed (${e.javaClass.simpleName})")
-            RestoreResult.Failure(e.message ?: "Restore failed")
+            RestoreResult.Failure(text(R.string.restore_failed))
         } finally {
             staging.delete()
         }
@@ -241,6 +241,8 @@ class BackupRepository @Inject constructor(
 
     /** Resolves the real on-disk database path. */
     internal fun databaseFile(): File = context.getDatabasePath(SleepDatabase.DATABASE_NAME)
+
+    private fun text(resourceId: Int): String = ContextCompat.getString(context, resourceId)
 
     /**
      * Writes a plaintext copy of the live database to [dest].

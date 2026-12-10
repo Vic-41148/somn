@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_home">Home</string>
+    <string name="nav_habits">Habits</string>
+    <string name="nav_history">History</string>
+    <string name="nav_alarms">Alarms</string>
+    <string name="nav_settings">Settings</string>
+    <string name="nav_select">Select %1$s</string>
+    <string name="lock_prompt">Unlock Somn</string>
+    <string name="lock_subtitle">Confirm it is you to see your sleep data</string>
+    <string name="lock_title">Somn is locked</string>
+    <string name="lock_details">Unlock with biometrics or your device PIN, pattern, or password.</string>
+    <string name="lock_unlock">Unlock</string>
+    <string name="health_rationale_title">Why Somn asks for health data</string>
+    <string name="health_rationale_details">Somn reads sleep and vitals from Health Connect only to enrich your sleep history: heart rate, HRV, SpO2, and skin temperature next to your tracked nights. Nothing leaves your phone: there is no account, no analytics, no cloud. You can pause sync any time in Settings without revoking the system permission.</string>
+    <string name="health_done">Done</string>
+    <string name="licenses_title">Open source licenses</string>
+    <string name="licenses_back">Back</string>
+    <string name="licenses_yamnet">YAMNet audio model by Google, Apache-2.0. Downloaded on request (Settings → Experimental), checksum-verified, runs on-device.</string>
+    <string name="update_available">Somn %1$s is available</string>
+    <string name="update_ready">A new version of Somn is ready.</string>
+    <string name="update_backing_up">Backing up your data first...</string>
+    <string name="update_downloading">Downloading + verifying...</string>
+    <string name="update_backup_then">Backup then Update</string>
+    <string name="update_later">Not now</string>
+    <string name="update_backup_title">Back up your data first</string>
+    <string name="update_setup_backup">Set Up Backup</string>
+    <string name="update_continue">Continue Anyway</string>
+    <string name="update_backup_message">You haven\'t configured NAS Sync or a recovery passphrase. A backup will still be created automatically before the update.</string>
+    <string name="update_restore_title">Restore your data?</string>
+    <string name="update_restore_message">We found a backup made before your last update (%1$s). Restore it into the fresh install?</string>
+    <string name="update_restore_action">Restore</string>
+</resources>

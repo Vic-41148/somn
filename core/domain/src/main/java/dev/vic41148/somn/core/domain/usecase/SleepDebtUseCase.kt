@@ -98,7 +98,10 @@ class SleepDebtUseCase {
         return Pair(debt, plan)
     }
 
-    private fun buildRecoveryPlan(totalDebtMinutes: Int, targetSleepMinutes: Int): RecoveryPlan {
+    private fun buildRecoveryPlan(
+        totalDebtMinutes: Int,
+        targetSleepMinutes: Int
+    ): RecoveryPlan {
         if (totalDebtMinutes <= 0) return RecoveryPlan.NONE
 
         // Recommend ≤90 min extra per night, but distribute smartly
@@ -113,7 +116,8 @@ class SleepDebtUseCase {
 
         val bedtimeShift = additionalPerNight  // go to bed this many minutes earlier
 
-        val explanation = buildExplanation(
+        val explanation = buildExplanation(totalDebtMinutes, additionalPerNight, recoveryDays, targetSleepMinutes)
+        val russianExplanation = buildRussianExplanation(
             totalDebtMinutes, additionalPerNight, recoveryDays, targetSleepMinutes
         )
 
@@ -121,7 +125,8 @@ class SleepDebtUseCase {
             additionalMinutesPerNight = additionalPerNight,
             suggestedBedtimeShiftMinutes = bedtimeShift,
             estimatedRecoveryDays = recoveryDays,
-            explanation = explanation
+            explanation = explanation,
+            russianExplanation = russianExplanation
         )
     }
 
@@ -133,11 +138,11 @@ class SleepDebtUseCase {
     ): String {
         val debtH = debtMinutes / 60
         val debtM = debtMinutes % 60
-        val debtStr = if (debtH > 0) "${debtH}h ${debtM}m" else "${debtM}m"
+        val debtStr = durationText(debtH, debtM)
 
         val addH = additionalMinutes / 60
         val addM = additionalMinutes % 60
-        val addStr = if (addH > 0) "${addH}h ${addM}m" else "${addM}m"
+        val addStr = durationText(addH, addM)
 
         val targetH = targetMinutes / 60
         val targetM = targetMinutes % 60
@@ -150,4 +155,23 @@ class SleepDebtUseCase {
             "${targetH}h ${targetM}m) for about $recoveryDays night${if (recoveryDays > 1) "s" else ""} " +
             "to fully recover. Go to bed $addStr earlier than usual."
     }
+
+    private fun buildRussianExplanation(
+        debtMinutes: Int,
+        additionalMinutes: Int,
+        recoveryDays: Int,
+        targetMinutes: Int
+    ): String {
+        val debt = russianDuration(debtMinutes)
+        val extra = russianDuration(additionalMinutes)
+        val newTarget = targetMinutes + additionalMinutes
+        return "За последние 14 дней накопился дефицит сна $debt. Добавьте $extra сна каждую ночь. " +
+            "Цель: ${newTarget / 60} ч ${newTarget % 60} мин вместо ${targetMinutes / 60} ч " +
+            "${targetMinutes % 60} мин в течение примерно $recoveryDays ночей. Ложитесь на $extra раньше обычного."
+    }
+
+    private fun durationText(hours: Int, minutes: Int): String =
+        if (hours > 0) "${hours}h ${minutes}m" else "${minutes}m"
+
+    private fun russianDuration(minutes: Int): String = "${minutes / 60} ч ${minutes % 60} мин"
 }

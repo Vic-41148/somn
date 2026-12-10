@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.vic41148.somn.core.ui.R
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -366,7 +368,7 @@ internal fun TableToggleRow(showTable: Boolean, onToggle: () -> Unit) {
     ) {
         Spacer(modifier = Modifier.weight(1f))
         TextButton(onClick = onToggle) {
-            Text(if (showTable) "View as chart" else "View as table")
+            Text(stringResource(if (showTable) R.string.view_as_chart else R.string.view_as_table))
         }
     }
 }

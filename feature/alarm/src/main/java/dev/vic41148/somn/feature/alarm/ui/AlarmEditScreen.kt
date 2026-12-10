@@ -20,10 +20,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import dev.vic41148.somn.feature.alarm.AlarmViewModel
+import dev.vic41148.somn.feature.alarm.R
+import android.text.format.DateFormat
+import androidx.compose.ui.platform.LocalContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -61,7 +66,12 @@ fun AlarmEditScreen(
         // drawing until the screen reopens. Rebuild the picker with a fresh state (and a
         // fresh needle animation) whenever AM/PM flips and no finger is down, the policy
         // lives in AlarmTimePickerState.kt and is unit-tested.
-        val initialPickerState = rememberTimePickerState(initialHour = 7, initialMinute = 0)
+        val initialPickerState = rememberTimePickerState(
+            initialHour = 7,
+            initialMinute = 0,
+            is24Hour = LocalConfiguration.current.locales[0].language == "ru" ||
+                DateFormat.is24HourFormat(LocalContext.current)
+        )
         var timePickerState by remember { mutableStateOf<TimePickerState>(initialPickerState) }
         var activePointers by remember { mutableIntStateOf(0) }
         var lastNoon by remember { mutableStateOf(if (timePickerState.hour >= 12) 1 else 0) }
@@ -128,7 +138,7 @@ fun AlarmEditScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = if (alarmId > 0) "Edit Alarm" else "New Alarm",
+                text = if (alarmId > 0) stringResource(R.string.edit_alarm) else stringResource(R.string.new_alarm),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold
             )
@@ -168,7 +178,7 @@ fun AlarmEditScreen(
 
             // Repeat Days
             Text(
-                text = "Repeat on",
+                text = stringResource(R.string.repeat_on),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.align(Alignment.Start)
@@ -215,7 +225,7 @@ fun AlarmEditScreen(
                             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                             .clip(CircleShape)
                             .clickable(
-                                onClickLabel = if (isSelected) "Remove $initial" else "Repeat on $initial",
+                                onClickLabel = (if (isSelected) "Remove $initial" else "Repeat on $initial").localized(),
                                 role = androidx.compose.ui.semantics.Role.Checkbox
                             ) {
                                 repeatDays = if (isSelected) {
@@ -250,7 +260,7 @@ fun AlarmEditScreen(
                 value = label,
                 onValueChange = { label = it },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Label (optional)") },
+                label = { Text(stringResource(R.string.label_optional)) },
                 singleLine = true
             )
 
@@ -258,7 +268,7 @@ fun AlarmEditScreen(
 
             // Wake window slider
             Text(
-                text = "Smart Wake Window: ${wakeWindow.toInt()} min",
+                text = stringResource(R.string.wake_window, wakeWindow.toInt()),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -273,7 +283,7 @@ fun AlarmEditScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "The alarm will try to wake you during light sleep within this window before your set time.",
+                text = stringResource(R.string.wake_window_description),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -313,7 +323,7 @@ fun AlarmEditScreen(
                     },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(if (alarmId > 0) "Update Alarm" else "Save Alarm")
+                    Text(if (alarmId > 0) stringResource(R.string.update_alarm) else stringResource(R.string.save_alarm))
                 }
             }
             }

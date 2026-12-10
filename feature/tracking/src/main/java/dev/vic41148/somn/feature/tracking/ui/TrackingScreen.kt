@@ -104,7 +104,7 @@ fun TrackingScreen(
     ) {
         // Tracking indicator
         Text(
-            text = if (isCalibrating) "Calibrating Sonar…" else "Tracking Your Sleep",
+            text = if (isCalibrating) "Calibrating Sonar…".localized() else "Tracking Your Sleep".localized(),
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.SemiBold,
             color = if (isCalibrating) MaterialTheme.colorScheme.tertiary
@@ -115,7 +115,7 @@ fun TrackingScreen(
 
         if (isCalibrating) {
             Text(
-                text = "We set the acoustic baseline (60s). Keep still…",
+                text = "We set the acoustic baseline (60s). Keep still…".localized(),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -124,25 +124,25 @@ fun TrackingScreen(
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Sonar mode: high battery usage",
+                text = "Sonar mode: high battery usage".localized(),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.error
             )
         } else if (isSonar) {
             Text(
-                text = "Sonar active: contactless sensing",
+                text = "Sonar active: contactless sensing".localized(),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.tertiary,
                 textAlign = TextAlign.Center
             )
             Text(
-                text = "Sonar mode: high battery usage",
+                text = "Sonar mode: high battery usage".localized(),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.error
             )
         } else {
             Text(
-                text = "Place your phone on the bed. Then relax.",
+                text = "Place your phone on the bed. Then relax.".localized(),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -152,8 +152,8 @@ fun TrackingScreen(
         if (!micGranted) {
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = "Microphone is off — audio events, snoring and breathing " +
-                    "analysis are disabled for this session.",
+                text = ("Microphone is off — audio events, snoring and breathing " +
+                    "analysis are disabled for this session.").localized(),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
                 textAlign = TextAlign.Center
@@ -170,7 +170,7 @@ fun TrackingScreen(
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = "${epochs.size} epochs recorded",
+            text = "${epochs.size} epochs recorded".localized(),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -180,7 +180,7 @@ fun TrackingScreen(
         // Live hypnogram (last 60 epochs = ~30 min)
         if (epochs.isNotEmpty() && !isCalibrating) {
             Text(
-                text = "Live Movement",
+                text = "Live Movement".localized(),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -208,12 +208,12 @@ fun TrackingScreen(
         ) {
             Icon(
                 imageVector = Icons.Default.Stop,
-                contentDescription = "Stop tracking",
+                contentDescription = "Stop tracking".localized(),
                 modifier = Modifier.size(24.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "Wake Up",
+                text = "Wake Up".localized(),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )

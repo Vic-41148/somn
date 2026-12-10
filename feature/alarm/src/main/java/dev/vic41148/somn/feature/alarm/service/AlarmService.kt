@@ -1,5 +1,6 @@
 package dev.vic41148.somn.feature.alarm.service
 
+import dev.vic41148.somn.core.ui.localization.withAppLocale
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -431,10 +432,10 @@ class AlarmService : Service() {
     private fun createNotificationChannel() {
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Alarm",
+            withAppLocale().getString(dev.vic41148.somn.feature.alarm.R.string.alarm),
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Alarm notifications"
+            description = withAppLocale().getString(dev.vic41148.somn.feature.alarm.R.string.alarm_notifications)
             setBypassDnd(true)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
@@ -444,8 +445,8 @@ class AlarmService : Service() {
 
     private fun createNotification(): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Alarm")
-            .setContentText("Time to wake!")
+            .setContentTitle(withAppLocale().getString(dev.vic41148.somn.feature.alarm.R.string.alarm))
+            .setContentText(withAppLocale().getString(dev.vic41148.somn.feature.alarm.R.string.time_to_wake))
             .setSmallIcon(dev.vic41148.somn.core.ui.R.drawable.ic_somn_notification)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)

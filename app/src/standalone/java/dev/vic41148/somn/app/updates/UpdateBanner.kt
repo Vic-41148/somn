@@ -1,5 +1,7 @@
 package dev.vic41148.somn.app.updates
 
+import androidx.compose.ui.res.stringResource
+import dev.vic41148.somn.app.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,7 +35,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 
 /**
  * Dismissible card shown under the Home header when a newer release was found. Update runs the full
- * guarded flow (backup first, checksum-verified download, system installer), "Not now" hides the
+ * guarded flow (backup first, checksum-verified download, system installer), stringResource(R.string.update_later) hides the
  * card for this session.
  */
 @Composable
@@ -73,7 +75,7 @@ fun UpdateBanner(
                     )
                     Spacer(modifier = Modifier.size(8.dp))
                     Text(
-                        text = "Somn ${staged.versionName} is available",
+                        text = stringResource(R.string.update_available, staged.versionName),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -81,7 +83,7 @@ fun UpdateBanner(
                 Text(
                     text = staged.notes.lineSequence().take(2).joinToString(" ")
                         .take(140)
-                        .ifEmpty { "A new version of Somn is ready." },
+                        .ifEmpty { stringResource(R.string.update_ready) },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -90,7 +92,7 @@ fun UpdateBanner(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.size(8.dp))
-                            Text("Backing up your data first...", style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.update_backing_up), style = MaterialTheme.typography.bodySmall)
                         }
                     }
 
@@ -106,7 +108,7 @@ fun UpdateBanner(
                                 }
                             }
                         )
-                        Text("Downloading + verifying...", style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.update_downloading), style = MaterialTheme.typography.bodySmall)
                     }
 
                     UpdateBannerViewModel.DownloadPhase.Idle -> {}
@@ -120,7 +122,7 @@ fun UpdateBanner(
                         enabled = phase == UpdateBannerViewModel.DownloadPhase.Idle,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Backup then Update")
+                        Text(stringResource(R.string.update_backup_then))
                     }
                     TextButton(onClick = { viewModel.dismiss() }) {
                         Text("Not now")
@@ -133,21 +135,20 @@ fun UpdateBanner(
     if (showInterstitial) {
         AlertDialog(
             onDismissRequest = { viewModel.onInterstitialContinue() },
-            title = { Text("Back up your data first") },
+            title = { Text(stringResource(R.string.update_backup_title)) },
             text = {
                 Text(
-                    "You haven't configured NAS Sync or a recovery passphrase. A backup will " +
-                        "still be created automatically before the update."
+                    stringResource(R.string.update_backup_message)
                 )
             },
             confirmButton = {
                 TextButton(onClick = { viewModel.onInterstitialSetup(); onGoToBackup() }) {
-                    Text("Set Up Backup")
+                    Text(stringResource(R.string.update_setup_backup))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { viewModel.onInterstitialContinue() }) {
-                    Text("Continue Anyway")
+                    Text(stringResource(R.string.update_continue))
                 }
             }
         )

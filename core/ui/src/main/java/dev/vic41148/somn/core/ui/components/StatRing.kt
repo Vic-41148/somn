@@ -26,11 +26,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.vic41148.somn.core.ui.R
 
 /**
  * Small generic progress ring with a center value and a caption underneath, the building block
@@ -62,17 +64,24 @@ fun StatRing(
         label = "statRing"
     )
     LaunchedEffect(fraction) { target = fraction.coerceIn(0f, 1f) }
+    val clickLabel = stringResource(R.string.show_details_for, label)
+    val statDescription = stringResource(
+        R.string.stat_description,
+        label,
+        value,
+        sublabel?.let { ", $it" } ?: ""
+    )
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = (if (onClick != null) {
             modifier.clickable(
-                onClickLabel = "Show details for $label",
+                onClickLabel = clickLabel,
                 role = Role.Button,
                 onClick = onClick
             )
         } else modifier).semantics(mergeDescendants = true) {
-            contentDescription = "$label: $value" + (sublabel?.let { ", $it" } ?: "")
+            contentDescription = statDescription
         }
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.size(size)) {

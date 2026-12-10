@@ -5,6 +5,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import dev.vic41148.somn.feature.alarm.R
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -45,7 +47,7 @@ class SequenceCaptchaTask : CaptchaTask {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = "Type the sequence exactly to dismiss the alarm",
+                text = stringResource(R.string.sequence_dismiss),
                 style = MaterialTheme.typography.titleLarge
             )
             Spacer(modifier = Modifier.height(24.dp))
@@ -70,7 +72,7 @@ class SequenceCaptchaTask : CaptchaTask {
                     userInput = it.uppercase()
                     error = false
                 },
-                label = { Text("Sequence") },
+                label = { Text(stringResource(R.string.sequence)) },
                 modifier = Modifier.fillMaxWidth(),
                 isError = error,
                 singleLine = true
@@ -87,7 +89,7 @@ class SequenceCaptchaTask : CaptchaTask {
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Submit")
+                Text(stringResource(R.string.submit))
             }
         }
     }

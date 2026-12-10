@@ -9,6 +9,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import dev.vic41148.somn.feature.alarm.R
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
@@ -130,7 +132,7 @@ class QRCodeCaptchaTask : CaptchaTask {
                     shape = MaterialTheme.shapes.medium
                 ) {
                     Text(
-                        text = "Scan your configured QR code to dismiss the alarm",
+                        text = stringResource(R.string.qr_dismiss),
                         modifier = Modifier.padding(16.dp),
                         style = MaterialTheme.typography.bodyLarge
                     )

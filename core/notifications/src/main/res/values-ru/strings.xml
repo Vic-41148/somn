@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_alerts_name">Уведомления о здоровье</string>
+    <string name="channel_alerts_description">Важные уведомления о риске послеродовой депрессии или дефиците глубокого сна</string>
+    <string name="channel_reports_name">Еженедельные отчёты</string>
+    <string name="channel_reports_description">Еженедельная сводка сна и наблюдения о привычках</string>
+    <string name="channel_reminders_name">Напоминания о привычках</string>
+    <string name="channel_reminders_description">Мягкие напоминания о подготовке ко сну и привычках</string>
+    <string name="notification_deep_sleep_title">Мало глубокого сна</string>
+    <string name="notification_deep_sleep_content">Прошлой ночью глубокий сон занял менее 10%%. Глубокий сон важен для восстановления мозга.</string>
+    <string name="notification_luteal_title">Лютеиновая фаза</string>
+    <string name="notification_luteal_content">Вы вступаете в лютеиновую фазу. Прогестерон может повышать температуру тела и делать сон более прерывистым. Поддерживайте прохладу в спальне.</string>
+    <string name="notification_postpartum_title">Послеродовая поддержка</string>
+    <string name="notification_postpartum_content">Вы испытываете сильную фрагментацию сна уже 3 недели. Уделите внимание психическому здоровью и обратитесь за поддержкой, если это необходимо.</string>
+    <string name="notification_weekly_title">Еженедельный отчёт о сне</string>
+    <string name="notification_weekly_empty">На этой неделе нет записей сна. Попробуйте включить отслеживание сегодня ночью, чтобы увидеть наблюдения.</string>
+    <string name="notification_weekly_trend_great">Отличная неделя регулярного сна.</string>
+    <string name="notification_weekly_trend_steady">Стабильная неделя.</string>
+    <string name="notification_weekly_trend_recovering">Неделя восстановления. Регулярные записи важнее оценок.</string>
+    <string name="notification_weekly_summary">Ночей с отслеживанием: %1$d\nСредняя оценка: %2$d\nСредняя длительность: %3$d ч %4$d мин\nЭффективность: %5$d%%\n%6$s</string>
+    <string name="notification_wind_down_title">Пора готовиться ко сну</string>
+    <string name="notification_wind_down_with_time">Обычно вы ложитесь около %1$s. Выключите экраны, приглушите свет и немного подготовьтесь ко сну.</string>
+    <string name="notification_wind_down">Выключите экраны, приглушите свет. Небольшая подготовка ко сну лучше листания ленты.</string>
+</resources>

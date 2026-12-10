@@ -23,4 +23,33 @@
     <string name="widget_rhythm_title">This week</string>
     <string name="widget_rhythm_desc">Seven nights as bars with the weekly count</string>
     <string name="widget_rhythm_count">%1$d/7 nights</string>
+    <string name="widget_toggle_live">Live</string>
+    <string name="widget_toggle_live_hint">Tracking now — tap to open</string>
+    <string name="widget_briefing_empty">No sleep data yet. Track tonight!</string>
+    <string name="widget_briefing_open">Open Somn to start tracking</string>
+    <string name="widget_today">Today</string>
+    <string name="widget_tomorrow">Tomorrow</string>
+    <string name="widget_daily_legend">Deep %1$d%% · REM %2$d%%</string>
+    <string name="widget_weekly_average">%1$s avg</string>
+    <string name="widget_weekly_count">Nights tracked: %1$d</string>
+    <string name="widget_weekly_best">Best %1$d</string>
+    <string name="widget_ahead">Ahead</string>
+    <string name="widget_behind">Behind</string>
+    <string name="widget_none">None</string>
+    <string name="widget_hours_minutes">%1$dh %2$dm</string>
+    <string name="widget_minutes">%1$dm</string>
+    <string name="widget_debt_caught_up">No debt. Bank this rhythm.</string>
+    <string name="widget_debt_extra">An extra %1$s tonight pays it down fastest.</string>
+    <string name="widget_debt_early">An earlier bedtime tonight helps most.</string>
+    <string name="widget_preview_alarm_time">6:45 AM</string>
+    <string name="widget_preview_alarm">Today · 6:15 AM – 6:45 AM</string>
+    <string name="widget_preview_daily" formatted="false">7h 12m · 91%</string>
+    <string name="widget_preview_legend" formatted="false">Deep 18% · REM 22%</string>
+    <string name="widget_preview_briefing">A steady day. Normal load is fine, save max efforts.</string>
+    <string name="widget_preview_rhythm">6/7 nights</string>
+    <string name="widget_preview_debt">3h 20m · Behind</string>
+    <string name="widget_preview_tip">An extra 30m tonight pays it down fastest.</string>
+    <string name="widget_preview_weekly">6h 58m avg</string>
+    <string name="widget_preview_count">6 nights tracked</string>
+    <string name="widget_preview_best">Best 88</string>
 </resources>

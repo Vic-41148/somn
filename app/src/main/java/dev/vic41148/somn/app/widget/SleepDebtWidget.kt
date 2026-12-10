@@ -1,5 +1,6 @@
 package dev.vic41148.somn.app.widget
 
+import dev.vic41148.somn.core.ui.localization.withAppLocale
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -68,8 +69,10 @@ class SleepDebtWidget : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetId: Int
     ) {
+        val localized = context.withAppLocale()
         widgetScope.launch {
             val views = RemoteViews(context.packageName, R.layout.widget_sleep_debt)
+            views.setTextViewText(R.id.widget_debt_title, localized.getString(R.string.widget_debt_title))
             try {
                 val entryPoint = EntryPointAccessors.fromApplication(
                     context.applicationContext,
@@ -82,19 +85,19 @@ class SleepDebtWidget : AppWidgetProvider() {
 
                 views.setTextViewText(
                     R.id.widget_debt_value,
-                    formatDebt(debt.totalDebtMinutes) +
-                        if (debt.totalDebtMinutes <= 0) " · Ahead" else " · Behind"
+                    formatDebt(localized, debt.totalDebtMinutes) + " · " +
+                        localized.getString(if (debt.totalDebtMinutes <= 0) R.string.widget_ahead else R.string.widget_behind)
                 )
                 views.setProgressBar(
                     R.id.widget_debt_bar, BAR_MAX,
                     debt.totalDebtMinutes.coerceIn(0, BAR_MAX), false
                 )
-                views.setTextViewText(R.id.widget_debt_tip, tipFor(debt.totalDebtMinutes, plan.additionalMinutesPerNight))
+                views.setTextViewText(R.id.widget_debt_tip, tipFor(localized, debt.totalDebtMinutes, plan.additionalMinutesPerNight))
             } catch (e: Exception) {
                 views.setTextViewText(R.id.widget_debt_value, "--")
                 views.setTextViewText(
                     R.id.widget_debt_tip,
-                    context.getString(R.string.widget_no_data)
+                    localized.getString(R.string.widget_no_data)
                 )
             }
 
@@ -115,22 +118,16 @@ class SleepDebtWidget : AppWidgetProvider() {
         /** 10h scale: the bar fills as debt grows, empty means caught up. */
         const val BAR_MAX = 600
 
-        fun formatDebt(totalMinutes: Int): String {
-            if (totalMinutes <= 0) return "None"
-            val h = totalMinutes / 60
-            val m = totalMinutes % 60
-            return if (h > 0) "${h}h ${m}m" else "${m}m"
-        }
+        private fun formatDebt(context: Context, totalMinutes: Int): String =
+            if (totalMinutes <= 0) context.getString(R.string.widget_none)
+            else DailyStatsWidget.formatDuration(context, totalMinutes)
 
-        fun tipFor(totalDebtMinutes: Int, additionalPerNight: Int): String = when {
-            totalDebtMinutes <= 0 -> "No debt. Bank this rhythm."
-            additionalPerNight > 0 -> {
-                val h = additionalPerNight / 60
-                val m = additionalPerNight % 60
-                val extra = if (h > 0) "${h}h ${m}m" else "${m}m"
-                "An extra $extra tonight pays it down fastest."
-            }
-            else -> "An earlier bedtime tonight helps most."
+        private fun tipFor(context: Context, totalDebtMinutes: Int, additionalPerNight: Int): String = when {
+            totalDebtMinutes <= 0 -> context.getString(R.string.widget_debt_caught_up)
+            additionalPerNight > 0 -> context.getString(
+                R.string.widget_debt_extra, DailyStatsWidget.formatDuration(context, additionalPerNight)
+            )
+            else -> context.getString(R.string.widget_debt_early)
         }
     }
 }

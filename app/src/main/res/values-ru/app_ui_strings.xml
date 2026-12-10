@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_home">Главная</string>
+    <string name="nav_habits">Привычки</string>
+    <string name="nav_history">История</string>
+    <string name="nav_alarms">Будильник</string>
+    <string name="nav_settings">Настройки</string>
+    <string name="nav_select">Выбрать: %1$s</string>
+    <string name="lock_prompt">Разблокировка Somn</string>
+    <string name="lock_subtitle">Подтвердите личность, чтобы посмотреть данные сна</string>
+    <string name="lock_title">Somn заблокирован</string>
+    <string name="lock_details">Используйте биометрию, PIN-код, графический ключ или пароль устройства.</string>
+    <string name="lock_unlock">Разблокировать</string>
+    <string name="health_rationale_title">Зачем Somn нужны данные о здоровье</string>
+    <string name="health_rationale_details">Somn читает данные о сне и показателях здоровья из Health Connect, чтобы дополнить историю сна. Рядом с записями за ночь отображаются пульс, вариабельность сердечного ритма, SpO₂ и температура кожи. Данные хранятся на телефоне. Аккаунт, аналитика и облако не используются. Синхронизацию можно приостановить в настройках без отзыва системного разрешения.</string>
+    <string name="health_done">Готово</string>
+    <string name="licenses_title">Лицензии открытого ПО</string>
+    <string name="licenses_back">Назад</string>
+    <string name="licenses_yamnet">Аудиомодель Google YAMNet распространяется по лицензии Apache-2.0. Её можно скачать в разделе экспериментальных функций. Somn проверяет контрольную сумму и запускает модель на устройстве.</string>
+    <string name="update_available">Доступна версия Somn %1$s</string>
+    <string name="update_ready">Доступна новая версия Somn.</string>
+    <string name="update_backing_up">Создаём резервную копию…</string>
+    <string name="update_downloading">Скачиваем и проверяем…</string>
+    <string name="update_backup_then">Создать копию и обновить</string>
+    <string name="update_later">Не сейчас</string>
+    <string name="update_backup_title">Резервная копия перед обновлением</string>
+    <string name="update_setup_backup">Настроить копирование</string>
+    <string name="update_continue">Всё равно продолжить</string>
+    <string name="update_backup_message">Синхронизация с NAS и пароль восстановления ещё не настроены. Перед обновлением Somn автоматически создаст резервную копию.</string>
+    <string name="update_restore_title">Восстановить данные?</string>
+    <string name="update_restore_message">Найдена резервная копия, созданная перед последним обновлением (%1$s). Восстановить из неё данные?</string>
+    <string name="update_restore_action">Восстановить</string>
+</resources>

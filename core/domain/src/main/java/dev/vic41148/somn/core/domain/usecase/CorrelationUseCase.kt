@@ -3,6 +3,7 @@ package dev.vic41148.somn.core.domain.usecase
 import dev.vic41148.somn.core.domain.model.HabitEntry
 import dev.vic41148.somn.core.domain.model.HabitLog
 import dev.vic41148.somn.core.domain.model.SleepSession
+import java.util.Locale
 import kotlin.math.sqrt
 
 /**
@@ -81,7 +82,8 @@ class CorrelationUseCase {
             outcomeUnit = "min",
             correlation = r,
             dataPoints = pairs.size,
-            insight = buildCaffeineInsight(r, pairs)
+            insight = buildCaffeineInsight(r, pairs, russian = false),
+            russianInsight = buildCaffeineInsight(r, pairs, russian = true)
         )
     }
 
@@ -110,7 +112,8 @@ class CorrelationUseCase {
             outcomeUnit = "%",
             correlation = r,
             dataPoints = pairs.size,
-            insight = buildAlcoholInsight(r, pairs)
+            insight = buildAlcoholInsight(r, pairs, russian = false),
+            russianInsight = buildAlcoholInsight(r, pairs, russian = true)
         )
     }
 
@@ -138,7 +141,8 @@ class CorrelationUseCase {
             outcomeUnit = "count",
             correlation = r,
             dataPoints = pairs.size,
-            insight = buildStressInsight(r, pairs)
+            insight = buildStressInsight(r, pairs, russian = false),
+            russianInsight = buildStressInsight(r, pairs, russian = true)
         )
     }
 
@@ -170,7 +174,8 @@ class CorrelationUseCase {
             outcomeUnit = "pts",
             correlation = r,
             dataPoints = pairs.size,
-            insight = buildExerciseInsight(r, pairs)
+            insight = buildExerciseInsight(r, pairs, russian = false),
+            russianInsight = buildExerciseInsight(r, pairs, russian = true)
         )
     }
 
@@ -194,49 +199,61 @@ class CorrelationUseCase {
 
     // ---- Insight generators ----
 
-    private fun buildCaffeineInsight(r: Float, pairs: List<Pair<Float, Float>>): String {
+    private fun buildCaffeineInsight(r: Float, pairs: List<Pair<Float, Float>>, russian: Boolean): String {
         val avgWithCaffeine = pairs.filter { it.first > 0 }.map { it.second }.average()
         val avgWithout = pairs.filter { it.first == 0f }.map { it.second }.average()
         return when {
             r > 0.3f && avgWithCaffeine.isFinite() && avgWithout.isFinite() ->
-                "Caffeine after 2 PM is associated with ${(avgWithCaffeine - avgWithout).toInt()} min longer sleep onset for you."
+                if (russian) "По вашим записям кофеин после 14:00 связан с более долгим засыпанием: примерно на ${(avgWithCaffeine - avgWithout).toInt()} мин."
+                else "Caffeine after 2 PM is associated with ${(avgWithCaffeine - avgWithout).toInt()} min longer sleep onset for you."
             r > 0.15f ->
-                "There's a mild link between late caffeine and longer sleep onset in your data."
+                if (russian) "По вашим записям есть слабая связь между поздним приёмом кофеина и более долгим засыпанием."
+                else "There's a mild link between late caffeine and longer sleep onset in your data."
             else ->
-                "Late caffeine doesn't appear to significantly affect your sleep onset time."
+                if (russian) "По текущим записям заметной связи между поздним приёмом кофеина и временем засыпания нет."
+                else "Late caffeine doesn't appear to significantly affect your sleep onset time."
         }
     }
 
-    private fun buildAlcoholInsight(r: Float, pairs: List<Pair<Float, Float>>): String {
+    private fun buildAlcoholInsight(r: Float, pairs: List<Pair<Float, Float>>, russian: Boolean): String {
         return when {
             r < -0.3f ->
-                "Alcohol is associated with noticeably lower sleep efficiency in your data."
+                if (russian) "По вашим записям алкоголь связан с заметным снижением эффективности сна."
+                else "Alcohol is associated with noticeably lower sleep efficiency in your data."
             r < -0.15f ->
-                "There's a mild negative association between alcohol and your sleep efficiency."
+                if (russian) "По вашим записям есть слабая связь между употреблением алкоголя и снижением эффективности сна."
+                else "There's a mild negative association between alcohol and your sleep efficiency."
             else ->
-                "Alcohol doesn't show a strong effect on your sleep efficiency in your current data."
+                if (russian) "По текущим записям выраженной связи между алкоголем и эффективностью сна нет."
+                else "Alcohol doesn't show a strong effect on your sleep efficiency in your current data."
         }
     }
 
-    private fun buildStressInsight(r: Float, pairs: List<Pair<Float, Float>>): String {
+    private fun buildStressInsight(r: Float, pairs: List<Pair<Float, Float>>, russian: Boolean): String {
         return when {
             r > 0.3f ->
-                "Higher stress days are linked to more wake events in your data. Wind-down practices may help."
+                if (russian) "В дни с более высоким стрессом вы чаще просыпались ночью. Попробуйте спокойную подготовку ко сну."
+                else "Higher stress days are linked to more wake events in your data. Wind-down practices may help."
             r > 0.15f ->
-                "There's a mild link between high-stress days and restless nights for you."
+                if (russian) "По вашим записям есть слабая связь между высоким стрессом днём и беспокойным сном ночью."
+                else "There's a mild link between high-stress days and restless nights for you."
             else ->
-                "Your sleep doesn't appear to be strongly affected by stress levels in your data."
+                if (russian) "По текущим записям выраженной связи между уровнем стресса и сном нет."
+                else "Your sleep doesn't appear to be strongly affected by stress levels in your data."
         }
     }
 
-    private fun buildExerciseInsight(r: Float, pairs: List<Pair<Float, Float>>): String {
+    private fun buildExerciseInsight(r: Float, pairs: List<Pair<Float, Float>>, russian: Boolean): String {
         return when {
             r > 0.3f ->
-                "Days with exercise are associated with higher sleep scores for you. Keep it up!"
+                if (russian) "В дни с физической нагрузкой ваши оценки сна в среднем выше."
+                else "Days with exercise are associated with higher sleep scores for you. Keep it up!"
             r > 0.15f ->
-                "Exercise shows a mild positive link with your sleep quality."
+                if (russian) "По вашим записям есть слабая положительная связь между физической нагрузкой и качеством сна."
+                else "Exercise shows a mild positive link with your sleep quality."
             else ->
-                "Exercise timing and duration haven't shown a strong pattern with your sleep scores yet."
+                if (russian) "По текущим записям выраженной связи между временем или длительностью нагрузки и оценками сна нет."
+                else "Exercise timing and duration haven't shown a strong pattern with your sleep scores yet."
         }
     }
 }
@@ -250,8 +267,11 @@ data class CorrelationResult(
     /** Pearson r (-1.0 to 1.0). */
     val correlation: Float,
     val dataPoints: Int,
-    val insight: String
+    val insight: String,
+    val russianInsight: String = insight
 ) {
+    fun insightFor(locale: Locale): String = if (locale.language == "ru") russianInsight else insight
+
     /** How settled this read is, given how many nights it was computed from. */
     val confidence: CorrelationConfidence get() = CorrelationConfidence.from(dataPoints)
     val strength: CorrelationStrength get() = when {

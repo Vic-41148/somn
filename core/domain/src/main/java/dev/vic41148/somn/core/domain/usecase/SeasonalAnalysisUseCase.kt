@@ -56,7 +56,8 @@ class SeasonalAnalysisUseCase {
                 currentSeason    = currentSeason,
                 seasonalPatterns = emptyList(),
                 currentTrend     = null,
-                insight          = null
+                insight          = null,
+                russianInsight   = null
             )
         }
 
@@ -90,7 +91,8 @@ class SeasonalAnalysisUseCase {
             currentSeason    = currentSeason,
             seasonalPatterns = seasonalPatterns,
             currentTrend     = currentTrend,
-            insight          = buildInsight(currentSeason, currentTrend, seasonalPatterns.size)
+            insight          = buildInsight(currentSeason, currentTrend, seasonalPatterns.size),
+            russianInsight   = buildInsight(currentSeason, currentTrend, seasonalPatterns.size, russian = true)
         )
     }
 
@@ -116,12 +118,34 @@ class SeasonalAnalysisUseCase {
         return SeasonalTrend(
             type                 = type,
             durationDeltaMinutes = delta,
-            insight              = buildTrendInsight(type, delta, currentSeason)
+            insight              = buildTrendInsight(type, delta, currentSeason),
+            russianInsight       = buildTrendInsight(type, delta, currentSeason, russian = true)
         )
     }
 
-    private fun buildTrendInsight(type: SeasonalTrendType, delta: Float, season: Season): String {
+    private fun buildTrendInsight(
+        type: SeasonalTrendType,
+        delta: Float,
+        season: Season,
+        russian: Boolean = false
+    ): String {
         val absDelta = kotlin.math.abs(delta).toInt()
+        if (russian) return when (type) {
+            SeasonalTrendType.WINTER_HYPERSOMNIA ->
+                "Этой зимой вы спите примерно на $absDelta мин дольше, чем в среднем за год. " +
+                    "Это согласуется с зимней перестройкой циркадных ритмов: короткий день снижает утренний свет, " +
+                    "мелатонин вырабатывается дольше, и сонливость наступает раньше. " +
+                    "Утренний яркий свет с 7 до 9 утра помогает закрепить ритм."
+            SeasonalTrendType.SUMMER_INSOMNIA ->
+                "Этим летом вы спите примерно на $absDelta мин меньше, чем в среднем за год. " +
+                    "Долгий световой день подавляет мелатонин и отодвигает засыпание. " +
+                    "Помогут плотные шторы и прохладная спальня (18–20 °C). " +
+                    "Старайтесь готовиться ко сну в одно и то же время независимо от освещения."
+            SeasonalTrendType.STABLE ->
+                "Длительность сна стабильна в разные сезоны, заметного сезонного сдвига нет."
+            SeasonalTrendType.INSUFFICIENT ->
+                "Пока недостаточно данных за разные сезоны, чтобы заметить сезонную закономерность."
+        }
         return when (type) {
             SeasonalTrendType.WINTER_HYPERSOMNIA ->
                 "You're sleeping about ${absDelta}m longer this winter than your annual average. " +
@@ -143,15 +167,32 @@ class SeasonalAnalysisUseCase {
     private fun buildInsight(
         currentSeason: Season,
         trend: SeasonalTrend?,
-        patternCount: Int
+        patternCount: Int,
+        russian: Boolean = false
     ): String? {
         if (patternCount == 0) return null
         if (trend == null) {
+            if (russian) {
+                val seasons = when (patternCount) {
+                    1 -> "1 сезон"
+                    in 2..4 -> "$patternCount сезона"
+                    else -> "$patternCount сезонов"
+                }
+                return "Данных достаточно за $seasons. Продолжайте отслеживание в сезон «" +
+                    "${seasonNameRu(currentSeason)}», чтобы построить сезонную норму."
+            }
             return "Tracking across ${Season.values().size} seasons. Currently ${patternCount} season(s) " +
                    "have enough data. Keep tracking through ${currentSeason.displayName} " +
                    "to build your seasonal baseline."
         }
-        return trend.insight
+        return if (russian) trend.russianInsight else trend.insight
+    }
+
+    private fun seasonNameRu(season: Season): String = when (season) {
+        Season.SPRING -> "весна"
+        Season.SUMMER -> "лето"
+        Season.AUTUMN -> "осень"
+        Season.WINTER -> "зима"
     }
 
     // ---- Hemisphere & season detection ----

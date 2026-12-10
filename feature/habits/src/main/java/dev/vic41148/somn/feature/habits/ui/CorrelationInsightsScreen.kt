@@ -34,6 +34,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +50,7 @@ import dev.vic41148.somn.core.domain.usecase.ShiftFlag
 import dev.vic41148.somn.core.domain.usecase.TagImpact
 import dev.vic41148.somn.core.domain.usecase.maturityLabel
 import dev.vic41148.somn.feature.habits.HabitViewModel
+import dev.vic41148.somn.feature.habits.R
 import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -67,10 +70,10 @@ fun CorrelationInsightsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Your Patterns") },
+                title = { Text(stringResource(R.string.your_patterns)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.habit_correlation_insights_back))
                     }
                 }
             )
@@ -85,7 +88,7 @@ fun CorrelationInsightsScreen(
     ) {
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "How your habits connect to your sleep",
+            text = stringResource(R.string.habit_correlation_insights_subtitle),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -101,9 +104,7 @@ fun CorrelationInsightsScreen(
             elevation = CardDefaults.cardElevation(0.dp)
         ) {
             Text(
-                text = "These patterns are personal to you, not population averages. " +
-                    "Minimum ${CorrelationUseCase.MIN_DATA_POINTS} sleep sessions needed per correlation. " +
-                    "Findings from fewer nights are a tentative early read. They firm up as you log more.",
+                text = stringResource(R.string.habit_correlation_insights_intro, CorrelationUseCase.MIN_DATA_POINTS),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.padding(16.dp)
@@ -147,10 +148,10 @@ fun CorrelationInsightsScreen(
             // Deliberate empty state: one InsufficientDataCard per correlation with
             // too few nights to compute a result (not a placeholder).
             listOf(
-                "Caffeine → Sleep Onset" to report?.caffeineToOnset,
-                "Alcohol → Efficiency" to report?.alcoholToEfficiency,
-                "Stress → Wake Events" to report?.stressToWakes,
-                "Exercise → Sleep Score" to report?.exerciseToScore
+                stringResource(R.string.habit_correlation_insights_caffeine) to report?.caffeineToOnset,
+                stringResource(R.string.habit_correlation_insights_alcohol) to report?.alcoholToEfficiency,
+                stringResource(R.string.habit_correlation_insights_stress) to report?.stressToWakes,
+                stringResource(R.string.habit_correlation_insights_exercise) to report?.exerciseToScore
             ).filter { (_, result) -> result == null }.forEach { (label, _) ->
                 InsufficientDataCard(label = label)
                 Spacer(modifier = Modifier.height(12.dp))
@@ -238,7 +239,7 @@ private fun CorrelationCard(result: CorrelationResult) {
 
             // Insight
             Text(
-                text = result.insight,
+                text = result.insightFor(LocalConfiguration.current.locales[0]),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -299,7 +300,7 @@ private fun StrengthBadge(strength: CorrelationStrength, isPositive: Boolean) {
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Text(
-            text = strength.displayName,
+            text = strength.displayName.localized(),
             style = MaterialTheme.typography.labelSmall,
             color = textColor,
             fontWeight = FontWeight.SemiBold
@@ -320,7 +321,7 @@ private fun ShiftFlagCard(flag: ShiftFlag) {
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
             Text(
-                text = "Heads up",
+                text = stringResource(R.string.habit_correlation_insights_caution),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onTertiaryContainer
@@ -360,7 +361,7 @@ private fun TagImpactCard(impact: TagImpact) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Tag · ${impact.tagName}",
+                    text = stringResource(R.string.habit_correlation_insights_tag, impact.tagName),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -375,7 +376,7 @@ private fun TagImpactCard(impact: TagImpact) {
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "${impact.taggedAvgScore} tagged scores vs ${impact.untaggedAvgScore} untagged scores",
+                text = stringResource(R.string.habit_correlation_insights_tag_scores, impact.taggedAvgScore, impact.untaggedAvgScore),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -406,7 +407,7 @@ private fun InsufficientDataCard(label: String) {    Card(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = "Log data for ${CorrelationUseCase.MIN_DATA_POINTS}+ nights",
+                    text = stringResource(R.string.habit_correlation_insights_min_nights, CorrelationUseCase.MIN_DATA_POINTS),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                 )
@@ -417,7 +418,7 @@ private fun InsufficientDataCard(label: String) {    Card(
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
-                Text("No data", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.no_data), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -447,14 +448,14 @@ private fun EmptyCorrelationsState() {
             )
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "Not enough data yet",
+                text = stringResource(R.string.habit_correlation_insights_empty),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Log your habits for ${CorrelationUseCase.MIN_DATA_POINTS}+ nights to reveal your personal sleep patterns.",
+                text = stringResource(R.string.habit_correlation_insights_empty_details, CorrelationUseCase.MIN_DATA_POINTS),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center

@@ -14,7 +14,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.vic41148.somn.feature.winddown.R
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -26,10 +28,10 @@ fun ADHDCooldownScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("ADHD Cooldown") },
+                title = { Text(stringResource(R.string.adhd_cooldown)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 }
             )
@@ -43,12 +45,12 @@ fun ADHDCooldownScreen(
             verticalArrangement = Arrangement.Center
         ) {
             Text(
-                text = "Disengage Hyperfocus",
+                text = stringResource(R.string.disengage_hyperfocus),
                 style = MaterialTheme.typography.headlineMedium
             )
             Spacer(modifier = Modifier.height(32.dp))
             Text(
-                text = "Tap the pattern to break cognitive loops.",
+                text = stringResource(R.string.adhd_instruction),
                 style = MaterialTheme.typography.bodyMedium
             )
             Spacer(modifier = Modifier.height(32.dp))

@@ -1,5 +1,6 @@
 package dev.vic41148.somn.app.widget
 
+import dev.vic41148.somn.core.ui.localization.withAppLocale
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -70,8 +71,10 @@ class RhythmWidget : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetId: Int
     ) {
+        val localized = context.withAppLocale()
         widgetScope.launch {
             val views = RemoteViews(context.packageName, R.layout.widget_rhythm)
+            views.setTextViewText(R.id.widget_rhythm_title, localized.getString(R.string.widget_rhythm_title))
             try {
                 val entryPoint = EntryPointAccessors.fromApplication(
                     context.applicationContext,
@@ -107,12 +110,12 @@ class RhythmWidget : AppWidgetProvider() {
                 val logged = bars.count { it.score != null }
                 views.setTextViewText(
                     R.id.widget_rhythm_count,
-                    context.getString(R.string.widget_rhythm_count, logged)
+                    localized.getString(R.string.widget_rhythm_count, logged)
                 )
             } catch (e: Exception) {
                 views.setTextViewText(
                     R.id.widget_rhythm_count,
-                    context.getString(R.string.widget_no_data)
+                    localized.getString(R.string.widget_no_data)
                 )
             }
 

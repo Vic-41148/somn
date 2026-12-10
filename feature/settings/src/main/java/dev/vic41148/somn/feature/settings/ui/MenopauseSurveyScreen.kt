@@ -19,7 +19,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -61,12 +60,13 @@ fun MenopauseSurveyScreen(
     // Save used to be a silent no-op. Confirm the write, then leave the screen (K5/F8).
     val snackbarHostState = remember { SnackbarHostState() }
     var savedJustNow by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
+    val savedConfirmation = settingsText("Check-in saved")
+    LaunchedEffect(savedConfirmation) {
         viewModel.menoSaved.collect {
             savedJustNow = true
             // Confirm briefly, then return. A full snackbar timeout would hold the user
             // on a screen they are done with.
-            withTimeoutOrNull(1_500) { snackbarHostState.showSnackbar("Check-in saved") }
+            withTimeoutOrNull(1_500) { snackbarHostState.showSnackbar(savedConfirmation) }
             onBack()
         }
     }
@@ -100,7 +100,7 @@ fun MenopauseSurveyScreen(
                 )
             }
             MENOPAUSE_QUESTIONS.forEachIndexed { i, q ->
-                SleepCard(title = q.text) {
+                SleepCard(title = settingsText(q.text)) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         MENO_OPTIONS.indices.chunked(2).forEach { pair ->
                             PillRow {
@@ -127,7 +127,7 @@ fun MenopauseSurveyScreen(
             ) { Text(if (savedJustNow) "Saved" else "Save check-in") }
             if (complete) {
                 val band: MenoBand = scoreMenopause(answers)
-                SleepCard(title = "Your result: ${band.displayName}") {
+                SleepCard(title = settingsText("Your result: ${band.displayName}")) {
                     Text(
                         band.summary,
                         style = MaterialTheme.typography.bodyMedium,

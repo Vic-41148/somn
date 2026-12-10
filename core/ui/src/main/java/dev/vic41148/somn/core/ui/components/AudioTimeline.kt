@@ -17,6 +17,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -34,6 +35,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.vic41148.somn.core.domain.model.AudioEvent
 import dev.vic41148.somn.core.domain.model.AudioEventType
+import dev.vic41148.somn.core.ui.R
 import dev.vic41148.somn.core.ui.theme.AudioEventCough
 import dev.vic41148.somn.core.ui.theme.AudioEventSnore
 import dev.vic41148.somn.core.ui.theme.AudioEventTalk
@@ -46,6 +48,16 @@ fun AudioEventType.label(): String = when (this) {
     AudioEventType.COUGH -> "Cough"
     AudioEventType.ANOMALY -> "Other"
 }
+
+@Composable
+fun AudioEventType.localizedLabel(): String = stringResource(
+    when (this) {
+        AudioEventType.TALK -> R.string.audio_event_talk
+        AudioEventType.SNORE -> R.string.audio_event_snore
+        AudioEventType.COUGH -> R.string.audio_event_cough
+        AudioEventType.ANOMALY -> R.string.audio_event_other
+    }
+)
 
 /**
  * Full-session audio event strip: one tappable marker per event, bar height scaled by
@@ -79,11 +91,13 @@ fun AudioTimeline(
     }
 
     val counts = remember(events) { events.groupingBy { it.type }.eachCount() }
-    val summary = remember(events, counts) {
-        "Audio timeline: " + AudioEventType.entries.mapNotNull { type ->
-            counts[type]?.let { "${it} ${type.label().lowercase()}" }
+    val eventLabels = AudioEventType.entries.associateWith { it.localizedLabel() }
+    val summary = stringResource(
+        R.string.audio_timeline_summary,
+        AudioEventType.entries.mapNotNull { type ->
+            counts[type]?.let { "$it ${eventLabels.getValue(type).lowercase()}" }
         }.joinToString(", ")
-    }
+    )
     val density = LocalDensity.current
     // Custom Canvas drawing never inherits RTL mirroring, mirror the time axis explicitly.
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -113,7 +127,7 @@ fun AudioTimeline(
                     ) {}
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "${type.label()} ($count)",
+                        text = stringResource(R.string.audio_event_count, eventLabels.getValue(type), count),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

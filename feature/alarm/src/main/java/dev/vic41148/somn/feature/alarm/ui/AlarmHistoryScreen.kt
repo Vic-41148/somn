@@ -37,17 +37,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import dev.vic41148.somn.core.domain.model.AlarmEvent
 import dev.vic41148.somn.core.domain.model.AlarmEventType
+import dev.vic41148.somn.core.ui.localization.formatClock
 import dev.vic41148.somn.feature.alarm.AlarmHistoryViewModel
+import dev.vic41148.somn.feature.alarm.R
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
  * History of alarm lifecycle events (rang / snoozed / dismissed / confirmed-awake / missed).
@@ -68,10 +73,10 @@ fun AlarmHistoryScreen(
         topBar = {
             TopAppBar(
                 windowInsets = WindowInsets(0, 0, 0, 0),
-                title = { Text("Alarm History") },
+                title = { Text(stringResource(R.string.alarm_history)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 },
                 actions = {
@@ -79,7 +84,7 @@ fun AlarmHistoryScreen(
                         TextButton(
                             onClick = { viewModel.clearHistory() }
                         ) {
-                            Text("Clear")
+                            Text(stringResource(R.string.clear))
                         }
                     }
                 }
@@ -102,14 +107,14 @@ fun AlarmHistoryScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "No alarm events yet",
+                        text = stringResource(R.string.no_alarm_events),
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Alarms that ring, get snoozed, dismissed, or missed appear here.",
+                        text = stringResource(R.string.alarm_events_explainer),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -174,12 +179,12 @@ private fun SummaryCard(missedThisWeek: Int) {
             Spacer(modifier = Modifier.width(12.dp))
             Column {
                 Text(
-                    text = if (missedThisWeek == 1)
+                    text = (if (missedThisWeek == 1)
                         "1 missed alarm this week"
                     else if (missedThisWeek > 0)
                         "$missedThisWeek missed alarms this week"
                     else
-                        "No missed alarms this week",
+                        "No missed alarms this week").localized(),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = if (missedThisWeek > 0)
@@ -188,7 +193,7 @@ private fun SummaryCard(missedThisWeek: Int) {
                         MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "A missed alarm never got a wake confirmation.",
+                    text = stringResource(R.string.missed_alarm_explainer),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -199,6 +204,7 @@ private fun SummaryCard(missedThisWeek: Int) {
 
 @Composable
 private fun AlarmEventRow(event: AlarmEvent) {
+    val locale = LocalConfiguration.current.locales[0]
     val icon: ImageVector
     val tint: Color
     when (event.type) {
@@ -233,19 +239,19 @@ private fun AlarmEventRow(event: AlarmEvent) {
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = event.type.displayName,
+                contentDescription = event.type.displayName.localized(),
                 tint = tint,
                 modifier = Modifier.size(28.dp)
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (event.label.isNotBlank()) event.label else event.timeFormatted,
+                    text = if (event.label.isNotBlank()) event.label else formatClock(event.hour, event.minute, locale),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = event.type.displayName,
+                    text = event.type.displayName.localized(),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -258,7 +264,7 @@ private fun AlarmEventRow(event: AlarmEvent) {
                 }
             }
             Text(
-                text = event.timestampMillis.toTimeLabel(),
+                text = event.timestampMillis.toTimeLabel(locale),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -269,9 +275,10 @@ private fun AlarmEventRow(event: AlarmEvent) {
 private fun Long.toLocalDate(): LocalDate =
     Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault()).toLocalDate()
 
-private fun Long.toTimeLabel(): String =
-    Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault())
-        .format(DateTimeFormatter.ofPattern("h:mm a"))
+private fun Long.toTimeLabel(locale: Locale): String {
+    val time = Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault()).toLocalTime()
+    return formatClock(time.hour, time.minute, locale)
+}
 
 private fun LocalDate.headerLabel(): String {
     val today = LocalDate.now()

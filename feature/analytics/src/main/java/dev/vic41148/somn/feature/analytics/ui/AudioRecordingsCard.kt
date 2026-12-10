@@ -56,12 +56,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import dev.vic41148.somn.core.domain.model.AudioEvent
 import dev.vic41148.somn.core.domain.model.AudioEventType
 import dev.vic41148.somn.core.ui.components.SleepCard
 import dev.vic41148.somn.core.ui.components.label
+import dev.vic41148.somn.feature.analytics.R
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -298,7 +300,7 @@ private fun NowPlayingCard(
 ) {
     val playback = player.state
     val index = player.currentIndex
-    SleepCard(title = "Now Playing", modifier = modifier) {
+    SleepCard(title = stringResource(R.string.now_playing), modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.foundation.layout.Box(
                 contentAlignment = Alignment.Center,
@@ -321,13 +323,13 @@ private fun NowPlayingCard(
                     style = MaterialTheme.typography.titleMedium
                 )
                 Text(
-                    text = if (index >= 0) "Track ${index + 1} of ${player.queue.size}" else "",
+                    text = if (index >= 0) stringResource(R.string.track_of, index + 1, player.queue.size) else "",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             IconButton(onClick = { player.stop() }) {
-                Icon(Icons.Default.Close, contentDescription = "Close player")
+                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.close_player))
             }
         }
         Spacer(modifier = Modifier.height(8.dp))
@@ -336,19 +338,19 @@ private fun NowPlayingCard(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Loading…",
+                    text = stringResource(R.string.loading),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             is ClipPlayback.Failed -> {
                 Text(
-                    text = playback.message,
+                    text = playback.message.localized(),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error
                 )
                 Spacer(modifier = Modifier.height(4.dp))
-                TextButton(onClick = { player.play(event) }) { Text("Retry") }
+                TextButton(onClick = { player.play(event) }) { Text(stringResource(R.string.retry)) }
             }
             is ClipPlayback.Active -> {
                 var scrubbing by remember(event.id) { mutableStateOf(false) }
@@ -390,7 +392,7 @@ private fun NowPlayingCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = { player.previous() }) {
-                        Icon(Icons.Default.SkipPrevious, contentDescription = "Previous clip")
+                        Icon(Icons.Default.SkipPrevious, contentDescription = stringResource(R.string.previous_clip))
                     }
                     FilledTonalIconButton(
                         onClick = { player.toggle(event) },
@@ -398,7 +400,7 @@ private fun NowPlayingCard(
                     ) {
                         Icon(
                             if (playback.paused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                            contentDescription = if (playback.paused) "Play" else "Pause",
+                            contentDescription = stringResource(if (playback.paused) R.string.play else R.string.pause),
                             modifier = Modifier.size(30.dp)
                         )
                     }
@@ -406,7 +408,7 @@ private fun NowPlayingCard(
                         onClick = { player.next() },
                         enabled = index in 0 until player.queue.lastIndex
                     ) {
-                        Icon(Icons.Default.SkipNext, contentDescription = "Next clip")
+                        Icon(Icons.Default.SkipNext, contentDescription = stringResource(R.string.next_clip))
                     }
                     TextButton(onClick = { player.cycleSpeed() }) {
                         Text(speedLabel(playback.speed), style = MaterialTheme.typography.titleSmall)
@@ -462,13 +464,13 @@ fun AudioRecordingsCard(
     }
 
     SleepCard(
-        title = "Recordings (${events.size})",
+        title = stringResource(R.string.recordings_count, events.size),
         modifier = modifier,
         action = {
             IconButton(onClick = { listExpanded = !listExpanded }) {
                 Icon(
                     if (listExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = if (listExpanded) "Collapse recordings" else "Expand recordings"
+                    contentDescription = stringResource(if (listExpanded) R.string.collapse_recordings else R.string.expand_recordings)
                 )
             }
         }
@@ -519,7 +521,7 @@ fun AudioRecordingsCard(
                                     IconButton(onClick = { onShareClick(event) }) {
                                         Icon(
                                             Icons.Default.Share,
-                                            contentDescription = "Export ${event.type.label().lowercase()} clip"
+                                            contentDescription = stringResource(R.string.export_clip, event.type.label().lowercase())
                                         )
                                     }
                                     IconButton(onClick = { player.toggle(event) }) {
@@ -527,7 +529,7 @@ fun AudioRecordingsCard(
                                             if (activeId == event.id &&
                                                 (playback as? ClipPlayback.Active)?.paused == false
                                             ) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                            contentDescription = "Play ${event.type.label().lowercase()} clip"
+                                            contentDescription = stringResource(R.string.play_clip, event.type.label().lowercase())
                                         )
                                     }
                                 }

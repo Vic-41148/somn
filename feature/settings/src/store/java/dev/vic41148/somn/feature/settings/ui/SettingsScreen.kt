@@ -49,6 +49,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -62,6 +64,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.os.LocaleListCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -200,14 +204,16 @@ fun SettingsScreen(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val focusManager = LocalFocusManager.current
     val searchTrimmed = searchQuery.trim()
-    fun settingMatches(vararg haystacks: String): Boolean =
-        searchTrimmed.isBlank() || haystacks.any { it.contains(searchTrimmed, ignoreCase = true) }
+    fun settingMatches(vararg haystacks: String): Boolean = searchTrimmed.isBlank() || haystacks.any {
+        it.contains(searchTrimmed, ignoreCase = true) ||
+            russianSettingsText(it).contains(searchTrimmed, ignoreCase = true)
+    }
     val showSleepTarget = settingMatches("Sleep Target", "target", "goal", "hours", "bedtime")
     val showRecovery = settingMatches("Recovery", "rest mode", "sick", "injured", "streak", "baseline")
     val showCycle = settingMatches("Cycle & hormones", "cycle", "hormone", "menopause", "period", "check-in", "symptom")
     val showHaptics = settingMatches("Haptics", "haptic", "vibration", "vibrate", "feedback", "intensity", "tap")
     val showAbout = settingMatches("About", "about", "app lock", "lock", "biometric", "PIN", "license", "open source", "version")
-    val showAppearance = settingMatches("Appearance", "appearance", "theme", "dark", "light", "wallpaper", "dynamic color", "morning ready")
+    val showAppearance = settingMatches("Appearance", "appearance", "theme", "dark", "light", "wallpaper", "dynamic color", "morning ready", "language", "english", "russian", "русский")
     val showWakeVerify = settingMatches("Wake-Up Verification", "wake", "verification", "awake", "confirm", "alarm")
     val showSnore = settingMatches("Anti-Snore Nudge", "snore", "snoring", "nudge", "vibrate")
     val showSleepTalk = settingMatches("Sleep-Talk Recordings", "sleep talk", "recording", "microphone", "audio", "clip", "retention", "delete")
@@ -733,7 +739,35 @@ fun SettingsScreen(
             SettingCategory(title = "Appearance", forceExpand = searchQuery.isNotBlank()) {
 
             // Appearance (THEME-01)
-            if (showAppearance) SettingSection(title = "Appearance") {
+            if (showAppearance) SettingSection(title = "Interface") {
+                    Text(
+                        text = stringResource(dev.vic41148.somn.feature.settings.R.string.language),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val languageOptions = listOf("en" to "English", "ru" to "Русский")
+                    val selectedLanguage = if (LocalConfiguration.current.locales[0].language == "ru") "ru" else "en"
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        languageOptions.forEachIndexed { index, (tag, label) ->
+                            SegmentedButton(
+                                selected = selectedLanguage == tag,
+                                onClick = {
+                                    haptics.tick()
+                                    AppCompatDelegate.setApplicationLocales(
+                                        LocaleListCompat.forLanguageTags(tag)
+                                    )
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = languageOptions.size
+                                ),
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
                     Text(
                         text = "Theme",
                         style = MaterialTheme.typography.titleSmall,
@@ -756,7 +790,7 @@ fun SettingsScreen(
                                     index = index,
                                     count = themeOptions.size
                                 ),
-                                label = { Text(mode.displayName) }
+                                label = { Text(themeLabel(mode)) }
                             )
                         }
                     }
@@ -1766,6 +1800,17 @@ private val HapticsIntensity.label: String
         HapticsIntensity.STANDARD -> "Standard"
         HapticsIntensity.STRONG -> "Strong"
     }
+
+// Theme labels come from resources, not the shared string map: "Light" is both a theme
+// and a haptics intensity, and the map could only hold one of the two readings.
+@Composable
+private fun themeLabel(mode: ThemeMode): String = stringResource(
+    when (mode) {
+        ThemeMode.SYSTEM -> dev.vic41148.somn.feature.settings.R.string.theme_system
+        ThemeMode.LIGHT -> dev.vic41148.somn.feature.settings.R.string.theme_light
+        ThemeMode.DARK -> dev.vic41148.somn.feature.settings.R.string.theme_dark
+    }
+)
 
 // Oversleep pill labels: compact enough to stay single-line inside a six-way split on a 411dp
 // screen, but with units so the row reads like the battery one yet stays self-explanatory.

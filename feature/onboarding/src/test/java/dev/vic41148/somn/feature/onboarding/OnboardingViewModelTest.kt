@@ -125,6 +125,7 @@ class OnboardingViewModelTest {
     @Test
     fun `non female skips life stage going forward`() {
         val vm = viewModel() // default NOT_SPECIFIED
+        vm.nextStep() // LANGUAGE -> WELCOME
         vm.nextStep() // WELCOME -> BIRTH_DATE
         assertThat(vm.state.value.currentStep).isEqualTo(OnboardingStep.BIRTH_DATE)
         vm.nextStep() // -> BIOLOGICAL_SEX
@@ -136,6 +137,7 @@ class OnboardingViewModelTest {
     fun `female lands on life stage going forward`() {
         val vm = viewModel()
         vm.setBiologicalSex(BiologicalSex.FEMALE)
+        vm.nextStep() // LANGUAGE -> WELCOME
         vm.nextStep() // WELCOME -> BIRTH_DATE
         vm.nextStep() // -> BIOLOGICAL_SEX
         vm.nextStep() // -> LIFE_STAGE
@@ -145,6 +147,7 @@ class OnboardingViewModelTest {
     @Test
     fun `non female skips life stage going backward`() {
         val vm = viewModel()
+        vm.nextStep() // LANGUAGE -> WELCOME
         vm.nextStep()
         vm.nextStep()
         vm.nextStep() // -> NEURODIVERGENT (LIFE_STAGE skipped)
@@ -157,6 +160,7 @@ class OnboardingViewModelTest {
     fun `female lands on life stage going backward`() {
         val vm = viewModel()
         vm.setBiologicalSex(BiologicalSex.FEMALE)
+        vm.nextStep() // LANGUAGE -> WELCOME
         vm.nextStep()
         vm.nextStep()
         vm.nextStep() // -> LIFE_STAGE
@@ -169,18 +173,26 @@ class OnboardingViewModelTest {
     @Test
     fun `next step at the end stays put`() {
         val vm = viewModel()
-        repeat(8) { vm.nextStep() } // lands on COMPLETE (LIFE_STAGE skipped for NOT_SPECIFIED)
+        repeat(9) { vm.nextStep() } // lands on COMPLETE (LIFE_STAGE skipped for NOT_SPECIFIED)
         assertThat(vm.state.value.currentStep).isEqualTo(OnboardingStep.COMPLETE)
         vm.nextStep()
         assertThat(vm.state.value.currentStep).isEqualTo(OnboardingStep.COMPLETE)
     }
 
     @Test
-    fun `previous step at welcome stays put`() {
+    fun `previous step at language stays put`() {
         val vm = viewModel()
-        assertThat(vm.state.value.currentStep).isEqualTo(OnboardingStep.WELCOME)
+        assertThat(vm.state.value.currentStep).isEqualTo(OnboardingStep.LANGUAGE)
         vm.previousStep()
-        assertThat(vm.state.value.currentStep).isEqualTo(OnboardingStep.WELCOME)
+        assertThat(vm.state.value.currentStep).isEqualTo(OnboardingStep.LANGUAGE)
+    }
+
+    @Test
+    fun `welcome can go back to the language picker`() {
+        val vm = viewModel()
+        vm.nextStep() // LANGUAGE -> WELCOME
+        vm.previousStep()
+        assertThat(vm.state.value.currentStep).isEqualTo(OnboardingStep.LANGUAGE)
     }
 
     // --- setDateOfBirth → recommended sleep target ---

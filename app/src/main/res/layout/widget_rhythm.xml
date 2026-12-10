@@ -30,6 +30,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:id="@+id/widget_rhythm_title"
             android:text="@string/widget_rhythm_title"
             android:textSize="11sp"
             android:textColor="@color/widget_insight"

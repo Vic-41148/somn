@@ -9,6 +9,8 @@ import dagger.assisted.AssistedInject
 import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.domain.usecase.medianBedtimeMinutes
+import dev.vic41148.somn.core.ui.localization.formatClock
+import dev.vic41148.somn.core.ui.localization.withAppLocale
 import kotlinx.coroutines.flow.first
 import java.time.Instant
 import java.time.ZoneId
@@ -44,16 +46,19 @@ class WindDownReminderWorker @AssistedInject constructor(
                     wall.hour * 60 + wall.minute
                 }
             val bedtime = medianBedtimeMinutes(bedtimes)
+            val locale = applicationContext.withAppLocale().resources.configuration.locales[0]
             notificationEngine.showNotification(
                 // 2003: 2001 owns the alarm FGS, 2002 the weekly report, ids never share.
                 id = 2003,
                 channelId = NotificationEngine.CHANNEL_REMINDERS,
-                title = "Time to wind down \uD83C\uDF19",
+                title = notificationEngine.text(R.string.notification_wind_down_title),
                 content = if (bedtime != null) {
-                    "Your usual bedtime is around ${formatClock(bedtime)}. " +
-                        "Screens off, lights low, a short wind-down beats scrolling."
+                    notificationEngine.text(
+                        R.string.notification_wind_down_with_time,
+                        formatClock(bedtime / 60, bedtime % 60, locale)
+                    )
                 } else {
-                    "Screens off, lights low. A short wind-down now beats scrolling."
+                    notificationEngine.text(R.string.notification_wind_down)
                 }
             )
             Result.success()
@@ -62,12 +67,4 @@ class WindDownReminderWorker @AssistedInject constructor(
         }
     }
 
-    companion object {
-        fun formatClock(totalMinutes: Int): String {
-            val wrapped = ((totalMinutes % 1440) + 1440) % 1440
-            val h24 = wrapped / 60
-            val h = if (h24 % 12 == 0) 12 else h24 % 12
-            return "%d:%02d %s".format(h, wrapped % 60, if (h24 < 12) "AM" else "PM")
-        }
-    }
 }

@@ -1,5 +1,7 @@
 package dev.vic41148.somn.core.domain.model
 
+import java.util.Locale
+
 import java.time.LocalTime
 
 /**
@@ -29,9 +31,14 @@ data class SocialJetLag(
     /** Number of weekend sessions used. */
     val weekendSessions: Int,
     /** Plain-language explanation, including health context for HIGH. */
-    val insight: String
+    val insight: String,
+    /** Russian explanation, generated next to [insight] so the UI never falls back to English. */
+    val russianInsight: String = insight
 ) {
     val jetLagHours: Float get() = jetLagMinutes / 60f
+
+    fun insightFor(locale: Locale): String =
+        if (locale.language == "ru") russianInsight else insight
 
     companion object {
         /** Minimum weekday sessions required. */
