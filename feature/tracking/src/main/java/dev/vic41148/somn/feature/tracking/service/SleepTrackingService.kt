@@ -311,12 +311,10 @@ class SleepTrackingService : Service() {
         // RECORD_AUDIO: on the phone-tested path it produced silent reads, never left
         // calibration, and recorded degenerate stillness epochs. Fall back to the
         // accelerometer transparently instead of starting a mic capture we cannot make.
-        val effectiveMode = if (mode == TrackingMode.SONAR && !recordAudioGranted) {
+        val effectiveMode = effectiveTrackingMode(mode, recordAudioGranted)
+        if (effectiveMode != mode) {
             android.util.Log.w("SleepTrackingService",
                 "SONAR requested without RECORD_AUDIO; falling back to accelerometer")
-            TrackingMode.ACCELEROMETER
-        } else {
-            mode
         }
 
         _currentSessionId.value = sessionId
@@ -862,6 +860,24 @@ internal const val START_FOREGROUND_TWO_ARG = -1
  * only ever claim the types it can prove it holds, falling back to the permission-free
  * "specialUse" type when it is not granted.
  */
+/**
+ * Resolves the mode a session actually runs in. Sonar owns the microphone (19kHz emitter
+ * plus recorder), so without RECORD_AUDIO it cannot capture anything: it used to start
+ * anyway, sit in calibration forever on silent reads, and record degenerate stillness
+ * epochs. The accelerometer needs no permission, so that is the fallback. Extracted as a
+ * pure seam (same pattern as [foregroundServiceTypeMask]) so the decision is unit-testable
+ * without a device or Robolectric.
+ */
+internal fun effectiveTrackingMode(
+    requested: TrackingMode,
+    recordAudioGranted: Boolean
+): TrackingMode =
+    if (requested == TrackingMode.SONAR && !recordAudioGranted) {
+        TrackingMode.ACCELEROMETER
+    } else {
+        requested
+    }
+
 internal fun startForegroundTypeForApi(
     sdkInt: Int,
     recordAudioGranted: Boolean

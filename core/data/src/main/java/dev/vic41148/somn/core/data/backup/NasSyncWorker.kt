@@ -50,16 +50,16 @@ class NasSyncWorker @AssistedInject constructor(
 
         // 1. Always run local backup first
         try {
-            when (val result = backupRepository.performSilentBackup()) {
+            val result = backupRepository.performSilentBackup()
+            when (result) {
                 is BackupRepository.BackupResult.Success ->
                     Log.d(TAG, "Local backup complete")
                 is BackupRepository.BackupResult.NoTarget ->
                     Log.d(TAG, "No local backup folder configured, skipping local backup")
-                is BackupRepository.BackupResult.Failure -> {
+                is BackupRepository.BackupResult.Failure ->
                     Log.e(TAG, "Local backup failed: ${result.message}")
-                    hadFailure = true
-                }
             }
+            if (localBackupOutcome(result) == WorkerOutcome.RETRY) hadFailure = true
         } catch (e: Exception) {
             Log.e(TAG, "Local backup failed (${e.javaClass.simpleName})")
             hadFailure = true

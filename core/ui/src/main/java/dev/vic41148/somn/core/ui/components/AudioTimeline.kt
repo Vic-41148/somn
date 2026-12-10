@@ -39,6 +39,35 @@ import dev.vic41148.somn.core.ui.theme.AudioEventSnore
 import dev.vic41148.somn.core.ui.theme.AudioEventTalk
 import kotlin.math.abs
 
+/**
+ * Picks which events the timeline canvas draws. At or under [maxBars] every event draws.
+ * Above it, events are bucketed by session fraction (pixel column) and only the loudest
+ * event per bucket draws — drawing thousands of minimum-width bars overdraws them into a
+ * clipped solid mass. The selected event is always included so its outline is never
+ * bucketed away. Pure function of the inputs so the policy is unit-testable without a
+ * Canvas; tap hit-testing always searches the full list.
+ */
+internal fun bucketTimelineEvents(
+    events: List<AudioEvent>,
+    sessionStartTime: Long,
+    sessionDurationMillis: Long,
+    selectedEventId: Long? = null,
+    maxBars: Int = MAX_TIMELINE_BARS
+): List<AudioEvent> {
+    if (events.size <= maxBars || sessionDurationMillis <= 0) return events
+    val bucketed = events.groupBy { event ->
+        val fraction = ((event.timestampMillis - sessionStartTime).toFloat() /
+            sessionDurationMillis).coerceIn(0f, 1f)
+        (fraction * maxBars).toInt().coerceIn(0, maxBars - 1)
+    }.values.mapNotNull { bucket -> bucket.maxByOrNull { it.intensityDecibels } }
+    val selected = events.firstOrNull { it.id == selectedEventId }
+    return if (selected != null && bucketed.none { it.id == selected.id }) {
+        bucketed + selected
+    } else {
+        bucketed
+    }
+}
+
 /** Above this many events the timeline buckets markers per pixel column (see Canvas). */
 private const val MAX_TIMELINE_BARS = 240
 
@@ -155,27 +184,12 @@ fun AudioTimeline(
                 end = Offset(size.width, size.height),
                 strokeWidth = 2f
             )
-            // A loud night can carry thousands of events; drawing every one at a 6dp
-            // minimum width overdraws them into a solid, clipped mass (and re-runs per
-            // recomposition). Past the cap, bucket by pixel column and draw only the
-            // loudest event per bucket - tap hit-testing still searches the full list.
-            // The selected event is always drawn so its outline is never bucketed away.
-            val toDraw: List<AudioEvent> = if (events.size <= MAX_TIMELINE_BARS) {
-                events
-            } else {
-                val bucketCount = MAX_TIMELINE_BARS
-                val bucketed = events.groupBy { event ->
-                    val fraction = ((event.timestampMillis - sessionStartTime).toFloat() /
-                        sessionDurationMillis).coerceIn(0f, 1f)
-                    (fraction * bucketCount).toInt().coerceIn(0, bucketCount - 1)
-                }.values.mapNotNull { bucket -> bucket.maxByOrNull { it.intensityDecibels } }
-                val selected = events.firstOrNull { it.id == selectedEventId }
-                if (selected != null && bucketed.none { it.id == selected.id }) {
-                    bucketed + selected
-                } else {
-                    bucketed
-                }
-            }
+            val toDraw = bucketTimelineEvents(
+                events = events,
+                sessionStartTime = sessionStartTime,
+                sessionDurationMillis = sessionDurationMillis,
+                selectedEventId = selectedEventId
+            )
             toDraw.forEach { event ->
                 val width = maxOf(
                     (event.durationSeconds * 1000f / sessionDurationMillis) * size.width,

@@ -1,0 +1,20 @@
+package dev.vic41148.somn.core.data.backup
+
+import dev.vic41148.somn.core.data.repository.BackupRepository
+
+/** WorkManager-facing outcome of a backup step, kept Android-free so it is unit-testable. */
+internal enum class WorkerOutcome { SUCCESS, RETRY, FAILURE }
+
+/**
+ * Maps a silent-backup result to the worker outcome both backup workers share:
+ * a written backup succeeds; "no folder configured" is a deliberate fresh-install no-op
+ * (retrying cannot fix an unconfigured target); any configured-but-failed write retries
+ * with backoff. This replaces the old boundary that discarded the typed [BackupResult]
+ * and reported success for every non-throwing outcome.
+ */
+internal fun localBackupOutcome(result: BackupRepository.BackupResult): WorkerOutcome =
+    when (result) {
+        is BackupRepository.BackupResult.Success -> WorkerOutcome.SUCCESS
+        is BackupRepository.BackupResult.NoTarget -> WorkerOutcome.SUCCESS
+        is BackupRepository.BackupResult.Failure -> WorkerOutcome.RETRY
+    }
