@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -104,6 +105,8 @@ class SomnPreferencesRepository @Inject constructor(
         val OVERSLEEP_THRESHOLD_MINUTES = intPreferencesKey("oversleep_threshold_minutes")
         val WAKE_VERIFICATION_ENABLED = booleanPreferencesKey("wake_verification_enabled")
         val WAKE_VERIFICATION_WINDOW_SECONDS = intPreferencesKey("wake_verification_window_seconds")
+        /** Minimum movement magnitude (m/s² deviation) that can trigger smart early wake. Absent = 0 (any light movement counts). */
+        val SMART_WAKE_MIN_MAGNITUDE = floatPreferencesKey("smart_wake_min_magnitude")
         /** Material You dynamic color on Android 12+, on by default so the theme stays as it was. */
         val USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
         /** Pinned color scheme override. Absent = SYSTEM, follows the OS dark mode. */
@@ -282,6 +285,19 @@ class SomnPreferencesRepository @Inject constructor(
 
     suspend fun updateWakeVerificationWindowSeconds(seconds: Int) {
         context.dataStore.edit { it[PreferencesKeys.WAKE_VERIFICATION_WINDOW_SECONDS] = seconds }
+    }
+
+    /**
+     * Minimum movement magnitude that can trigger smart early wake. 0 (the default when
+     * unset) preserves the legacy behavior: any LIGHT/AWAKE movement inside the window
+     * counts. Higher values require proportionally harder shaking/movement.
+     */
+    val smartWakeMinMagnitude: Flow<Float> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { it[PreferencesKeys.SMART_WAKE_MIN_MAGNITUDE] ?: 0f }
+
+    suspend fun updateSmartWakeMinMagnitude(magnitude: Float) {
+        context.dataStore.edit { it[PreferencesKeys.SMART_WAKE_MIN_MAGNITUDE] = magnitude }
     }
 
 

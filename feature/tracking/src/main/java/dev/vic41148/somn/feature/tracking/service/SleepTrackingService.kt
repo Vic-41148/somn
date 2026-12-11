@@ -69,6 +69,7 @@ class SleepTrackingService : Service() {
     @Inject lateinit var userProfileRepository: dev.vic41148.somn.core.data.repository.UserProfileRepository
 
     private var snoreNudgeEnabled = true
+    private var smartWakeMinMagnitude = 0f
 
     private val classifyStage = ClassifySleepStageUseCase()
     // Rebuilt per-session in startTracking() once yamnetClassificationEnabled is read. It starts
@@ -219,6 +220,9 @@ class SleepTrackingService : Service() {
         createNotificationChannel()
         serviceScope.launch {
             preferencesRepository.snoreNudgeEnabled.collect { snoreNudgeEnabled = it }
+        }
+        serviceScope.launch {
+            preferencesRepository.smartWakeMinMagnitude.collect { smartWakeMinMagnitude = it }
         }
     }
 
@@ -473,12 +477,12 @@ class SleepTrackingService : Service() {
                         sessionId          = sessionId,
                         timestampMillis    = liftEvent.timestampMillis,
                         stage              = SleepStage.AWAKE,
-                        movementMagnitude  = 2.0f,
+                        movementMagnitude  = liftEvent.movementMagnitude,
                         movementVariability = 1.0f
                     )
                 )
                 skipNextEpoch = true
-                checkSmartWake(SleepStage.AWAKE)
+                checkSmartWake(SleepStage.AWAKE, liftEvent.movementMagnitude)
             }
         }
 
@@ -519,17 +523,19 @@ class SleepTrackingService : Service() {
         // Smart alarm uses the raw current stage - it is the freshest signal available (the
         // current epoch has no successor to smooth against yet, so this is what the
         // pre-smoothing code would have used anyway).
-        checkSmartWake(stage)
+        checkSmartWake(stage, epochData.movementMagnitude)
     }
 
     /** Fires the early smart wake when [stage] qualifies inside the alarm's wake window. */
-    private fun checkSmartWake(stage: SleepStage) {
+    private fun checkSmartWake(stage: SleepStage, movementMagnitude: Float) {
         val windowMinutes = nextAlarm?.wakeWindowMinutes ?: 30
         if (windowMinutes <= 0) return // ring only at the set time
         val alarmTime = nextAlarmTimeMillis ?: return
         if (smartAlarmUseCase.shouldWakeEarly(
                 System.currentTimeMillis(), alarmTime,
-                windowMinutes, stage
+                windowMinutes, stage,
+                movementMagnitude = movementMagnitude,
+                minMovementMagnitude = smartWakeMinMagnitude
             )
         ) {
             fireSmartAlarm()

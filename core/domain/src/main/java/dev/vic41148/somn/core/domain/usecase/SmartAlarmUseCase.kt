@@ -20,7 +20,9 @@ class SmartAlarmUseCase {
         currentTimeMillis: Long,
         alarmTimeMillis: Long,
         wakeWindowMinutes: Int,
-        currentStage: SleepStage
+        currentStage: SleepStage,
+        movementMagnitude: Float = Float.MAX_VALUE,
+        minMovementMagnitude: Float = 0f
     ): Boolean {
         // If the exact alarm time is reached or passed, wake up immediately
         if (currentTimeMillis >= alarmTimeMillis) {
@@ -28,13 +30,16 @@ class SmartAlarmUseCase {
         }
 
         val windowStartMillis = alarmTimeMillis - (wakeWindowMinutes * 60 * 1000L)
-        
+
         // If we are outside the wake window, do not wake
         if (currentTimeMillis < windowStartMillis) {
             return false
         }
 
-        // Inside the wake window: only wake if in LIGHT sleep or AWAKE
-        return currentStage == SleepStage.LIGHT || currentStage == SleepStage.AWAKE
+        // Inside the wake window: only wake if in LIGHT sleep or AWAKE, and only when
+        // the measured movement clears the user's sensitivity threshold (0 = legacy
+        // behavior, any light/awake movement counts).
+        val stageQualifies = currentStage == SleepStage.LIGHT || currentStage == SleepStage.AWAKE
+        return stageQualifies && movementMagnitude >= minMovementMagnitude
     }
 }

@@ -44,6 +44,8 @@ dependencies {
     implementation(project(":core:domain"))
     implementation(project(":core:notifications"))
     implementation(project(":core:ui"))
+    // SmartWakeSensitivitySection's live movement test reads raw accelerometer deviations.
+    implementation(project(":core:audio"))
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

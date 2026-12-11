@@ -209,6 +209,7 @@ fun SettingsScreen(
     val showAbout = settingMatches("About", "about", "app lock", "lock", "biometric", "PIN", "license", "open source", "version")
     val showAppearance = settingMatches("Appearance", "appearance", "theme", "dark", "light", "wallpaper", "dynamic color", "morning ready")
     val showWakeVerify = settingMatches("Wake-Up Verification", "wake", "verification", "awake", "confirm", "alarm")
+    val showSmartWake = settingMatches("Smart Wake Sensitivity", "smart", "sensitivity", "shake", "movement", "early wake")
     val showSnore = settingMatches("Anti-Snore Nudge", "snore", "snoring", "nudge", "vibrate")
     val showSleepTalk = settingMatches("Sleep-Talk Recordings", "sleep talk", "recording", "microphone", "audio", "clip", "retention", "delete")
     val showDeleteData = settingMatches("Delete Data", "delete", "erase", "wipe", "purge", "reset", "remove")
@@ -228,7 +229,7 @@ fun SettingsScreen(
     // "Cycle & hormones" card for cycling/pregnant profiles (K4/F7).
     val showCycleSection = showCycle && profile?.showMenopauseFeatures == true
     val anySectionVisible = showSleepTarget || showRecovery || showCycleSection ||
-        showHaptics || showAbout || showAppearance || showWakeVerify || showSnore ||
+        showHaptics || showAbout || showAppearance || showWakeVerify || showSmartWake || showSnore ||
         showSleepTalk || showDeleteData || showSensor || showOversleep ||
         showSeasonal || showCaptcha || showExport || showNas || showHealth ||
         showExperimental || showWindDown
@@ -583,7 +584,7 @@ fun SettingsScreen(
         }
 
         // Alarm
-        if (showCaptcha || showWakeVerify) item {
+        if (showCaptcha || showWakeVerify || showSmartWake) item {
             SettingCategory(title = "Alarm", forceExpand = searchQuery.isNotBlank()) {
 
         
@@ -694,6 +695,12 @@ fun SettingsScreen(
                     }
                 }
 
+            if (showSmartWake) {
+                SmartWakeSensitivitySection(
+                    threshold = settings.smartWakeMinMagnitude,
+                    onThresholdChange = { viewModel.updateSmartWakeMinMagnitude(it) }
+                )
+            }
             }
         }
 

@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -40,6 +41,13 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
     private var liftDetected = false
     private val liftEventChannel = Channel<LiftEvent>(Channel.BUFFERED)
     val liftEvents: Flow<LiftEvent> = liftEventChannel.receiveAsFlow()
+
+    /**
+     * Live per-sample baseline deviation for the settings sensitivity test. SharedFlow with
+     * a small buffer: emissions drop when nobody collects, so idle tracking pays nothing.
+     */
+    private val _deviationFlow = MutableSharedFlow<Float>(extraBufferCapacity = 64)
+    val deviationFlow: Flow<Float> = _deviationFlow
 
     // registerListener() with no Handler dispatches onSensorChanged on the calling thread's
     // Looper - for a foreground service that is the main thread, so a whole night of 10Hz
@@ -99,6 +107,9 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
         val magnitude = sqrt(x * x + y * y + z * z)
         val absMagnitude = gravityBaseline.sample(magnitude, event.timestamp)
         samples.add(absMagnitude)
+        // Live per-sample deviation for the settings sensitivity test; no-ops when nobody
+        // collects (extra-buffer SharedFlow drops emissions without subscribers).
+        _deviationFlow.tryEmit(absMagnitude)
 
         // Phone-lifted detection: significant Z-axis change from resting position
         val zDelta = abs(z - lastZ)
@@ -110,7 +121,8 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
             liftEventChannel.trySend(
                 LiftEvent(
                     timestampMillis = System.currentTimeMillis(),
-                    type = LiftEventType.PHONE_LIFTED
+                    type = LiftEventType.PHONE_LIFTED,
+                    movementMagnitude = absMagnitude
                 )
             )
         } else if (zDelta < 1.0f && liftDetected) {
@@ -130,7 +142,8 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
             liftEventChannel.trySend(
                 LiftEvent(
                     timestampMillis = System.currentTimeMillis(),
-                    type = LiftEventType.SIGNIFICANT_MOTION
+                    type = LiftEventType.SIGNIFICANT_MOTION,
+                    movementMagnitude = absMagnitude
                 )
             )
         }
@@ -175,7 +188,9 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
 
     data class LiftEvent(
         val timestampMillis: Long,
-        val type: LiftEventType
+        val type: LiftEventType,
+        /** Baseline-relative deviation of the triggering sample (m/s²); 0 for placed-down. */
+        val movementMagnitude: Float = 0f
     )
 
     enum class LiftEventType {
