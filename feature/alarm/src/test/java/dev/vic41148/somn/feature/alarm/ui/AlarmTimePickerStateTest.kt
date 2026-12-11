@@ -19,20 +19,28 @@ class AlarmTimePickerStateTest {
 
     @Test
     fun rebuilds_whenNoonFlips_andNoFingerIsDown() {
-        assertThat(alarmPickerShouldRebuild(pointerDown = false, nowPm = true, lastPm = false)).isTrue()
-        assertThat(alarmPickerShouldRebuild(pointerDown = false, nowPm = false, lastPm = true)).isTrue()
+        assertThat(alarmPickerShouldRebuild(pointerDown = false, nowPm = true, lastPm = false, selectionIsHour = true)).isTrue()
+        assertThat(alarmPickerShouldRebuild(pointerDown = false, nowPm = false, lastPm = true, selectionIsHour = true)).isTrue()
     }
 
     @Test
     fun doesNotRebuild_whenNoonFlips_duringADrag() {
-        assertThat(alarmPickerShouldRebuild(pointerDown = true, nowPm = true, lastPm = false)).isFalse()
-        assertThat(alarmPickerShouldRebuild(pointerDown = true, nowPm = false, lastPm = true)).isFalse()
+        assertThat(alarmPickerShouldRebuild(pointerDown = true, nowPm = true, lastPm = false, selectionIsHour = true)).isFalse()
+        assertThat(alarmPickerShouldRebuild(pointerDown = true, nowPm = false, lastPm = true, selectionIsHour = true)).isFalse()
     }
 
     @Test
     fun doesNotRebuild_whenNoonIsUnchanged() {
-        assertThat(alarmPickerShouldRebuild(pointerDown = false, nowPm = true, lastPm = true)).isFalse()
-        assertThat(alarmPickerShouldRebuild(pointerDown = false, nowPm = false, lastPm = false)).isFalse()
+        assertThat(alarmPickerShouldRebuild(pointerDown = false, nowPm = true, lastPm = true, selectionIsHour = true)).isFalse()
+        assertThat(alarmPickerShouldRebuild(pointerDown = false, nowPm = false, lastPm = false, selectionIsHour = true)).isFalse()
+    }
+
+    @Test
+    fun doesNotRebuild_inMinuteSelection_evenWhenNoonFlips() {
+        // A fresh state in Minute selection parks the hand at the hour angle (8 -> :40)
+        // while the text stays :30. The flip defers until Hour selection returns.
+        assertThat(alarmPickerShouldRebuild(pointerDown = false, nowPm = true, lastPm = false, selectionIsHour = false)).isFalse()
+        assertThat(alarmPickerShouldRebuild(pointerDown = false, nowPm = false, lastPm = true, selectionIsHour = false)).isFalse()
     }
 
     @Test
