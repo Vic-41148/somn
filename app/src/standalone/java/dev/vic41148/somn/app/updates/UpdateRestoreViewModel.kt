@@ -87,10 +87,13 @@ class UpdateRestoreViewModel @Inject constructor(
     }
 
     fun decline() {
+        // Capture before nulling: reading _offer inside the coroutine after clearing it
+        // always saw null, so the declined backup file was never deleted.
+        val declinedFile = _offer.value?.file
         _offer.value = null
         viewModelScope.launch {
             preferencesRepository.updateUpdateRestorePromptShown(true)
-            _offer.value?.file?.delete()
+            declinedFile?.delete()
         }
     }
 

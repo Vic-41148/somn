@@ -83,6 +83,8 @@ class SleepTrackingService : Service() {
 
     private var brpmSum = 0
     private var brpmCount = 0
+    private var lastLowBrpmAlertMillis = 0L
+    private var lastMotionEpochInsertMillis = 0L
     private var skipNextEpoch = false
 
     // ── Stage smoothing state (3-epoch mode filter) ───────────────────
@@ -124,6 +126,8 @@ class SleepTrackingService : Service() {
         const val CHANNEL_ID      = "sleep_tracking_channel"
         const val ALERT_CHANNEL_ID = "sleep_alerts_channel"
         const val NOTIFICATION_ID = 1001
+        const val LOW_BRPM_COOLDOWN_MS = 5 * 60 * 1000L
+        const val MOTION_EPOCH_DEBOUNCE_MS = 30_000L
         const val ACTION_START    = "dev.vic41148.somn.action.START_TRACKING"
         const val ACTION_STOP     = "dev.vic41148.somn.action.STOP_TRACKING"
         // Marks the notification-only stop path. The ViewModel's Wake Up path sends ACTION_STOP
@@ -302,12 +306,27 @@ class SleepTrackingService : Service() {
     }
 
     private fun startTracking(sessionId: Long, mode: TrackingMode) {
+        val recordAudioGranted = checkSelfPermission(
+            android.Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        // Sonar owns the microphone (emitter + recorder), so it cannot run without
+        // RECORD_AUDIO: on the phone-tested path it produced silent reads, never left
+        // calibration, and recorded degenerate stillness epochs. Fall back to the
+        // accelerometer transparently instead of starting a mic capture we cannot make.
+        val effectiveMode = effectiveTrackingMode(mode, recordAudioGranted)
+        if (effectiveMode != mode) {
+            android.util.Log.w("SleepTrackingService",
+                "SONAR requested without RECORD_AUDIO; falling back to accelerometer")
+        }
+
         _currentSessionId.value = sessionId
         _trackingState.value    = TrackingState.TRACKING
         notifyTrackingStateChanged(this)
         _currentAvgBrpm.value   = null
-        _activeTrackingMode.value = mode
+        _activeTrackingMode.value = effectiveMode
         _audioRecordingFailed.value = false
+        lastLowBrpmAlertMillis = 0L
+        lastMotionEpochInsertMillis = 0L
         brpmSum       = 0
         brpmCount     = 0
         skipNextEpoch = false
@@ -318,26 +337,18 @@ class SleepTrackingService : Service() {
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(
             PowerManager.PARTIAL_WAKE_LOCK, "Somn::TrackingWakeLock"
-        ).apply { acquire(8 * 60 * 60 * 1000L) }
+        ).apply { acquire(14 * 60 * 60 * 1000L) }
 
         serviceScope.launch {
             nextAlarm = alarmRepository.getNextAlarm()
-            if (nextAlarm != null) {
-                val calendar = java.util.Calendar.getInstance().apply {
-                    set(java.util.Calendar.HOUR_OF_DAY, nextAlarm!!.hour)
-                    set(java.util.Calendar.MINUTE, nextAlarm!!.minute)
-                    set(java.util.Calendar.SECOND, 0)
-                    set(java.util.Calendar.MILLISECOND, 0)
-                    if (before(java.util.Calendar.getInstance())) add(java.util.Calendar.DAY_OF_YEAR, 1)
-                }
-                nextAlarmTimeMillis = calendar.timeInMillis
-            }
+            // Honors repeatDays: a weekday-only alarm must not be watched on the wrong day.
+            nextAlarmTimeMillis = nextAlarm?.nextTriggerMillis()
         }
 
         // ── Audio pipeline (mic-based events + breathing) ──────────────────────
-        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+        if (recordAudioGranted) {
             // Only start AudioCollector if NOT in sonar mode (sonar owns the mic)
-            if (mode != TrackingMode.SONAR) {
+            if (effectiveMode != TrackingMode.SONAR) {
                 serviceScope.launch {
                     // Task 14 (AUDIO-01): rebuild the classifier per-session so a mid-session
                     // preference change does not need a service restart to take effect. Read
@@ -385,7 +396,7 @@ class SleepTrackingService : Service() {
         }
 
         // ── Movement collection: sonar OR accelerometer ────────────────────────
-        when (mode) {
+        when (effectiveMode) {
             TrackingMode.SONAR -> startSonarCollection(sessionId)
             TrackingMode.ACCELEROMETER -> startAccelerometerCollection(sessionId)
         }
@@ -438,21 +449,36 @@ class SleepTrackingService : Service() {
         // buffer in handleEpoch() - a real lift is a strong signal, not single-epoch noise.
         // Note the skip it causes (skipNextEpoch below) can make the next smoothing window
         // non-consecutive (e.g. [E1, E2, E4]), harmless, mode-of-3 stays sane.
+        //
+        // SIGNIFICANT_MOTION fires per sensor sample above threshold, so sustained shaking
+        // used to insert an epoch row per sample (217 rows in 101s on a Samsung) AND keep
+        // re-arming skipNextEpoch, which then suppressed the regular 30s epoch — the one
+        // carrying the smart-wake check — for exactly the windows that should trigger it.
+        // Debounce motion inserts to one per epoch window and run the smart-wake check on
+        // this path too, so a motion burst inside the wake window fires early wake even
+        // when its regular epoch is skipped.
         serviceScope.launch {
             accelerometerCollector.liftEvents.collect { liftEvent ->
-                if (liftEvent.type == AccelerometerCollector.LiftEventType.PHONE_LIFTED ||
-                    liftEvent.type == AccelerometerCollector.LiftEventType.SIGNIFICANT_MOTION) {
-                    sleepRepository.insertEpoch(
-                        SleepEpoch(
-                            sessionId          = sessionId,
-                            timestampMillis    = liftEvent.timestampMillis,
-                            stage              = SleepStage.AWAKE,
-                            movementMagnitude  = 2.0f,
-                            movementVariability = 1.0f
-                        )
-                    )
-                    skipNextEpoch = true
+                val isLift = liftEvent.type == AccelerometerCollector.LiftEventType.PHONE_LIFTED
+                val isMotion = liftEvent.type == AccelerometerCollector.LiftEventType.SIGNIFICANT_MOTION
+                if (!isLift && !isMotion) return@collect
+                if (isMotion) {
+                    if (!motionEpochDue(lastMotionEpochInsertMillis, liftEvent.timestampMillis)) {
+                        return@collect
+                    }
+                    lastMotionEpochInsertMillis = liftEvent.timestampMillis
                 }
+                sleepRepository.insertEpoch(
+                    SleepEpoch(
+                        sessionId          = sessionId,
+                        timestampMillis    = liftEvent.timestampMillis,
+                        stage              = SleepStage.AWAKE,
+                        movementMagnitude  = 2.0f,
+                        movementVariability = 1.0f
+                    )
+                )
+                skipNextEpoch = true
+                checkSmartWake(SleepStage.AWAKE)
             }
         }
 
@@ -493,11 +519,20 @@ class SleepTrackingService : Service() {
         // Smart alarm uses the raw current stage - it is the freshest signal available (the
         // current epoch has no successor to smooth against yet, so this is what the
         // pre-smoothing code would have used anyway).
-        nextAlarmTimeMillis?.let { alarmTime ->
-            if (smartAlarmUseCase.shouldWakeEarly(System.currentTimeMillis(), alarmTime,
-                    nextAlarm?.wakeWindowMinutes ?: 30, stage)) {
-                fireSmartAlarm()
-            }
+        checkSmartWake(stage)
+    }
+
+    /** Fires the early smart wake when [stage] qualifies inside the alarm's wake window. */
+    private fun checkSmartWake(stage: SleepStage) {
+        val windowMinutes = nextAlarm?.wakeWindowMinutes ?: 30
+        if (windowMinutes <= 0) return // ring only at the set time
+        val alarmTime = nextAlarmTimeMillis ?: return
+        if (smartAlarmUseCase.shouldWakeEarly(
+                System.currentTimeMillis(), alarmTime,
+                windowMinutes, stage
+            )
+        ) {
+            fireSmartAlarm()
         }
     }
 
@@ -539,7 +574,13 @@ class SleepTrackingService : Service() {
             _currentAvgBrpm.value = brpmSum.toFloat() / brpmCount
             android.util.Log.i("SleepTrackingService",
                 "BRPM: $brpm / avg=${_currentAvgBrpm.value}")
-            if (brpm < 8) fireLowBreathRateAlarm(brpm)
+            // Per-buffer (~1s) estimate: without a cooldown a sustained low estimate
+            // re-alerts every second all night (same pattern SnoringNudgeController caps).
+            val nowMs = System.currentTimeMillis()
+            if (brpm < 8 && nowMs - lastLowBrpmAlertMillis >= LOW_BRPM_COOLDOWN_MS) {
+                lastLowBrpmAlertMillis = nowMs
+                fireLowBreathRateAlarm(brpm)
+            }
         }
     }
 
@@ -558,9 +599,47 @@ class SleepTrackingService : Service() {
             putExtra(AlarmReceiver.EXTRA_WAKE_WINDOW_MINUTES, alarm.wakeWindowMinutes)
         }
         startForegroundService(si)
-        // Smart-alarm wake: no ViewModel stop path follows, so flush the final epoch here
-        // (async, best-effort - never block the main thread).
-        stopTracking(flushFinalEpochHere = true)
+        // Smart-alarm wake: no ViewModel stop path follows, so this service must finalize
+        // the session itself (same path as the notification ACTION_STOP), or the night
+        // stays isCompleted=0 with no score and only late partial recovery. Capture the
+        // handoff state before stopTracking clears it, own the final epoch here, leave
+        // foreground, and stop after finalizing on an independent scope (onDestroy
+        // cancels serviceScope).
+        val sessionId = _currentSessionId.value
+        val avgBrpm = _currentAvgBrpm.value
+        val finalEpoch = _finalEpoch.value
+        stopTracking(flushFinalEpochHere = false)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                // Disk marker first (based on DevonHope/somn): if the process dies during
+                // finalization below, the ViewModel recovery scores this as a normal
+                // alarm-ended night instead of an interrupted partial.
+                sessionId?.let { id ->
+                    runCatching {
+                        AlarmEndedSessionStore.save(
+                            applicationContext,
+                            AlarmEndedSession(
+                                sessionId = id,
+                                startedBySmartWake = false,
+                                endedAtMillis = System.currentTimeMillis(),
+                                avgBrpm = avgBrpm
+                            )
+                        )
+                    }.onFailure {
+                        android.util.Log.e("SleepTrackingService", "Failed to save alarm-ended marker", it)
+                    }
+                }
+                finalizeSessionAfterStop(sessionId, avgBrpm, finalEpoch)
+                sessionId?.let { id ->
+                    runCatching { AlarmEndedSessionStore.clear(applicationContext, id) }
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("SleepTrackingService", "Failed to finalize on smart-alarm wake", e)
+            } finally {
+                stopSelf()
+            }
+        }
     }
 
     private fun fireLowBreathRateAlarm(brpm: Int) {
@@ -829,6 +908,33 @@ internal const val START_FOREGROUND_TWO_ARG = -1
  * only ever claim the types it can prove it holds, falling back to the permission-free
  * "specialUse" type when it is not granted.
  */
+/**
+ * Resolves the mode a session actually runs in. Sonar owns the microphone (19kHz emitter
+ * plus recorder), so without RECORD_AUDIO it cannot capture anything: it used to start
+ * anyway, sit in calibration forever on silent reads, and record degenerate stillness
+ * epochs. The accelerometer needs no permission, so that is the fallback. Extracted as a
+ * pure seam (same pattern as [foregroundServiceTypeMask]) so the decision is unit-testable
+ * without a device or Robolectric.
+ */
+/**
+ * Whether a significant-motion event may insert its immediate AWAKE epoch: at most one per
+ * [MOTION_EPOCH_DEBOUNCE_MS] window. Without the debounce every above-threshold sensor
+ * sample inserted a row (hundreds during one shake) and re-armed the skip that suppresses
+ * the regular epoch carrying the smart-wake check. Pure seam, unit-tested like the others.
+ */
+internal fun motionEpochDue(lastInsertMillis: Long, nowMillis: Long): Boolean =
+    nowMillis - lastInsertMillis >= SleepTrackingService.MOTION_EPOCH_DEBOUNCE_MS
+
+internal fun effectiveTrackingMode(
+    requested: TrackingMode,
+    recordAudioGranted: Boolean
+): TrackingMode =
+    if (requested == TrackingMode.SONAR && !recordAudioGranted) {
+        TrackingMode.ACCELEROMETER
+    } else {
+        requested
+    }
+
 internal fun startForegroundTypeForApi(
     sdkInt: Int,
     recordAudioGranted: Boolean

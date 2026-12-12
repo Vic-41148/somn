@@ -50,6 +50,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -70,6 +71,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val TAG = "AudioRecordingsCard"
+private const val RECORDINGS_PAGE_SIZE = 50
 
 private val SPEEDS = listOf(1f, 1.25f, 1.5f, 2f)
 
@@ -435,6 +437,11 @@ fun AudioRecordingsCard(
     player.queue = events
     val playback = player.state
     var listExpanded by remember { mutableStateOf(false) }
+    // Rows are composed eagerly in a Column (the parent screen scrolls, so no LazyColumn
+    // here): a loud night can carry thousands of clips, and composing all of them at once
+    // froze the screen. Page through them instead; the count never resets mid-session
+    // because events identity is stable for a loaded session.
+    var visibleCount by remember(events) { mutableIntStateOf(RECORDINGS_PAGE_SIZE) }
 
     if (playback is ClipPlayback.Active && !playback.paused) {
         LaunchedEffect(playback.eventId) {
@@ -489,7 +496,8 @@ fun AudioRecordingsCard(
             ) + fadeOut(animationSpec = tween(durationMillis = 100))
         ) {
             Column {
-                events.forEachIndexed { index, event ->
+                val visibleEvents = events.take(visibleCount)
+                visibleEvents.forEachIndexed { index, event ->
                     val activeId = (playback as? ClipPlayback.Active)?.eventId
                     val isCurrent = event.id == nowPlayingId
                     Column {
@@ -535,8 +543,19 @@ fun AudioRecordingsCard(
                             tonalElevation = if (event.id == selectedEventId || isCurrent) 2.dp else 0.dp
                         )
                     }
-                    if (index < events.lastIndex) {
+                    if (index < visibleEvents.lastIndex) {
                         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    }
+                }
+                if (visibleCount < events.size) {
+                    TextButton(
+                        onClick = {
+                            visibleCount = (visibleCount + RECORDINGS_PAGE_SIZE)
+                                .coerceAtMost(events.size)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Show more (${events.size - visibleCount} more)")
                     }
                 }
             }

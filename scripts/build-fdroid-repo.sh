@@ -42,8 +42,15 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-APK_DIR="$(cd "$ROOT/$APK_DIR" 2>/dev/null && pwd)" || { echo "error: APK dir not found: $APK_DIR" >&2; exit 1; }
-REPO_DIR="$(cd "$ROOT" && pwd)/$REPO_DIR"
+case "$APK_DIR" in
+  /*) APK_DIR_ABS="$APK_DIR" ;;
+  *)  APK_DIR_ABS="$ROOT/$APK_DIR" ;;
+esac
+APK_DIR="$(cd "$APK_DIR_ABS" 2>/dev/null && pwd)" || { echo "error: APK dir not found: $APK_DIR_ABS" >&2; exit 1; }
+case "$REPO_DIR" in
+  /*) REPO_DIR="$REPO_DIR" ;;
+  *)  REPO_DIR="$(cd "$ROOT" && pwd)/$REPO_DIR" ;;
+esac
 
 command -v fdroid >/dev/null 2>&1 || {
   echo "error: fdroidserver not found on PATH - install it first (apt install fdroidserver)." >&2
@@ -51,8 +58,11 @@ command -v fdroid >/dev/null 2>&1 || {
 }
 
 shopt -s nullglob
-APKS=("$APK_DIR"/somn-*-signed.apk)
-[[ ${#APKS[@]} -gt 0 ]] || { echo "error: no somn-*-signed.apk found in $APK_DIR" >&2; exit 1; }
+# Signed outputs are named by the release workflow (Somn-store-<tag>.apk, apksigner step in
+# release.yml). AGP's own app-store-release-unsigned.apk intentionally does not match.
+# Legacy somn-*-signed.apk names from manual signing flows are still accepted.
+APKS=("$APK_DIR"/Somn-store-*.apk "$APK_DIR"/Somn-*-signed.apk "$APK_DIR"/somn-*-signed.apk)
+[[ ${#APKS[@]} -gt 0 ]] || { echo "error: no signed Somn APK (Somn-store-*.apk / *-signed.apk) found in $APK_DIR" >&2; exit 1; }
 echo "Found ${#APKS[@]} signed APK(s):"
 for a in "${APKS[@]}"; do echo "  $a"; done
 

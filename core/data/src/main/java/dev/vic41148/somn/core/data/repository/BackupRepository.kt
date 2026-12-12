@@ -51,7 +51,8 @@ class BackupRepository @Inject constructor(
         /**
          * DB replaced on disk. The process must restart before Room is reopened.
          * [preRestoreSnapshot] names where the automatic safety copy of the old data went
-         * (a backup-folder file name or an app-cache path), or null if it could not be written.
+         * (a backup-folder file name or an app-cache path). Restore aborts with [Failure]
+         * instead of replacing anything when that safety copy cannot be written.
          */
         data class SuccessRestartRequired(val preRestoreSnapshot: String? = null) : RestoreResult
         data class Failure(val message: String) : RestoreResult
@@ -106,14 +107,27 @@ class BackupRepository @Inject constructor(
             // Drop any plaintext copy left by a pre-passphrase backup so the two do not diverge.
             documentTree.findFile(DB_BACKUP_NAME)?.delete()
         } else {
-            // No passphrase yet, keep the existing plaintext behaviour rather than silently
-            // skipping the backup entirely. Restore still works. Off-site sync stays disabled.
-            val written = writeToDocumentTree(documentTree, DB_BACKUP_NAME) { output ->
-                dbFile.inputStream().use { it.copyTo(output) }
+            // No passphrase yet: write a decrypted plaintext export, never the live file. The
+            // live DB is SQLCipher ciphertext under this install's Keystore key, so copying it
+            // would produce a "backup" that no reinstall could ever restore. A plaintext export
+            // is what restore's blank-key path expects. Off-site sync stays disabled (NAS worker
+            // still requires a passphrase).
+            val plain = File.createTempFile("backup-plain", ".db", context.cacheDir)
+            try {
+                exportDecryptedDatabase(plain)
+                val written = writeToDocumentTree(documentTree, DB_BACKUP_NAME) { output ->
+                    plain.inputStream().use { it.copyTo(output) }
+                }
+                if (!written || documentLength(documentTree, DB_BACKUP_NAME) <= 0L ||
+                    !documentStartsWithSqliteHeader(documentTree, DB_BACKUP_NAME)
+                ) {
+                    return@withContext BackupResult.Failure("the backup was not written")
+                }
+            } finally {
+                plain.delete()
             }
-            if (!written || documentLength(documentTree, DB_BACKUP_NAME) <= 0L) {
-                return@withContext BackupResult.Failure("the backup was not written")
-            }
+            // Drop any encrypted copy left from a previous passphrase so the two do not diverge.
+            documentTree.findFile(DB_BACKUP_NAME_ENCRYPTED)?.delete()
         }
 
         val prefsFile = File(context.filesDir, PREFS_RELATIVE_PATH)
@@ -215,7 +229,13 @@ class BackupRepository @Inject constructor(
 
             // Only now is it safe to touch the live database. Keep a copy of the current data
             // first: a replace discards every session recorded after the chosen backup (K7/F13).
+            // The safety copy is mandatory: abort before closing or replacing anything when it
+            // cannot be written, or a failed snapshot would silently destroy newer nights.
             val preRestoreSnapshot = writePreRestoreSnapshot()
+                ?: return@withContext RestoreResult.Failure(
+                    "Could not save a safety copy of your current data, so nothing was " +
+                        "restored. Free up space and try again."
+                )
             checkpointWal()
             database.close()
             if (plaintextBackup) {
@@ -398,6 +418,30 @@ class BackupRepository @Inject constructor(
             Log.e(TAG, "Could not stat $destName (${e.javaClass.simpleName})")
             0L
         }
+
+    /** Re-opens a just-written plaintext backup and checks its SQLite header. */
+    private fun documentStartsWithSqliteHeader(tree: DocumentFile, destName: String): Boolean {
+        return try {
+            val doc = tree.findFile(destName)
+            if (doc == null) {
+                false
+            } else {
+                context.contentResolver.openInputStream(doc.uri)?.use { input ->
+                    val prefix = ByteArray(SQLITE_HEADER.size)
+                    var offset = 0
+                    while (offset < prefix.size) {
+                        val read = input.read(prefix, offset, prefix.size - offset)
+                        if (read <= 0) break
+                        offset += read
+                    }
+                    offset == prefix.size && prefix.contentEquals(SQLITE_HEADER)
+                } ?: false
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Could not verify $destName (${e.javaClass.simpleName})")
+            false
+        }
+    }
 
     /** Re-opens a just-written encrypted backup and checks its SOMNBAK1 magic. */
     private fun documentStartsWithMagic(tree: DocumentFile, destName: String): Boolean {

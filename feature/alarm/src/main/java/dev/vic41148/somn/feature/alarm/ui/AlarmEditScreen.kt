@@ -66,18 +66,26 @@ fun AlarmEditScreen(
         var activePointers by remember { mutableIntStateOf(0) }
         var lastNoon by remember { mutableStateOf(if (timePickerState.hour >= 12) 1 else 0) }
 
-        LaunchedEffect(timePickerState.hour >= 12, activePointers) {
+        val pickerSelection = timePickerState.selection
+        LaunchedEffect(timePickerState.hour >= 12, activePointers, pickerSelection) {
             val nowPm = timePickerState.hour >= 12
+            val selectionIsHour = pickerSelection == TimePickerSelectionMode.Hour
             when {
                 alarmPickerShouldRebuild(
                     pointerDown = activePointers > 0,
                     nowPm = nowPm,
-                    lastPm = lastNoon == 1
+                    lastPm = lastNoon == 1,
+                    selectionIsHour = selectionIsHour
                 ) -> {
                     lastNoon = if (nowPm) 1 else 0
                     timePickerState = rebuiltAlarmPickerState(timePickerState)
                 }
-                else -> lastNoon = if (nowPm) 1 else 0
+                // Only sync lastNoon when no rebuild is pending: in Minute mode (or while
+                // dragging) a noon flip stays deferred in lastNoon until Hour selection
+                // returns and the finger is up, then the rebuild above fires.
+                else -> if (selectionIsHour && activePointers == 0) {
+                    lastNoon = if (nowPm) 1 else 0
+                }
             }
         }
 

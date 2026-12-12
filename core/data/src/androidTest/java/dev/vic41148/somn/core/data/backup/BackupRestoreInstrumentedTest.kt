@@ -3,6 +3,8 @@ package dev.vic41148.somn.core.data.backup
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
@@ -13,7 +15,6 @@ import dev.vic41148.somn.core.data.database.entity.SleepSessionEntity
 import dev.vic41148.somn.core.data.repository.BackupRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import kotlinx.coroutines.runBlocking
-import net.zetetic.database.sqlcipher.SQLiteDatabase as CipherDatabase
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import org.junit.After
 import org.junit.Before
@@ -273,16 +274,24 @@ class BackupRestoreInstrumentedTest {
     /**
      * Counts marker rows by opening the file directly, bypassing Room's cache and the WAL.
      * Opens with the test key: the live file is SQLCipher-encrypted exactly like production.
+     *
+     * The key must be applied by the open-helper factory before any read (mirroring
+     * DatabaseKeyManager.useKeyedDatabase). Opening unkeyed and issuing PRAGMA key after
+     * the lazy open reads the encrypted header first and every query then fails with
+     * "file is not a database" - the helper bug that kept this suite silently red.
      */
     private fun markerRowsIn(file: File): Int {
         if (!file.exists()) return 0
-        val hex = keyManager.getOrCreatePassphrase().joinToString("") { "%02x".format(it) }
-        val db = CipherDatabase.openDatabase(
-            file.path, null, CipherDatabase.OPEN_READONLY, null
-        ) ?: return 0
-        return db.use {
-            it.rawExecSQL("PRAGMA key = \"x'$hex'\";")
-            it.rawQuery(
+        val config = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(file.absolutePath)
+            .callback(object : SupportSQLiteOpenHelper.Callback(SleepDatabase.SCHEMA_VERSION) {
+                override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                override fun onDowngrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            })
+            .build()
+        return SupportOpenHelperFactory(keyManager.getOrCreatePassphrase()).create(config).use { helper ->
+            helper.writableDatabase.query(
                 "SELECT COUNT(*) FROM sleep_sessions WHERE startTimeMillis = ?",
                 arrayOf(markerStart.toString())
             ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }

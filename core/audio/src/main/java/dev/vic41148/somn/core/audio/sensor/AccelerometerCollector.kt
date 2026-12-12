@@ -32,9 +32,11 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
     // Accumulator for current epoch
     private val samples = mutableListOf<Float>()
     private var epochStartTime = 0L
+    private val gravityBaseline = GravityBaseline()
 
     // Phone-lifted detection state
     private var lastZ = 0f
+    private var awaitingFirstSample = true
     private var liftDetected = false
     private val liftEventChannel = Channel<LiftEvent>(Channel.BUFFERED)
     val liftEvents: Flow<LiftEvent> = liftEventChannel.receiveAsFlow()
@@ -55,8 +57,12 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
 
     fun start() {
         samples.clear()
+        gravityBaseline.reset()
         epochStartTime = System.currentTimeMillis()
-        lastZ = GRAVITY  // Assume phone flat initially
+        // First sample establishes lastZ: assuming flat (z=+9.81) false-triggers a lift
+        // when tracking starts with the phone upright in hand (z≈0), which inserts an
+        // AWAKE epoch and can fire smart wake immediately inside the window.
+        awaitingFirstSample = true
         liftDetected = false
 
         val thread = HandlerThread("AccelerometerCollector").apply { start() }
@@ -87,14 +93,19 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
         val y = event.values[1]
         val z = event.values[2]
 
-        // RMS magnitude minus gravity
-        val magnitude = sqrt(x * x + y * y + z * z) - GRAVITY
-        val absMagnitude = abs(magnitude)
+        // Deviation from this device's resting magnitude baseline (GravityBaseline):
+        // a fixed 9.81 reference misclassifies every epoch AWAKE on sensors whose rest
+        // magnitude sits further than the 0.15 awake threshold from nominal.
+        val magnitude = sqrt(x * x + y * y + z * z)
+        val absMagnitude = gravityBaseline.sample(magnitude, event.timestamp)
         samples.add(absMagnitude)
 
         // Phone-lifted detection: significant Z-axis change from resting position
         val zDelta = abs(z - lastZ)
-        if (zDelta > LIFT_Z_THRESHOLD && !liftDetected) {
+        if (awaitingFirstSample) {
+            lastZ = z
+            awaitingFirstSample = false
+        } else if (zDelta > LIFT_Z_THRESHOLD && !liftDetected) {
             liftDetected = true
             liftEventChannel.trySend(
                 LiftEvent(

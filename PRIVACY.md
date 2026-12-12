@@ -18,7 +18,7 @@ Other apps cannot read it.
 | Biological profile — birth date, sex, life stage, menstrual cycle, pregnancy/postpartum, perimenopause/menopause, ADHD/ASD | Room DB | Used to adjust scoring; never transmitted |
 | Habit logs — caffeine, alcohol, exercise, stress | Room DB | |
 | Audio events — snoring, coughing, sleep talking | Room DB | Timestamps and classifications |
-| Sleep-talk recordings (WAV) | `files/sleep_talk/` | See "Recordings" below |
+| Audio-event recordings (WAV: snore, cough, talk, other) | `files/sleep_talk/`, `files/sleep_snore/`, `files/sleep_cough/`, `files/sleep_events/` | See "Recordings" below |
 | Alarms, tags, preferences | Room DB / DataStore | |
 | NAS password, backup passphrase | DataStore, AES-256-GCM encrypted with an Android Keystore key | Never stored in plaintext |
 
@@ -29,7 +29,7 @@ onboarding. Every one of them can be declined without breaking the app, and each
 or revoked later from Android's app settings.
 
 - **Microphone** (`RECORD_AUDIO`) — audio is analysed in memory to classify snoring, coughing
-  and talking. Except for the sleep-talk clips described below, audio is never written to disk
+  and talking. Except for the short event clips described below, audio is never written to disk
   and never transmitted. Declining it only disables audio-based features; motion tracking is
   unaffected. Note the mic hears the whole room, not just you: if someone shares your bed or
   bedroom, they should know recording is on. Choosing continuous-mic sonar tracking shows a
@@ -44,13 +44,15 @@ or revoked later from Android's app settings.
   leave the phone.
 - **Camera** (`CAMERA`) — used only when you scan a QR code, for the alarm dismiss captcha or NAS
   setup. Frames are decoded on-device by zxing-cpp and never stored or sent.
-- **Internet** (`INTERNET`) — declared in `core/data` and used by exactly one feature: optional
-  NAS backup. Nothing else in the app makes network requests. See below.
+- **Internet** (`INTERNET`) — declared in `core/data` and used only for optional NAS backup,
+  the opt-in YAMNet model download (Settings asks first), and — in standalone builds only —
+  update checks. Each is off until you turn it on. See below.
 
 ## Recordings
 
-When Somn detects sleep talking it saves a short WAV clip so you can listen back in the morning.
-These are the most sensitive files the app produces, so:
+When Somn detects an audio event (snore, cough, sleep talk, or another notable sound) it saves
+a short WAV clip so you can listen back in the morning. These are the most sensitive files the
+app produces, so:
 
 - They are stored app-privately and are never uploaded anywhere unless you turn on NAS backup.
 - They are **deleted automatically after 7 days by default**. Change or disable this under
@@ -74,6 +76,14 @@ Only if you explicitly configure it:
 
 - **Manual export** — CSV or JSON, written to a location you pick. Whatever you do with the file
   afterwards is up to you.
+- **Local backup folder** — off until you pick a folder in Settings → Data Export & Backup.
+  Somn then writes database and preferences snapshots there (daily, on alarm dismiss, or on
+  demand). If a recovery key is set, the database snapshot is encrypted (AES-256-GCM under a
+  key derived from the recovery key, same envelope as NAS). **If no recovery key is set, the
+  snapshot is an unencrypted copy**: anyone who can access that folder — including a
+  cloud-synced folder — can read your sleep history in it. Set a recovery key if the folder
+  is shared or synced. The folder backup never uploads by itself; NAS sync below is separate
+  and always requires a key.
 - **NAS backup** — off by default. When you enable it and set a recovery passphrase, Somn uploads
   encrypted backups to the self-hosted server you configure. Files are encrypted with AES-256-GCM
   under a key derived from your passphrase, with a fresh random data key per file. Somn refuses to

@@ -1,0 +1,33 @@
+package dev.vic41148.somn.core.data.backup
+
+import dev.vic41148.somn.core.data.repository.BackupRepository
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/**
+ * Locks in the worker-boundary mapping that used to be missing: the workers discarded the
+ * typed [BackupRepository.BackupResult] and reported success for failed backups, so
+ * WorkManager never retried them.
+ */
+class BackupWorkerOutcomesTest {
+
+    @Test
+    fun `written backup succeeds`() {
+        assertEquals(
+            WorkerOutcome.SUCCESS,
+            localBackupOutcome(BackupRepository.BackupResult.Success)
+        )
+    }
+
+    @Test
+    fun `unconfigured backup folder is a no-op success, failed backup retries`() {
+        assertEquals(
+            WorkerOutcome.SUCCESS,
+            localBackupOutcome(BackupRepository.BackupResult.NoTarget)
+        )
+        assertEquals(
+            WorkerOutcome.RETRY,
+            localBackupOutcome(BackupRepository.BackupResult.Failure("folder not writable"))
+        )
+    }
+}

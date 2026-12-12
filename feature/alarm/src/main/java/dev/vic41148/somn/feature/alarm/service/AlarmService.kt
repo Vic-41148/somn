@@ -18,6 +18,7 @@ import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 import dagger.hilt.android.AndroidEntryPoint
 import dev.vic41148.somn.core.data.repository.UserProfileRepository
+import dev.vic41148.somn.core.domain.model.AlarmEventType
 import dev.vic41148.somn.feature.alarm.receiver.AlarmReceiver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +55,9 @@ class AlarmService : Service() {
     @javax.inject.Inject
     lateinit var alarmScheduler: dev.vic41148.somn.core.domain.repository.AlarmScheduler
 
+    @javax.inject.Inject
+    lateinit var alarmEventRepository: dev.vic41148.somn.core.data.repository.AlarmEventRepository
+
     private var mediaPlayer: MediaPlayer? = null
     private var vibrator: Vibrator? = null
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
@@ -71,6 +75,10 @@ class AlarmService : Service() {
      * minutes), null falls back to the global `wakeVerificationWindowSeconds` preference.
      */
     private var currentWakeWindowMinutes: Int? = null
+
+    /** Snapshot of the firing alarm for history rows; set when the fire path loads it. */
+    @Volatile
+    private var currentAlarmSnapshot: dev.vic41148.somn.core.domain.model.Alarm? = null
 
     /** WAKE-01/02: lifecycle of one alarm-firing episode, including the post-dismiss wake check. */
     enum class AlarmPhase { FIRING, AWAITING_WAKE_CONFIRMATION, DISMISSED }
@@ -163,6 +171,9 @@ class AlarmService : Service() {
                 }
                 val snoozeMinutes = intent.getIntExtra("snooze_minutes", 9)
                 val alarmIdForSnooze = currentAlarmId
+                serviceScope.launch(Dispatchers.IO) {
+                    recordEvent(AlarmEventType.SNOOZED, "Snoozed for $snoozeMinutes min")
+                }
                 stopAlarm()
                 // Ends the firing episode: AlarmActivity's phase watcher finishes it, and the nav
                 // graph pops the in-app firing screen. (Previously phase stayed FIRING. Any UI
@@ -229,11 +240,14 @@ class AlarmService : Service() {
                 ) ?: AlarmReceiver.NO_WAKE_WINDOW
 
                 currentAlarmId = alarmId
+                currentAlarmSnapshot = null
                 currentWakeWindowMinutes = wakeWindowMinutes.takeIf { it > 0 }
                 if (alarmId != -1L) {
                     serviceScope.launch(Dispatchers.IO) {
                         val alarm = alarmRepository.getAlarm(alarmId)
                         if (alarm != null) {
+                            currentAlarmSnapshot = alarm
+                            recordEvent(AlarmEventType.FIRED)
                             if (alarm.repeatDays.isEmpty()) {
                                 alarmRepository.setEnabled(alarmId, false)
                             } else {
@@ -351,7 +365,19 @@ class AlarmService : Service() {
                 }
 
                 val pattern = longArrayOf(0, 500, 500, 500, 500, 500)
-                vibrator?.vibrate(VibrationEffect.createWaveform(pattern, 0))
+                val effect = VibrationEffect.createWaveform(pattern, 0)
+                // USAGE_ALARM tagging (API 33+ attribute overload): untagged vibration is
+                // treated as ordinary notification vibration and can be dropped by
+                // silent/DND policies on some OEM builds, alarm vibration must not be.
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    val alarmAttributes = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                    vibrator?.vibrate(effect, alarmAttributes)
+                } else {
+                    vibrator?.vibrate(effect)
+                }
             }
         }
     }
@@ -380,7 +406,8 @@ class AlarmService : Service() {
             wakeConfirmAttempts++
             _wakeConfirmDeadlineMillis.value = null
             if (wakeConfirmAttempts >= MAX_WAKE_CONFIRM_ATTEMPTS) {
-                performFullDismiss()
+                // Never acknowledged and the fail-open cap hit: history calls this MISSED.
+                performFullDismiss(AlarmEventType.MISSED)
             } else {
                 reRing()
             }
@@ -391,7 +418,27 @@ class AlarmService : Service() {
         wakeConfirmJob?.cancel()
         wakeConfirmJob = null
         _wakeConfirmDeadlineMillis.value = null
-        serviceScope.launch { performFullDismiss() }
+        serviceScope.launch {
+            recordEvent(AlarmEventType.CONFIRMED_AWAKE)
+            performFullDismiss()
+        }
+    }
+
+    /** Best-effort history write; a DB hiccup must never block stopping the alarm. */
+    private suspend fun recordEvent(type: AlarmEventType, detail: String = "") {
+        val snapshot = currentAlarmSnapshot ?: return
+        if (snapshot.id == -1L) return
+        runCatching {
+            alarmEventRepository.record(
+                alarmId = snapshot.id,
+                type = type,
+                label = snapshot.label,
+                hour = snapshot.hour,
+                minute = snapshot.minute,
+                snoozeCount = snoozeCount,
+                detail = detail
+            )
+        }
     }
 
     private fun reRing() {
@@ -400,7 +447,8 @@ class AlarmService : Service() {
         startAlarm(lastVibrationEnabled, lastGradualSeconds)
     }
 
-    private suspend fun performFullDismiss() {
+    private suspend fun performFullDismiss(type: AlarmEventType = AlarmEventType.DISMISSED) {
+        recordEvent(type)
         wakeConfirmJob?.cancel()
         wakeConfirmJob = null
         snoozeCount = 0

@@ -6,7 +6,7 @@
     android:targetCellWidth="4"
     android:targetCellHeight="1"
     android:updatePeriodMillis="1800000"
-    android:initialLayout="@layout/widget_daily_stats_preview"
+    android:initialLayout="@layout/widget_daily_stats"
     android:description="@string/widget_daily_desc"
     android:previewLayout="@layout/widget_daily_stats_preview"
     android:resizeMode="horizontal"

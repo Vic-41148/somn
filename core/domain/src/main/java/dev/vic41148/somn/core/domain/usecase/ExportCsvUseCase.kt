@@ -35,9 +35,11 @@ class ExportCsvUseCase {
 
             sb.appendLine(
                 "$date,$bedtime,$wakeTime," +
-                "${session.sleepDurationMinutes},${String.format("%.1f", session.sleepEfficiency)}," +
-                "${String.format("%.1f", session.deepSleepPercent)}," +
-                "${String.format("%.1f", session.lightSleepPercent)}," +
+                // Locale.US is load-bearing: default-locale formatting in comma-decimal
+                // locales emits "90,5", splitting one field into two and corrupting the row.
+                "${session.sleepDurationMinutes},${String.format(Locale.US, "%.1f", session.sleepEfficiency)}," +
+                "${String.format(Locale.US, "%.1f", session.deepSleepPercent)}," +
+                "${String.format(Locale.US, "%.1f", session.lightSleepPercent)}," +
                 "${session.wakeEvents},${session.moodRating}," +
                 "\"$notes\",${session.sleepScore}"
             )

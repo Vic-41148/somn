@@ -27,9 +27,18 @@ class AudioEventClassifier(
         // event has accumulated this much audio. Duration/dB/ZCR stats keep accumulating past
         // this point for classification, only the raw clip itself is capped.
         private const val MAX_BUFFERED_SECONDS = 30
+
+        // Quiet (1s) buffers that must pass before an open event is emitted. Without this
+        // hangover every loud burst ends the event: a snoring night (one loud breath every
+        // few seconds, all night) produced one event and one saved WAV clip per breath -
+        // thousands of rows/clips per night, which then swamped the recordings list and
+        // timeline. With it, breaths separated by short quiet gaps merge into one event
+        // per bout; a lone cough still emits once its quiet tail has passed.
+        private const val QUIET_BUFFERS_TO_CLOSE = 4
     }
 
     private var loudBufferCount = 0
+    private var quietBufferCount = 0
     private var eventStartTime = 0L
     private var maxIntensity = 0
 
@@ -50,6 +59,7 @@ class AudioEventClassifier(
         val isLoud = db > 45
 
         if (isLoud) {
+            quietBufferCount = 0
             if (loudBufferCount == 0) {
                 eventStartTime = timestampMillis
                 sumZcr = 0L
@@ -76,8 +86,11 @@ class AudioEventClassifier(
             }
         } else {
             if (loudBufferCount > 0) {
-                // Event finished (audio dropped back below the loud threshold)
-                return emitCurrentEvent(sessionId, buffer.size)
+                quietBufferCount++
+                if (quietBufferCount >= QUIET_BUFFERS_TO_CLOSE) {
+                    // Event finished: sustained quiet, not just one quiet breath gap.
+                    return emitCurrentEvent(sessionId, buffer.size)
+                }
             }
         }
         return null
@@ -105,6 +118,7 @@ class AudioEventClassifier(
         )
 
         loudBufferCount = 0
+        quietBufferCount = 0
         maxIntensity = 0
         sumZcr = 0L
         maxZcr = 0

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -29,11 +30,28 @@ import dev.vic41148.somn.feature.alarm.service.AlarmService
  */
 @Composable
 fun AlarmFiringScreen(
+    onEpisodeEnded: () -> Unit = {},
     viewModel: AlarmViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
     val captchaReady by viewModel.captchaReady.collectAsState()
     val currentTask by viewModel.captchaTask.collectAsState()
+    val phase by AlarmService.phase.collectAsState()
+    val isAlarmFiring by AlarmService.isAlarmFiring.collectAsState()
+
+    // Leave the route when the episode ends. The NavGraph effect also pops on DISMISSED, but
+    // on a real device it missed the transition (MainActivity stopped behind the full-screen
+    // AlarmActivity while the phase changed), stranding the user on this screen with the
+    // service already dead. This screen observes the same phase flow AlarmScreen switches
+    // on, so report the end from here as well: DISMISSED, or the restored-after-process-death
+    // state (phase FIRING by default with nothing actually firing). The NavGraph callback
+    // loops past any duplicate alarm_firing entry. AWAITING_WAKE_CONFIRMATION is
+    // deliberately not a leave condition: the countdown must stay visible.
+    LaunchedEffect(phase, isAlarmFiring) {
+        val episodeEnded = phase == AlarmService.AlarmPhase.DISMISSED ||
+            (phase == AlarmService.AlarmPhase.FIRING && !isAlarmFiring)
+        if (episodeEnded) onEpisodeEnded()
+    }
 
     // Same as AlarmActivity: prevent accidental dismissal of the alarm via system back.
     BackHandler {}

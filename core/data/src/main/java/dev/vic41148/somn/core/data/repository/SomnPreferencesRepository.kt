@@ -284,6 +284,7 @@ class SomnPreferencesRepository @Inject constructor(
         context.dataStore.edit { it[PreferencesKeys.WAKE_VERIFICATION_WINDOW_SECONDS] = seconds }
     }
 
+
     /** THEME-01: whether Material You should tint the app from the wallpaper on Android 12+. */
     val useDynamicColor: Flow<Boolean> = context.dataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
