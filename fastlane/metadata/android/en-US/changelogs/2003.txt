@@ -1,0 +1,9 @@
+What's new in v0.2.3:
+
+- Live tracking screen shows epochs again instead of staying at zero
+- Missing upgrade migration added, installs open correctly
+- Alarms survive reboot and clock/timezone changes
+- Smart wake finalizes and scores the night properly
+- Still phones sleep correctly: movement measured against your device's own resting baseline (staging may change on affected devices)
+- Backups report failures honestly and retry
+- Alarm history now records rang, snoozed, and dismissed events
