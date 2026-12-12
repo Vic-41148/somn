@@ -211,7 +211,6 @@ fun SettingsScreen(
     val showAppearance = settingMatches("Appearance", "appearance", "theme", "dark", "light", "wallpaper", "dynamic color", "morning ready")
     val showWakeVerify = settingMatches("Wake-Up Verification", "wake", "verification", "awake", "confirm", "alarm")
     val showSmartWake = settingMatches("Smart Wake Sensitivity", "smart", "sensitivity", "shake", "movement", "early wake")
-    android.util.Log.i("SmartWakeSens", "showSmartWake=$showSmartWake query=[$searchTrimmed]")
     val showSnore = settingMatches("Anti-Snore Nudge", "snore", "snoring", "nudge", "vibrate")
     val showSleepTalk = settingMatches("Sleep-Talk Recordings", "sleep talk", "recording", "microphone", "audio", "clip", "retention", "delete")
     val showDeleteData = settingMatches("Delete Data", "delete", "erase", "wipe", "purge", "reset", "remove")
