@@ -70,6 +70,7 @@ class SleepTrackingService : Service() {
 
     private var snoreNudgeEnabled = true
     private var smartWakeMinMagnitude = 0f
+    private var smartWakeEnabled = true
 
     private val classifyStage = ClassifySleepStageUseCase()
     // Rebuilt per-session in startTracking() once yamnetClassificationEnabled is read. It starts
@@ -223,6 +224,9 @@ class SleepTrackingService : Service() {
         }
         serviceScope.launch {
             preferencesRepository.smartWakeMinMagnitude.collect { smartWakeMinMagnitude = it }
+        }
+        serviceScope.launch {
+            preferencesRepository.smartWakeEnabled.collect { smartWakeEnabled = it }
         }
     }
 
@@ -528,8 +532,9 @@ class SleepTrackingService : Service() {
 
     /** Fires the early smart wake when [stage] qualifies inside the alarm's wake window. */
     private fun checkSmartWake(stage: SleepStage, movementMagnitude: Float) {
+        if (!smartWakeEnabled) return
         val windowMinutes = nextAlarm?.wakeWindowMinutes ?: 30
-        if (windowMinutes <= 0) return // ring only at the set time
+        if (windowMinutes <= 0) return // per-alarm opt-out: ring only at the set time
         val alarmTime = nextAlarmTimeMillis ?: return
         if (smartAlarmUseCase.shouldWakeEarly(
                 System.currentTimeMillis(), alarmTime,

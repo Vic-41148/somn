@@ -154,6 +154,9 @@ class SettingsViewModel @Inject constructor(
         collectInto(preferencesRepository.smartWakeMinMagnitude) { state, magnitude ->
             state.copy(smartWakeMinMagnitude = magnitude)
         }
+        collectInto(preferencesRepository.smartWakeEnabled) { state, enabled ->
+            state.copy(smartWakeEnabled = enabled)
+        }
         collectInto(preferencesRepository.useDynamicColor) { state, enabled ->
             state.copy(useDynamicColor = enabled)
         }
@@ -218,6 +221,8 @@ class SettingsViewModel @Inject constructor(
         val wakeVerificationWindowSeconds: Int = 15,
         /** Minimum movement (m/s²) that can trigger smart early wake; 0 = any light movement counts. */
         val smartWakeMinMagnitude: Float = 0f,
+        /** Master switch for smart early wake; per-alarm windows still apply when on. */
+        val smartWakeEnabled: Boolean = true,
         /** THEME-01: whether Material You tints the app from the wallpaper on Android 12+. */
         val useDynamicColor: Boolean = true,
         /** R1: whether the Morning Ready verdict + Today outlook cards show on Home. */
@@ -417,6 +422,9 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferencesRepository.updateSmartWakeMinMagnitude(magnitude) }
     }
 
+    fun updateSmartWakeEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateSmartWakeEnabled(enabled) }
+    }
 
     fun updateUseDynamicColor(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.updateUseDynamicColor(enabled) }

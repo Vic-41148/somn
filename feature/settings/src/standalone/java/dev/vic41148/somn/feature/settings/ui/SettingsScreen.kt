@@ -210,7 +210,7 @@ fun SettingsScreen(
     val showAbout = settingMatches("About", "about", "app lock", "lock", "biometric", "PIN", "license", "open source", "version")
     val showAppearance = settingMatches("Appearance", "appearance", "theme", "dark", "light", "wallpaper", "dynamic color", "morning ready")
     val showWakeVerify = settingMatches("Wake-Up Verification", "wake", "verification", "awake", "confirm", "alarm")
-    val showSmartWake = settingMatches("Smart Wake Sensitivity", "smart", "sensitivity", "shake", "movement", "early wake")
+    val showSmartWake = settingMatches("Smart Wake Sensitivity", "smart", "sensitivity", "shake", "movement", "early wake", "gently", "before my alarm")
     val showSnore = settingMatches("Anti-Snore Nudge", "snore", "snoring", "nudge", "vibrate")
     val showSleepTalk = settingMatches("Sleep-Talk Recordings", "sleep talk", "recording", "microphone", "audio", "clip", "retention", "delete")
     val showDeleteData = settingMatches("Delete Data", "delete", "erase", "wipe", "purge", "reset", "remove")
@@ -701,6 +701,23 @@ fun SettingsScreen(
                     onThresholdChange = { viewModel.updateSmartWakeMinMagnitude(it) }
                 )
             }
+            // Smart Wake master switch (per-alarm windows still apply when on)
+            if (showSmartWake) SettingSection(title = "Smart Wake") {
+                    SettingToggle(
+                        title = "Wake Gently Early",
+                        checked = settings.smartWakeEnabled,
+                        onCheckedChange = { viewModel.updateSmartWakeEnabled(it) }
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "While tracking, Somn can wake you before your alarm during " +
+                            "light sleep, inside each alarm's smart wake window (set per " +
+                            "alarm in Alarms). Turn this off to only ring exactly at the " +
+                            "set time. Each alarm can also opt out individually.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
 

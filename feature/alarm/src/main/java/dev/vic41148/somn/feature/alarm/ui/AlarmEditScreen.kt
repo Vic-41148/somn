@@ -37,6 +37,7 @@ fun AlarmEditScreen(
     // UI state
     var label by rememberSaveable { mutableStateOf("") }
     var wakeWindow by rememberSaveable { mutableStateOf(30f) }
+    var lastWakeWindow by rememberSaveable { mutableStateOf(30f) }
     var isInitialized by remember { mutableStateOf(false) }
 
     LaunchedEffect(alarmId) {
@@ -93,6 +94,7 @@ fun AlarmEditScreen(
             editingAlarm?.let {
                 label = it.label
                 wakeWindow = it.wakeWindowMinutes.toFloat()
+                if (it.wakeWindowMinutes > 0) lastWakeWindow = wakeWindow
                 repeatDays = it.repeatDays
                 // The picker used to snapshot editingAlarm?.hour at first composition (null →
                 // 7:00) and never sync, so editing an alarm always opened showing 7:00 AM.
@@ -264,27 +266,61 @@ fun AlarmEditScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Wake window slider
-            Text(
-                text = "Smart Wake Window: ${wakeWindow.toInt()} min",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Slider(
-                value = wakeWindow,
-                onValueChange = { wakeWindow = it },
-                valueRange = 10f..45f,
-                steps = 6,
-                modifier = Modifier.fillMaxWidth()
-            )
+            // Wake window slider, with a per-alarm opt-out (window 0 = smart wake off
+            // for this alarm; the global Settings switch can also disable it entirely).
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Smart Wake",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(
+                    checked = wakeWindow > 0f,
+                    onCheckedChange = { enabled ->
+                        wakeWindow = if (enabled) {
+                            if (wakeWindow > 0f) wakeWindow else lastWakeWindow
+                        } else {
+                            lastWakeWindow = wakeWindow
+                            0f
+                        }
+                    }
+                )
+            }
+            AnimatedVisibility(
+                visible = wakeWindow > 0f,
+                enter = fadeIn(animationSpec = tween(200)),
+                exit = fadeOut(animationSpec = tween(150))
+            ) {
+                Column {
+                    Text(
+                        text = "Smart Wake Window: ${wakeWindow.toInt()} min",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Slider(
+                        value = wakeWindow,
+                        onValueChange = {
+                            wakeWindow = it
+                            lastWakeWindow = it
+                        },
+                        valueRange = 10f..45f,
+                        steps = 6,
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
-            Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
-            Text(
-                text = "The alarm will try to wake you during light sleep within this window before your set time.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+                    Text(
+                        text = "The alarm will try to wake you during light sleep within this window before your set time.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
 
                 Spacer(modifier = Modifier.height(24.dp))
             }
