@@ -26,6 +26,7 @@ the tag — keep section headers unique and tag-containing (for example
 - **Exports stay honest.** CSV numbers keep dot decimals in comma-decimal locales (previously corrupting columns), clip exports report clips that could not be written, and long rows in the doctor PDF report no longer overflow into the page footer.
 - **Dead settings removed.** The "Auto Do Not Disturb" and "Battery Threshold" settings never persisted or did anything, so they are gone until they are implemented for real.
 - **Widgets stop showing sample data.** Six home-screen widgets used fake preview data as their first layout; they now start from the live layout and update to your real numbers.
+- **Reproducible builds stay reproducible.** The build-tools version is pinned to 36.0.0 so release APK padding matches F-Droid's build container even as CI runner images roll forward (build-tools 37 changed zipalign padding and broke F-Droid's copied-signature comparison).
 
 ## Somn v0.2.2 — portable NAS backup & Health Connect fixes
 

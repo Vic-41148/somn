@@ -64,6 +64,10 @@ val nightlyKeystorePath: String? = System.getenv("NIGHTLY_KEYSTORE_PATH")
 android {
     namespace = "dev.vic41148.somn.app"
     compileSdk = 36
+    // Pinned to the version in F-Droid's build container: AGP otherwise picks the newest
+    // build-tools installed (GitHub's rolling runner image moved to 37.0.0), whose zipalign
+    // padding differs from 36.0.0 and breaks byte-for-byte reproduction of the release APK.
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "dev.vic41148.somn"
