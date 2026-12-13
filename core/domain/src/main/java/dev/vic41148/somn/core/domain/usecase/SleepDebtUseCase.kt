@@ -167,11 +167,18 @@ class SleepDebtUseCase {
         val newTarget = targetMinutes + additionalMinutes
         return "За последние 14 дней накопился дефицит сна $debt. Добавьте $extra сна каждую ночь. " +
             "Цель: ${newTarget / 60} ч ${newTarget % 60} мин вместо ${targetMinutes / 60} ч " +
-            "${targetMinutes % 60} мин в течение примерно $recoveryDays ночей. Ложитесь на $extra раньше обычного."
+            "${targetMinutes % 60} мин — примерно за ${russianNights(recoveryDays)} дефицит закроется. " +
+            "Ложитесь на $extra раньше обычного."
     }
 
     private fun durationText(hours: Int, minutes: Int): String =
         if (hours > 0) "${hours}h ${minutes}m" else "${minutes}m"
 
     private fun russianDuration(minutes: Int): String = "${minutes / 60} ч ${minutes % 60} мин"
+
+    private fun russianNights(n: Int): String = when {
+        n % 10 == 1 && n % 100 != 11 -> "$n ночь"
+        n % 10 in 2..4 && n % 100 !in 12..14 -> "$n ночи"
+        else -> "$n ночей"
+    }
 }

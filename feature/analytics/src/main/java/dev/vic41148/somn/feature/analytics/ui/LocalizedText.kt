@@ -31,6 +31,19 @@ internal fun String.localized(): String {
 internal fun String.lowercaseFirst(): String =
     replaceFirstChar { if (it.isUpperCase()) it.lowercaseChar() else it }
 
+/** "1 ночь / 2 ночи / 5 ночей" for RU, "1 night / 5 nights" otherwise. */
+@Composable
+internal fun nightsLabel(count: Int): String {
+    if (Locale.current.language != "ru") {
+        return if (count == 1) "1 night" else "$count nights"
+    }
+    return when {
+        count % 10 == 1 && count % 100 != 11 -> "$count ночь"
+        count % 10 in 2..4 && count % 100 !in 12..14 -> "$count ночи"
+        else -> "$count ночей"
+    }
+}
+
 private val russian = mapOf(
     // Session types
     "Main Sleep" to "Основной сон",

@@ -58,7 +58,7 @@ private val russian = mapOf(
     "Coughs" to "Кашель",
     "Talking" to "Разговоры во сне",
     "How do you feel?" to "Как вы себя чувствуете?",
-    "Exhausted" to "Истощённо",
+    "Exhausted" to "Нет сил",
     "Tired" to "Усталость",
     "Okay" to "Нормально",
     "Good" to "Хорошо",
@@ -89,7 +89,7 @@ private val russian = mapOf(
     "REM" to "БДГ",
     "Session Type" to "Тип сеанса",
     "Luteal phase: efficiency typically dips while temperature runs high. plan an extra 20 minutes in bed this week." to
-        "Лютеиновая фаза: эффективность сна обычно снижается, а температура тела повышена. Заложите в этом неделе дополнительные 20 минут на сон.",
+        "Лютеиновая фаза: эффективность сна обычно снижается, а температура тела повышена. На этой неделе выделите ещё 20 минут на сон.",
     "Pre-menstruation: the hardest sleep nights of the cycle are hormonal, not a regression. Plan an extra 20 minutes in bed." to
         "Перед менструацией самые тяжёлые ночи сна связаны с гормонами, а не с регрессом. Заложите дополнительные 20 минут на сон.",
     "Main Sleep" to "Основной сон",

@@ -99,7 +99,7 @@ private fun activitySentence(activity: ActivityDeviation?, russian: Boolean): St
     if (activity == null || activity.priorDaySteps == null) return null
     return when {
         activity.priorDaySteps >= 10_000 -> if (russian) "Вчерашняя активность поддерживает готовность. Продолжайте в том же темпе." else "Yesterday's movement backs readiness. Keep the pace."
-        activity.priorDaySteps >= 5_000 -> if (russian) "Вчерашняя активность помогает сегодняшнему состоянию." else "Yesterday's movement feeds today's outlook."
+        activity.priorDaySteps >= 5_000 -> if (russian) "Вчерашняя активность помогла вам восстановиться." else "Yesterday's movement feeds today's outlook."
         else -> if (russian) "Вчера было мало движения. Небольшая прогулка поможет сегодня." else "Yesterday was quiet. A short walk pays back tonight."
     }
 }

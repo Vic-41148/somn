@@ -136,7 +136,7 @@ fun TrendsScreen(
                 sessions.map { viewModel.valueFor(it, metric) }.average().toFloat()
             }
             val scaleSuffix = if (metric == TrendMetric.SCORE) " (0-100)" else ""
-            SleepCard(title = stringResource(R.string.trend_chart_title, metric.displayName.localized(), scaleSuffix, stats?.nights ?: sessions.size)) {
+            SleepCard(title = stringResource(R.string.trend_chart_title, metric.displayName.localized(), scaleSuffix, nightsLabel(stats?.nights ?: sessions.size))) {
                 val points = sessions.map {
                     TrendPoint(it.startTimeMillis, viewModel.valueFor(it, metric))
                 }

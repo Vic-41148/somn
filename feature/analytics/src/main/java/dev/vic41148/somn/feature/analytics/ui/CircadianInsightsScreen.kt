@@ -133,7 +133,7 @@ fun ChronotypeCard(assessment: ChronotypeAssessment) {
                 assessment.dataDrivenMidpoint?.let {
                     Text(stringResource(R.string.natural_midpoint, it))
                 }
-                Text(stringResource(R.string.confidence_nights, assessment.confidence.displayName.localized().lowercaseFirst(), assessment.alarmFreeNightsUsed))
+                Text(stringResource(R.string.confidence_nights, assessment.confidence.displayName.localized().lowercaseFirst(), nightsLabel(assessment.alarmFreeNightsUsed)))
                 Text(stringResource(R.string.agreement, assessment.agreementStatus.displayName.localized().lowercaseFirst()))
             } else {
                 val progress = (assessment.alarmFreeNightsUsed.toFloat() /

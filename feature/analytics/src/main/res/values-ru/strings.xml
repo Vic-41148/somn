@@ -91,7 +91,7 @@
     <string name="not_enough_nights">Пока недостаточно ночей</string>
     <string name="filter_event_type">Фильтр по типу события</string>
     <string name="audio_timeline">Шкала звуковых событий</string>
-    <string name="tags">Теги</string>
+    <string name="tags">Метки</string>
     <string name="now_against_average">Сейчас относительно среднего</string>
     <string name="cycle_phase">Фаза цикла</string>
     <string name="vitals_reading">Приложение анализирует показатели здоровья</string>
@@ -100,7 +100,7 @@
     <string name="chronotype_data_driven">По данным: %1$s</string>
     <string name="unknown">Неизвестно</string>
     <string name="natural_midpoint">Естественная середина сна: %1$s</string>
-    <string name="confidence_nights">Достоверность: %1$s (%2$d ночей)</string>
+    <string name="confidence_nights">Достоверность: %1$s (%2$s)</string>
     <string name="agreement">Согласованность: %1$s</string>
     <string name="weekday_midpoint">Середина сна в будни:</string>
     <string name="weekend_midpoint">Середина сна в выходные:</string>
@@ -112,8 +112,8 @@
     <string name="risk_high">Высокий</string>
     <string name="current_season">Текущий сезон: %1$s</string>
     <string name="trend_value">Тенденция: %1$s</string>
-    <string name="trend_chart_title">%1$s%2$s · %3$d ночей</string>
+    <string name="trend_chart_title">%1$s%2$s · %3$s</string>
     <string name="deep_band_note">Заштрихованная полоса показывает цель глубокого сна для вашего возраста (%1$s%% ± 5).</string>
-    <string name="report_nights_calibration">%1$d ночей · %2$s</string>
+    <string name="report_nights_calibration">%1$s · %2$s</string>
     <string name="circadian_progress">Ночей без будильника: %1$d из %2$d. Продолжайте отслеживание — результат по данным появится здесь.</string>
 </resources>

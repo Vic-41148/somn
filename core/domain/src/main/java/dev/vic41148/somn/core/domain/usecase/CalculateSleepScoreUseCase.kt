@@ -427,9 +427,9 @@ class CalculateSleepScoreUseCase {
                 adjustedScore >= 80 ->
                     "Оценка $rawScore, с поправками — $adjustedScore. Учтено: $adjustmentSummary. Отличный сон для ваших условий!"
                 adjustedScore >= 60 ->
-                    "Оценка $rawScore, с поправками — $adjustedScore ($adjustmentSummary). Сон в целом хороший. Организм старается."
+                    "Оценка $rawScore, с поправками — $adjustedScore ($adjustmentSummary). Сон в целом хороший. Ваш организм восстанавливается."
                 else ->
-                    "Оценка $rawScore, с поправками — $adjustedScore ($adjustmentSummary). Стоит уделить приоритет отдыху."
+                    "Оценка $rawScore, с поправками — $adjustedScore ($adjustmentSummary). Постарайтесь больше отдыхать."
             }
         }
         return when {

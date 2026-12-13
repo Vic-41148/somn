@@ -155,7 +155,7 @@ fun toReportPdfModel(
                 }
             ),
             ReportPdfSection(
-                t("About this report", "О приложении"),
+                t("About this report", "Об этом отчёте"),
                 listOf(t("Note", "Примечание") to t(REPORT_PDF_DISCLAIMER, REPORT_PDF_DISCLAIMER_RU))
             )
         )

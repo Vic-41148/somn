@@ -248,22 +248,22 @@ private fun vitalsDetail(vitals: VitalsDeviation, russian: Boolean): String {
     val parts = mutableListOf<String>()
     vitals.restingHrDeltaBpm?.let {
         parts.add(if (russian) {
-            "Пульс ${if (it >= 0) "+" else ""}${"%.0f".format(it)} уд/мин от обычного"
+            "Пульс ${if (it >= 0) "+" else ""}${String.format(localeFor(true), "%.0f", it)} уд/мин от обычного"
         } else {
             "RHR ${if (it >= 0) "+" else ""}${"%.0f".format(it)} bpm vs usual"
         })
     }
     vitals.hrvDeltaMs?.let {
         parts.add(if (russian) {
-            "HRV ${if (it >= 0) "+" else ""}${"%.0f".format(it)} мс от обычного"
+            "ВСР ${if (it >= 0) "+" else ""}${String.format(localeFor(russian), "%.0f", it)} мс от обычного"
         } else {
             "HRV ${if (it >= 0) "+" else ""}${"%.0f".format(it)} ms vs usual"
         })
     }
     vitals.tempDeltaCelsius?.let {
-        parts.add("${if (russian) "Температура" else "temp"} ${if (it >= 0) "+" else ""}${"%.1f".format(it)}°C ${if (russian) "от обычной" else "vs usual"}")
+        parts.add("${if (russian) "Температура" else "temp"} ${if (it >= 0) "+" else ""}${String.format(localeFor(russian), "%.1f", it)}°C ${if (russian) "от обычной" else "vs usual"}")
     }
-    return parts.joinToString(" · ").ifEmpty { if (russian) "Нет данных показателей" else "No vitals data" }
+    return parts.joinToString(" · ").ifEmpty { if (russian) "Нет данных о показателях здоровья" else "No vitals data" }
 }
 
 /** 0–100 from steps toward 10k and active minutes toward 45, averaged across whichever are present. */
@@ -276,13 +276,27 @@ private fun activityScore(activity: ActivityDeviation): Int {
 
 private fun activityDetail(activity: ActivityDeviation, russian: Boolean): String {
     val parts = mutableListOf<String>()
-    activity.priorDaySteps?.let { parts.add(if (russian) "${String.format(localeFor(russian), "%,d", it)} шагов" else "%,d steps".format(it)) }
+    activity.priorDaySteps?.let {
+        parts.add(
+            if (russian) {
+                "${String.format(localeFor(true), "%,d", it)} ${stepsWord(it)}"
+            } else {
+                "%,d steps".format(it)
+            }
+        )
+    }
     activity.priorDayActiveMinutes?.let { parts.add(if (russian) "$it мин активности" else "$it active min") }
     return parts.joinToString(" · ")
 }
 
 private fun duration(minutes: Int, russian: Boolean): String =
     if (!russian) formatDurationShort(minutes) else "${minutes / 60} ч ${minutes % 60} мин"
+
+private fun stepsWord(n: Int): String = when {
+    n % 10 == 1 && n % 100 != 11 -> "шаг"
+    n % 10 in 2..4 && n % 100 !in 12..14 -> "шага"
+    else -> "шагов"
+}
 
 private fun trend(value: String, russian: Boolean): String = if (!russian) value else when (value) {
     "Improving" -> "Улучшается"

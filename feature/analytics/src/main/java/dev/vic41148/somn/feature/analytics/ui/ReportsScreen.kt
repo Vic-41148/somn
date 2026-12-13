@@ -128,7 +128,7 @@ fun ReportsScreen(
                     Text(
                         stringResource(
                             R.string.report_nights_calibration,
-                            summary.nights,
+                            nightsLabel(summary.nights),
                             report.calibration
                         ),
                         style = MaterialTheme.typography.bodyMedium,

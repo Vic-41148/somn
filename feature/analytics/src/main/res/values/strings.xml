@@ -100,7 +100,7 @@
     <string name="chronotype_data_driven">Data-Driven: %1$s</string>
     <string name="unknown">Unknown</string>
     <string name="natural_midpoint">Natural Midpoint: %1$s</string>
-    <string name="confidence_nights">Confidence: %1$s (%2$d nights)</string>
+    <string name="confidence_nights">Confidence: %1$s (%2$s)</string>
     <string name="agreement">Agreement: %1$s</string>
     <string name="weekday_midpoint">Weekday Midpoint:</string>
     <string name="weekend_midpoint">Weekend Midpoint:</string>
@@ -112,8 +112,8 @@
     <string name="risk_high">High</string>
     <string name="current_season">Current Season: %1$s</string>
     <string name="trend_value">Trend: %1$s</string>
-    <string name="trend_chart_title">%1$s%2$s · %3$d nights</string>
+    <string name="trend_chart_title">%1$s%2$s · %3$s</string>
     <string name="deep_band_note">The shaded band shows your deep sleep target for your age (%1$s%% ± 5).</string>
-    <string name="report_nights_calibration">%1$d nights · %2$s</string>
+    <string name="report_nights_calibration">%1$s · %2$s</string>
     <string name="circadian_progress">%1$d/%2$d alarm-free nights so far. Keep tracking. The data-driven result unlocks here.</string>
 </resources>
