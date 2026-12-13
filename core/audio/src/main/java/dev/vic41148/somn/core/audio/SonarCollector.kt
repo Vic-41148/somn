@@ -158,7 +158,24 @@ class SonarCollector(private val context: Context) {
         )
 
         recordThread = Thread({
-            audioRecord?.startRecording()
+            // Missing RECORD_AUDIO / failed init must surface as fallback, not a silently
+            // dead recorder thread: check initialization and guard startRecording, then let
+            // the service switch to the accelerometer.
+            val recorder = audioRecord
+            if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) {
+                android.util.Log.e("SonarCollector",
+                    "AudioRecord not initialized; requesting accelerometer fallback")
+                _fallbackChannel.trySend(Unit)
+                return@Thread
+            }
+            try {
+                recorder.startRecording()
+            } catch (e: Exception) {
+                android.util.Log.e("SonarCollector",
+                    "AudioRecord failed to start; requesting accelerometer fallback", e)
+                _fallbackChannel.trySend(Unit)
+                return@Thread
+            }
             val localBuf = FloatArray(bufSize)
 
             while (running && !Thread.currentThread().isInterrupted) {

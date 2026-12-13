@@ -145,7 +145,7 @@ fail=0
 
 NEWEST=$(db_q "SELECT id FROM sleep_sessions ORDER BY id DESC LIMIT 1;" 2>/dev/null || true)
 if [ -n "$NEWEST" ]; then
-    db_q "SELECT '  session #'||id||'  '||datetime(startTimeMillis/1000,'unixepoch','localtime')||'  '||sleepDurationMinutes||'min  score='||sleepScore||'  brpm='||COALESCE(avgBreathingRateBrpm,'<none>')||'  completed='||isCompleted||'  manual='||isManualEntry FROM sleep_sessions WHERE id=$NEWEST;"
+    db_q "SELECT '  session #'||id||'  '||datetime(startTimeMillis/1000,'unixepoch','localtime')||'  '||sleepDurationMinutes||'min  score='||sleepScore||'  brpm='||COALESCE(avgBreathingRateBrpm,'<none>')||'  completed='||isCompleted FROM sleep_sessions WHERE id=$NEWEST;"
     COMPLETED=$(db_q "SELECT isCompleted FROM sleep_sessions WHERE id=$NEWEST;" 2>/dev/null)
     if [ "$COMPLETED" = "1" ]; then
         echo "  PASS: session #$NEWEST completed in DB"

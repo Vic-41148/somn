@@ -36,9 +36,10 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
 
-      # gradle.properties pins org.gradle.java.home to a local Arch path so the maintainer's
-      # machine picks the right JDK. That path does not exist on a runner, so every Gradle
-      # invocation here overrides it with the JDK actions/setup-java just installed.
+      # gradle.properties deliberately does NOT pin org.gradle.java.home (per-machine config
+      # lives in ~/.gradle/gradle.properties). Every Gradle invocation here still passes
+      # -Dorg.gradle.java.home="$JAVA_HOME" so the build provably uses the JDK 17 that
+      # actions/setup-java just installed, whatever a runner default java points at.
       - name: Assemble debug APK (standalone channel)
         run: ./gradlew assembleStandaloneDebug -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace
 

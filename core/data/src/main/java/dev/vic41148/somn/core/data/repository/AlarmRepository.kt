@@ -51,13 +51,13 @@ class AlarmRepository @Inject constructor(
      * time-until-next-fire, e.g. at 22:00 with alarms enabled at 06:00 and 23:00, it always
      * returned 06:00 (23h away) over 23:00 (1h away). This feeds SleepTrackingService's smart
      * wake-window, so the wrong alarm here made the app watch for the wrong target time.
+     * Next-fire honors repeatDays via [Alarm.nextTriggerMillis], so a weekday-only alarm
+     * evaluated on a weekend night is not watched for the wrong day.
      */
     suspend fun getNextAlarm(): Alarm? {
-        val now = java.util.Calendar.getInstance()
-        val nowMinutes = now.get(java.util.Calendar.HOUR_OF_DAY) * 60 + now.get(java.util.Calendar.MINUTE)
+        val nowMillis = System.currentTimeMillis()
         return getEnabledAlarms().minByOrNull { alarm ->
-            val alarmMinutes = alarm.hour * 60 + alarm.minute
-            ((alarmMinutes - nowMinutes) + 1440) % 1440
+            alarm.nextTriggerMillis(nowMillis)
         }
     }
 

@@ -48,7 +48,20 @@ class AlarmActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        
+
+        // Defense in depth alongside exported=false: never render the firing UI outside a
+        // real alarm episode. The service sets isAlarmFiring before posting the full-screen
+        // intent, so a legitimate launch always sees true here. The phase check keeps the
+        // wake-confirmation screen alive across recreation: stopAlarm() clears isAlarmFiring
+        // while phase is AWAITING_WAKE_CONFIRMATION, and only idle (no episode at all) sits
+        // at phase=FIRING with firing=false.
+        if (!AlarmService.isAlarmFiring.value &&
+            AlarmService.phase.value == AlarmService.AlarmPhase.FIRING
+        ) {
+            finish()
+            return
+        }
+
         turnScreenOnAndShowOnLockScreen()
 
         // Intercept back button to prevent accidental dismissal of the alarm

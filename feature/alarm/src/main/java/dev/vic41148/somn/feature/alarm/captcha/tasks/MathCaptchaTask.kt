@@ -30,6 +30,13 @@ class MathCaptchaTask : CaptchaTask {
         num1 = Random.nextInt(10, 50)
         num2 = Random.nextInt(1, 20)
         val opType = Random.nextInt(3)
+        // The answer field is a digits-only number keyboard (no minus key), so a
+        // subtraction must never expect a negative result the user cannot type.
+        if (opType == 1 && num2 > num1) {
+            val swap = num1
+            num1 = num2
+            num2 = swap
+        }
         when (opType) {
             0 -> {
                 operator = "+"

@@ -60,8 +60,8 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # gradle.properties pins org.gradle.java.home to a local path that does not exist on a
-      # runner, so every Gradle invocation overrides it with the JDK setup-java just installed.
+      # gradle.properties deliberately does not pin org.gradle.java.home; every invocation
+      # passes -Dorg.gradle.java.home="$JAVA_HOME" to use the JDK setup-java just installed.
       # assembleRelease without keystore.properties (which is gitignored and absent here) still
       # produces an unsigned APK — the sign step below does the actual signing.
       - name: Build release APK

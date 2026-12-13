@@ -35,6 +35,12 @@ class SomnApp : Application(), Configuration.Provider {
     @Inject
     lateinit var windDownScheduler: dev.vic41148.somn.core.notifications.WindDownReminderScheduler
 
+    @Inject
+    lateinit var alarmRepository: dev.vic41148.somn.core.data.repository.AlarmRepository
+
+    @Inject
+    lateinit var alarmScheduler: dev.vic41148.somn.core.domain.repository.AlarmScheduler
+
     override fun onCreate() {
         super.onCreate()
         // Debug-only tripwires: main-thread disk/network IO, leaked closables and
@@ -69,6 +75,16 @@ class SomnApp : Application(), Configuration.Provider {
         // next fire after reboot or update without waiting for Settings.
         CoroutineScope(Dispatchers.IO).launch {
             runCatching { windDownScheduler.schedule() }
+        }
+        // Re-arm every enabled alarm on each cold start. Scheduling is idempotent
+        // (PendingIntent request code = alarm id, FLAG_UPDATE_CURRENT), so this is cheap
+        // insurance and it is what makes the restore dialog's promise true: after a DB
+        // restore the process restarts into this path with the restored alarm rows, and
+        // their triggers now match the restored data instead of whatever the old DB had.
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching {
+                alarmRepository.getEnabledAlarms().forEach { alarmScheduler.schedule(it) }
+            }
         }
         // One-time upgrade: seal any still-plaintext sensitive prefs (v0.1.2 installs).
         // Fire-and-forget on IO, reads tolerate both forms until it lands.

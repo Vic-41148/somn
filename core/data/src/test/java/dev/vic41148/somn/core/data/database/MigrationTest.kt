@@ -222,10 +222,20 @@ class MigrationTest {
     }
 
     @Test
-    fun migrateAll_2To13_inOneShot() {
+    fun migrate13To14_addsAlarmEventsTable() {
+        helper.createDatabase(TEST_DB, 13).apply { close() }
+
+        val db = helper.runMigrationsAndValidate(TEST_DB, 14, true, MIGRATION_13_14)
+        val cursor = db.query("SELECT * FROM alarm_events")
+        assertThat(cursor.columnCount).isEqualTo(9)
+        cursor.close()
+    }
+
+    @Test
+    fun migrateAll_2To14_inOneShot() {
         helper.createDatabase(TEST_DB, 2).apply { close() }
 
-        helper.runMigrationsAndValidate(TEST_DB, 13, true, *ALL_MIGRATIONS)
+        helper.runMigrationsAndValidate(TEST_DB, 14, true, *ALL_MIGRATIONS)
     }
 
     companion object {

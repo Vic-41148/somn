@@ -362,7 +362,15 @@ fun SleepNavGraph(
             }
 
             composable("alarm_firing") {
-                AlarmFiringScreen()
+                AlarmFiringScreen(
+                    onEpisodeEnded = {
+                        // Loop past any duplicate alarm_firing entry: one pop would land on
+                        // the copy below with unchanged effect keys and strand the user.
+                        while (navController.currentDestination?.route == "alarm_firing") {
+                            if (!navController.popBackStack()) break
+                        }
+                    }
+                )
             }
 
             // ---- Phase 2: Habits detail screens ----
@@ -491,12 +499,11 @@ fun SleepNavGraph(
                     screens = bottomNavScreens,
                     selectedIndex = selectedIndex,
                     onSelect = { screen ->
+                        // Pop to the tab root on every tab tap (no save/restoreState): restoring
+                        // the last inner page made Home look dead after visiting a detail route.
                         navController.navigate(screen.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
+                            popUpTo(navController.graph.findStartDestination().id)
                             launchSingleTop = true
-                            restoreState = true
                         }
                     },
                     modifier = Modifier.align(Alignment.BottomCenter)

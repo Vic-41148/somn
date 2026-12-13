@@ -84,6 +84,8 @@ class BreathingRateEstimator {
         if (durationMinutes <= 0) return null
         
         val brpm = (peakCount / durationMinutes).toInt()
-        return if (brpm in 8..40) brpm else null
+        // Lower bound must stay below the service's <8 low-breath alert threshold:
+        // returning null for 4..7 made that alert unreachable dead code.
+        return if (brpm in 4..40) brpm else null
     }
 }

@@ -631,18 +631,35 @@ fun HomeScreen(
 
         // Spec §5 Smart Alarm card: next enabled alarm plus its smart window.
         val nextAlarmToday = remember(alarms) {
-            val cal = java.util.Calendar.getInstance()
-            val nowMinutes = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 +
-                cal.get(java.util.Calendar.MINUTE)
-            // Same wrap math as AlarmRepository.getNextAlarm, the card only adds Today/Tomorrow.
-            val next = alarms.filter { it.isEnabled }.minByOrNull {
-                ((it.hour * 60 + it.minute - nowMinutes) + 1440) % 1440
+            val nowMillis = System.currentTimeMillis()
+            // Next firing honors repeatDays via Alarm.nextTriggerMillis (shared with the
+            // scheduler and smart-wake watching); the card only adds Today/Tomorrow.
+            val next = alarms.filter { it.isEnabled }
+                .minByOrNull { it.nextTriggerMillis(nowMillis) }
+            next?.let { alarm ->
+                val triggerMillis = alarm.nextTriggerMillis(nowMillis)
+                val trigger = java.util.Calendar.getInstance()
+                    .apply { timeInMillis = triggerMillis }
+                val today = java.util.Calendar.getInstance()
+                    .apply { timeInMillis = nowMillis }
+                fun sameDay(other: java.util.Calendar) =
+                    trigger.get(java.util.Calendar.YEAR) == other.get(java.util.Calendar.YEAR) &&
+                        trigger.get(java.util.Calendar.DAY_OF_YEAR) ==
+                        other.get(java.util.Calendar.DAY_OF_YEAR)
+                val tomorrow = java.util.Calendar.getInstance()
+                    .apply { timeInMillis = nowMillis; add(java.util.Calendar.DAY_OF_YEAR, 1) }
+                val dayLabel = when {
+                    sameDay(today) -> "Today"
+                    sameDay(tomorrow) -> "Tomorrow"
+                    else -> java.text.SimpleDateFormat("EEEE", java.util.Locale.getDefault())
+                        .format(java.util.Date(triggerMillis))
+                }
+                alarm to dayLabel
             }
-            next?.let { it to (it.hour * 60 + it.minute > nowMinutes) }
         }
         Spacer(modifier = Modifier.height(16.dp))
         if (nextAlarmToday != null) {
-            val (alarm, isToday) = nextAlarmToday
+            val (alarm, dayLabel) = nextAlarmToday
             SleepCard(
                 title = "Smart Alarm",
                 modifier = Modifier.clickable { onNavigateToAlarms() }
@@ -654,7 +671,7 @@ fun HomeScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "${if (isToday) "Today" else "Tomorrow"} · ${alarm.timeFormatted}",
+                            text = "$dayLabel · ${alarm.timeFormatted}",
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold
                         )
@@ -700,10 +717,10 @@ fun HomeScreen(
 
 /** Spec §4.1/§6: neutral-to-warm band words, never "poor" or "bad". */
 private fun scoreTone(score: Int): String = when {
-    score >= 80 -> "Great night 🌙"
-    score >= 60 -> "Solid night 🌙"
-    score >= 40 -> "Steady night 🌙"
-    else -> "Recovering night 🌙"
+    score >= 80 -> "Great night"
+    score >= 60 -> "Solid night"
+    score >= 40 -> "Steady night"
+    else -> "Recovering night"
 }
 
 /** "6:45 AM" from minutes-since-midnight, wraps past midnight. */

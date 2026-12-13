@@ -29,8 +29,18 @@ class LocalBackupWorker @AssistedInject constructor(
 
     override suspend fun doWork(): Result {
         return try {
-            backupRepository.performSilentBackup()
-            Result.success()
+            val result = backupRepository.performSilentBackup()
+            if (result is BackupRepository.BackupResult.Failure) {
+                Log.e(TAG, "Local backup failed: ${result.message}")
+            }
+            // Success and NoTarget both complete (NoTarget is the unconfigured fresh-install
+            // no-op); Failure retries. The mapping itself is unit-tested in
+            // BackupWorkerOutcomesTest.
+            when (localBackupOutcome(result)) {
+                WorkerOutcome.SUCCESS -> Result.success()
+                WorkerOutcome.RETRY -> Result.retry()
+                WorkerOutcome.FAILURE -> Result.failure()
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Local backup failed (${e.javaClass.simpleName})")
             Result.retry()

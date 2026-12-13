@@ -82,10 +82,14 @@ object ReportPdfRenderer {
             y = drawWrapped(page, section.heading, MARGIN, y, CONTENT_W, headPaint, 20f)
             y += 4f
             section.rows.forEach { (label, value) ->
-                val (np2, ny2) = ensureSpace(doc, page, y, 40f, headPaint, subPaint)
+                // Reserve the row's actual wrapped height, not a fixed 40pt: a 3+ line row
+                // near a page break previously drew into the bottom margin/footer.
+                val text = "$label: $value"
+                val lineCount = wrappedLines(text, CONTENT_W, rowPaint).size.coerceAtLeast(1)
+                val (np2, ny2) = ensureSpace(doc, page, y, lineCount * 15f, headPaint, subPaint)
                 page = np2
                 y = ny2
-                y = drawWrapped(page, "$label: $value", MARGIN, y, CONTENT_W, rowPaint, 15f)
+                y = drawWrapped(page, text, MARGIN, y, CONTENT_W, rowPaint, 15f)
             }
             page.canvas.drawLine(MARGIN, y + 4f, MARGIN + CONTENT_W, y + 4f, linePaint)
             y += 16f
@@ -127,6 +131,25 @@ object ReportPdfRenderer {
         )
     }
 
+    /** Splits [text] into lines that fit [maxWidth] under [paint]'s metrics. */
+    private fun wrappedLines(text: String, maxWidth: Float, paint: Paint): List<String> {
+        val lines = mutableListOf<String>()
+        var line = StringBuilder()
+        text.split(" ").forEach { word ->
+            val trial = if (line.isEmpty()) word else "$line $word"
+            if (paint.measureText(trial) > maxWidth && line.isNotEmpty()) {
+                lines += line.toString()
+                line = StringBuilder(word)
+            } else {
+                line = StringBuilder(trial)
+            }
+        }
+        if (line.isNotEmpty()) {
+            lines += line.toString()
+        }
+        return lines
+    }
+
     /** Draws [text] wrapped to [maxWidth]. It returns the y for the next element. */
     private fun drawWrapped(
         page: PdfDocument.Page,
@@ -138,19 +161,8 @@ object ReportPdfRenderer {
         lineHeight: Float
     ): Float {
         var cy = y
-        var line = StringBuilder()
-        text.split(" ").forEach { word ->
-            val trial = if (line.isEmpty()) word else "$line $word"
-            if (paint.measureText(trial) > maxWidth && line.isNotEmpty()) {
-                page.canvas.drawText(line.toString(), x, cy, paint)
-                cy += lineHeight
-                line = StringBuilder(word)
-            } else {
-                line = StringBuilder(trial)
-            }
-        }
-        if (line.isNotEmpty()) {
-            page.canvas.drawText(line.toString(), x, cy, paint)
+        wrappedLines(text, maxWidth, paint).forEach { line ->
+            page.canvas.drawText(line, x, cy, paint)
             cy += lineHeight
         }
         return cy

@@ -148,7 +148,8 @@ if [ "$BOOT_ONLY" = true ]; then
 fi
 
 # ── the 15-step preflight ───────────────────────────────────────────────────────
-cd /home/vic/Projects/somn || { echo "FATAL: repo dir missing" >&2; exit 1; }
+PREFLIGHT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$PREFLIGHT_ROOT" || { echo "FATAL: repo dir missing: $PREFLIGHT_ROOT" >&2; exit 1; }
 LOG=/tmp/preflight-$$.log
 : > "$LOG"
 

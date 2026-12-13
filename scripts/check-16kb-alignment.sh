@@ -12,7 +12,9 @@ while IFS= read -r SO; do
   case "$SO" in
     */armeabi-v7a/*|*/x86/*) continue ;;
   esac
-  WORST=$(readelf -l -W "$SO" | awk '/LOAD/{print $NF}' | sort | head -1)
+  # Lexicographic sort misorders hex by width (0x10000 < 0x800 as strings), so pick the
+  # shortest string first: 0x-prefixed hex has no leading zeros, length tracks magnitude.
+  WORST=$(readelf -l -W "$SO" | awk '/LOAD/{print $NF}' | awk '{print length, $0}' | sort -n | head -1 | cut -d' ' -f2-)
   # awk prints hex like 0x4000; compare numerically.
   if [ "$((WORST))" -lt "$((0x4000))" ]; then
     echo "UNALIGNED: $SO (worst LOAD align $WORST)"

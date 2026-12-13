@@ -13,9 +13,21 @@ import androidx.compose.material3.TimePickerState
  * stay, the time still moves). Replacing the instance with a fresh one re-keys every
  * per-state animation, which heals the stale state deterministically, but only when
  * no finger is on the dial, otherwise a mid-drag rebuild would fight the user's hand.
+ *
+ * The rebuild must also wait for Hour selection: a fresh state initializes its dial
+ * animatable at the HOUR angle, so rebuilding while Minute is selected leaves the
+ * hand parked at the hour angle — the minute dial reads 8 o'clock (240°) as :40
+ * while the text still says :30 (device-verified). In Hour selection the fresh
+ * animatable starts at the correct hour angle. A noon flip made in Minute mode is
+ * therefore deferred (callers keep lastPm stale) until Hour selection returns.
  */
-internal fun alarmPickerShouldRebuild(pointerDown: Boolean, nowPm: Boolean, lastPm: Boolean): Boolean =
-    !pointerDown && nowPm != lastPm
+internal fun alarmPickerShouldRebuild(
+    pointerDown: Boolean,
+    nowPm: Boolean,
+    lastPm: Boolean,
+    selectionIsHour: Boolean
+): Boolean =
+    !pointerDown && nowPm != lastPm && selectionIsHour
 
 /** Builds a fresh [TimePickerState] that mirrors [previous] but re-keys the dial animations. */
 @OptIn(ExperimentalMaterial3Api::class)

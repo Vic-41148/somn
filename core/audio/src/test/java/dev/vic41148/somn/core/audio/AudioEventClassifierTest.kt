@@ -36,8 +36,20 @@ class AudioEventClassifierTest {
     @Test
     fun shortLoudBurstFollowedByQuiet_stillEmitsSingleEvent() {
         val c = AudioEventClassifier()
-        // 2s of loud audio then silence -> one event emitted on the quiet frame.
-        val types = feedBuffers(c, 3) { i -> if (i < 2) loudBuffer() else quietBuffer() }
+        // 2s of loud audio then silence -> one event, emitted only after the 4-buffer
+        // quiet hangover passes (a single quiet frame no longer closes the event).
+        val types = feedBuffers(c, 6) { i -> if (i < 2) loudBuffer() else quietBuffer() }
+        assertEquals(1, types.size)
+    }
+
+    @Test
+    fun loudBurstsSeparatedByShortQuietGap_mergeIntoOneEvent() {
+        val c = AudioEventClassifier()
+        // Snore breaths: loud, 2s quiet, loud again. The hangover must keep this as ONE
+        // event per bout instead of one event (and clip) per breath.
+        val types = feedBuffers(c, 11) { i ->
+            if (i < 2 || (i in 4..5)) loudBuffer() else quietBuffer()
+        }
         assertEquals(1, types.size)
     }
 
@@ -45,8 +57,8 @@ class AudioEventClassifierTest {
     fun sustainedLoudAudio_flushesPeriodicEventsInsteadOfNothing() {
         val c = AudioEventClassifier()
         // Continuous loud audio for 40s then quiet. Without the flush fix this returns 0 events,
-        // with it, the 30s raw-buffer cap forces a flush, then the quiet frame emits a second.
-        val types = feedBuffers(c, 41) { i -> if (i < 40) loudBuffer() else quietBuffer() }
+        // with it, the 30s raw-buffer cap forces a flush, then the quiet hangover emits a second.
+        val types = feedBuffers(c, 44) { i -> if (i < 40) loudBuffer() else quietBuffer() }
         assertTrue("expected >=2 flushed events, got ${types.size}", types.size >= 2)
     }
 
