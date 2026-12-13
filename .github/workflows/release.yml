@@ -67,18 +67,19 @@ jobs:
       - name: Build release APK
         run: ./gradlew assembleRelease --no-daemon -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace
 
-      # Sign with apksigner directly instead of a third-party action (the widely used
-      # r0adkll/sign-android-release@v1 is effectively unmaintained: the v1 tag dates to 2021,
-      # still runs on deprecated node12, and has an open F-Droid-reproducibility bug for
-      # build-tools >= 35, issue #99). apksigner is the same tool AGP itself uses, and with
-      # v1 signing disabled (minSdk 26 >= 24) there are no JAR-signing timestamps in the output.
-      # Note: signed bytes are not guaranteed stable across runner image updates, since the
-      # newest installed apksigner is selected — irrelevant for F-Droid, which strips and
-      # re-signs; the unsigned APK (deterministic) is what their rebuild check compares.
+      # Sign the standalone APK with apksigner directly instead of a third-party action (the
+      # widely used r0adkll/sign-android-release@v1 is effectively unmaintained: the v1 tag
+      # dates to 2021, still runs on deprecated node12, and has an open
+      # F-Droid-reproducibility bug for build-tools >= 35, issue #99). With v1 signing
+      # disabled (minSdk 26 >= 24) there are no JAR-signing timestamps in the output.
       #
-      # Both channels are signed here. The standalone APK is the GitHub release; the
-      # store APK is the artifact the fdroiddata recipe's Binaries: URL points at, so
-      # F-Droid's reproducible-build check has an upstream APK to compare against.
+      # WARNING: this apksigner rewrite is standalone-only. The store APK must be signed
+      # by AGP through signingConfig (see the store steps below): a post-build apksigner
+      # pass rewrites zip padding into 0xD935 alignment records, which changes entry
+      # offsets and breaks apksigcopier's copied-signature comparison — exactly what
+      # F-Droid uses to verify its rebuild against Binaries. Proven locally and by the
+      # v0.2.3 pipeline failure (identical contents, CHUNKED_SHA512 digest mismatch).
+      #
       # SHA256SUMS.txt still covers only the standalone APK, so the in-app updater's
       # checksum verification is unaffected.
       #
@@ -114,20 +115,6 @@ jobs:
           "$APKSIGNER" verify --print-certs "$SIGNED"
           ls -la
 
-          cd "$GITHUB_WORKSPACE/app/build/outputs/apk/store/release"
-          UNSIGNED_STORE="$(ls app-store-release-unsigned.apk 2>/dev/null || ls app-store-release.apk)"
-          SIGNED_STORE="Somn-store-${TAG}.apk"
-          "$APKSIGNER" sign \
-            --ks "$RUNNER_TEMP/release.jks" \
-            --ks-key-alias "$KEY_ALIAS" \
-            --ks-pass "env:KEYSTORE_PASSWORD" \
-            --key-pass "env:KEY_PASSWORD" \
-            --v1-signing-enabled false \
-            --out "$SIGNED_STORE" \
-            "$UNSIGNED_STORE"
-          "$APKSIGNER" verify --print-certs "$SIGNED_STORE"
-          ls -la
-
       # CycloneDX SBOM of everything shipped in the APK (transitive deps included).
       - name: Generate SBOM
         run: |
@@ -145,6 +132,49 @@ jobs:
           cd app/build/outputs/apk/standalone/release
           sha256sum "Somn-${TAG}.apk" somn-bom.json > SHA256SUMS.txt
           cat SHA256SUMS.txt
+
+      # Store APK for F-Droid's Binaries: URL. AGP must sign it through signingConfig:
+      # a post-build apksigner rewrites zip padding into 0xD935 zipalign records and breaks
+      # apksigcopier compare, which is what F-Droid uses to verify Binaries.
+      # Proven locally: store-only :app:assembleStoreRelease with the release keystore
+      # reproduces the published store APK contents with the same entry padding as
+      # F-Droid's rebuild (and passes compare), while an apksigner-signed copy fails
+      # CHUNKED_SHA512 verification despite identical entries. Kept after Compute
+      # checksums so SHA256SUMS.txt stays standalone-only.
+      - name: Prepare AGP signing config
+        shell: bash
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          echo "$SIGNING_KEY" | base64 -d > app/somn-release.jks
+          cat > keystore.properties <<EOF
+          storeFile=somn-release.jks
+          storePassword=$KEYSTORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+          chmod 600 keystore.properties
+
+      - name: Build store APK (AGP-signed)
+        run: ./gradlew :app:assembleStoreRelease --no-daemon -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace
+
+      - name: Stage store APK
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          cp app/build/outputs/apk/store/release/app-store-release.apk "app/build/outputs/apk/store/release/Somn-store-${TAG}.apk"
+          APKSIGNER="$(ls -1 "${ANDROID_SDK_ROOT:-$ANDROID_HOME}"/build-tools/*/apksigner | sort -V | tail -1)"
+          "$APKSIGNER" verify --print-certs "app/build/outputs/apk/store/release/Somn-store-${TAG}.apk"
+
+      - name: Remove signing config
+        if: always()
+        run: rm -f keystore.properties app/somn-release.jks
 
       # Keyless Sigstore signing of the checksums file: short-lived Fulcio certificate
       # tied to this workflow's identity, logged publicly to Rekor. No key to generate,
