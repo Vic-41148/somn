@@ -40,8 +40,7 @@
             android:exported="false"
             android:launchMode="singleInstance"
             android:showWhenLocked="true"
-            android:turnScreenOn="true"
-            android:theme="@android:style/Theme.Material.NoActionBar" />
+            android:turnScreenOn="true" />
     </application>
 
 </manifest>
