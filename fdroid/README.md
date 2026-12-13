@@ -39,7 +39,7 @@ GitHub-release install (and vice versa).
 
 ## Releasing a new version
 
-The current submission targets v0.2.2 (versionCode 2002). Versioning comes from
+The current submission targets v0.2.3 (versionCode 2003). Versioning comes from
 `version.properties`, which keeps the version in a checked-in file rather than
 `git describe`, so tarball and reproducible builds match.
 
