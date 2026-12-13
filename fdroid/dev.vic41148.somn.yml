@@ -16,7 +16,7 @@ Binaries: https://github.com/Vic-41148/somn/releases/download/v%v/Somn-store-v%v
 Builds:
   - versionName: 0.2.3
     versionCode: 2003
-    commit: 51ab36f93daa33b60033aac869d9ed6998e92f40
+    commit: f6c0ee4f9efd045cbfe69f9043b9df97652036a0
     subdir: app
     gradle:
       - store
