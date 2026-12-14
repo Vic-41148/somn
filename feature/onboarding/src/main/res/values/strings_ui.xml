@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_adhd_mode">ADHD mode</string>
+    <string name="onboarding_autism_sensory_sensitive_mode">Autism / sensory-sensitive mode</string>
+    <string name="onboarding_biological_sex">Biological sex</string>
+    <string name="onboarding_continue">Continue</string>
+    <string name="onboarding_cycle_details">Cycle details</string>
+    <string name="onboarding_get_started">Get Started</string>
+    <string name="onboarding_grant_permissions">Grant Permissions</string>
+    <string name="onboarding_life_stage">Life stage</string>
+    <string name="onboarding_neurodivergent_sleep">Neurodivergent sleep</string>
+    <string name="onboarding_per_night">per night</string>
+    <string name="onboarding_permissions">Permissions</string>
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_sleep_goal">Sleep goal</string>
+    <string name="onboarding_start_tracking">Start Tracking</string>
+    <string name="onboarding_we_personalized_your_sleep_tracking_for_your_biology">We personalized your sleep tracking for your biology.</string>
+    <string name="onboarding_when_were_you_born">When were you born?</string>
+    <string name="onboarding_which_trimester">Which trimester?</string>
+    <string name="onboarding_you_are_all_set">You are all set!</string>
+    <string name="onboarding_your_chronotype">Your chronotype</string>
+</resources>

@@ -1,5 +1,7 @@
 package dev.vic41148.somn.feature.onboarding.ui
 
+import androidx.compose.ui.res.stringResource
+import dev.vic41148.somn.feature.onboarding.R
 import android.app.DatePickerDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
@@ -29,6 +31,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 @Composable
 fun BirthDateScreen(
@@ -55,13 +58,13 @@ fun BirthDateScreen(
                 .verticalScroll(rememberScrollState())
         ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.onboarding_back))
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = "When were you born?",
+            text = stringResource(R.string.onboarding_when_were_you_born),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
@@ -69,8 +72,7 @@ fun BirthDateScreen(
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = "Your age sets the healthy sleep duration and the deep sleep targets. " +
-                "A 65-year-old needs different sleep than a 25-year-old. We calibrate for that.",
+            text = stringResource(R.string.onboarding_copy_your_age_sets_the_healthy_sleep_duration_and_the_deep_sleep_targets_a_65_year_old_needs_different_sleep_than_a_25_year_old_we_calibrate_for_that),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -95,8 +97,8 @@ fun BirthDateScreen(
                 .height(56.dp)
         ) {
             Text(
-                text = selectedDate?.format(DateTimeFormatter.ofPattern("MMMM d, yyyy"))
-                    ?: "Select your birth date",
+                text = selectedDate?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG))
+                    ?: stringResource(R.string.onboarding_birth_date_prompt),
                 style = MaterialTheme.typography.titleMedium
             )
         }
@@ -105,7 +107,7 @@ fun BirthDateScreen(
             val age = java.time.Period.between(it, LocalDate.now()).years
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "Age $age: we will calibrate your targets for this age group.",
+                text = stringResource(R.string.onboarding_age_calibration, age),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
                 textAlign = TextAlign.Center,
@@ -123,13 +125,13 @@ fun BirthDateScreen(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             TextButton(onClick = onNext) {
-                Text("Skip")
+                Text(stringResource(R.string.onboarding_skip))
             }
             Button(
                 onClick = onNext,
                 enabled = selectedDate != null
             ) {
-                Text("Continue")
+                Text(stringResource(R.string.onboarding_continue))
             }
         }
     }

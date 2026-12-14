@@ -1,5 +1,7 @@
 package dev.vic41148.somn.feature.onboarding.ui
 
+import androidx.compose.ui.res.stringResource
+import dev.vic41148.somn.feature.onboarding.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
@@ -49,13 +51,13 @@ fun BiologicalSexScreen(
                 .verticalScroll(rememberScrollState())
         ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.onboarding_back))
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = "Biological sex",
+            text = stringResource(R.string.onboarding_biological_sex),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
@@ -63,8 +65,7 @@ fun BiologicalSexScreen(
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = "This enables hormonal context for your sleep. For example, menstrual cycles " +
-                "directly alter sleep architecture, so we can adjust your scores accordingly.",
+            text = stringResource(R.string.onboarding_copy_this_enables_hormonal_context_for_your_sleep_for_example_menstrual_cycles_directly_alter_sleep_architecture_so_we_can_adjust_your_scores_accordingly),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -91,7 +92,7 @@ fun BiologicalSexScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = sex.displayName,
+                        text = stringResource(sex.labelResource),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                         color = if (isSelected) MaterialTheme.colorScheme.primary
@@ -111,7 +112,7 @@ fun BiologicalSexScreen(
             horizontalArrangement = Arrangement.End
         ) {
             Button(onClick = onNext) {
-                Text("Continue")
+                Text(stringResource(R.string.onboarding_continue))
             }
         }
     }

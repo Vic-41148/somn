@@ -1,5 +1,7 @@
 package dev.vic41148.somn.feature.onboarding.ui
 
+import androidx.compose.ui.res.stringResource
+import dev.vic41148.somn.feature.onboarding.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -50,13 +52,13 @@ fun NeurodivergentScreen(
                 .verticalScroll(rememberScrollState())
         ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.onboarding_back))
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = "Neurodivergent sleep",
+            text = stringResource(R.string.onboarding_neurodivergent_sleep),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
@@ -64,9 +66,7 @@ fun NeurodivergentScreen(
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = "ADHD and autism have distinct, measurable effects on sleep. " +
-                "Enable these modes to adjust how we score and interpret your data. " +
-                "your patterns are valid, not problems to fix.",
+            text = stringResource(R.string.onboarding_copy_adhd_and_autism_have_distinct_measurable_effects_on_sleep_enable_these_modes_to_adjust_how_we_score_and_interpret_your_data_your_patterns_are_valid_not_problems_to_fix),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -83,13 +83,12 @@ fun NeurodivergentScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "ADHD mode",
+                    text = stringResource(R.string.onboarding_adhd_mode),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Delayed chronotype is neurological, not behavioral. " +
-                        "We will not penalize a consistent 1 AM bedtime.",
+                    text = stringResource(R.string.onboarding_copy_delayed_chronotype_is_neurological_not_behavioral_we_will_not_penalize_a_consistent_1_am_bedtime),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -124,13 +123,12 @@ fun NeurodivergentScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Autism / sensory-sensitive mode",
+                    text = stringResource(R.string.onboarding_autism_sensory_sensitive_mode),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Sensory differences can affect sleep onset. " +
-                        "We provide gentler alarms and scoring that does not penalize you.",
+                    text = stringResource(R.string.onboarding_copy_sensory_differences_can_affect_sleep_onset_we_provide_gentler_alarms_and_scoring_that_does_not_penalize_you),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -163,7 +161,7 @@ fun NeurodivergentScreen(
             horizontalArrangement = Arrangement.End
         ) {
             Button(onClick = onNext) {
-                Text("Continue")
+                Text(stringResource(R.string.onboarding_continue))
             }
         }
     }

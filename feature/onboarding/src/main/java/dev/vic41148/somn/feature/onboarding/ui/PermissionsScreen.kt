@@ -1,5 +1,9 @@
 package dev.vic41148.somn.feature.onboarding.ui
 
+import dev.vic41148.somn.feature.onboarding.R
+
+import androidx.compose.ui.res.stringResource
+
 import android.Manifest
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
@@ -44,14 +48,18 @@ fun PermissionsScreen(
     onNext: () -> Unit,
     onBack: () -> Unit
 ) {
-    val permissions = remember {
+    val permission_notifications = stringResource(R.string.ko_review_perm_notifications)
+    val permission_notifications_body = stringResource(R.string.ko_review_perm_notifications_body)
+    val permission_mic = stringResource(R.string.ko_review_perm_mic)
+    val permission_mic_body = stringResource(R.string.ko_review_perm_mic_body)
+    val permissions = remember(permission_notifications, permission_notifications_body, permission_mic, permission_mic_body) {
         buildList {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 add(
                     PermissionItem(
                         Manifest.permission.POST_NOTIFICATIONS,
-                        "Notifications",
-                        "Bedtime reminders, morning briefings, and sleep insights",
+                        permission_notifications,
+                        permission_notifications_body,
                         required = true
                     )
                 )
@@ -70,10 +78,8 @@ fun PermissionsScreen(
             add(
                 PermissionItem(
                     Manifest.permission.RECORD_AUDIO,
-                    "Microphone (optional)",
-                    "Snoring detection, sleep talk recording, and breathing analysis. " +
-                        "The mic hears the whole room, not just you. If someone shares " +
-                        "your bed or bedroom, they should know recording is on.",
+                    permission_mic,
+                    permission_mic_body,
                     required = false
                 )
             )
@@ -113,7 +119,7 @@ fun PermissionsScreen(
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = "Permissions",
+            text = stringResource(R.string.onboarding_permissions),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
@@ -121,8 +127,7 @@ fun PermissionsScreen(
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = "We need a few permissions to track your sleep accurately. " +
-                "We process everything on your device.",
+            text = stringResource(R.string.ko_review_we_need_a_few_permissions_to_track_your_sleep_accurately_we_proce),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -144,7 +149,7 @@ fun PermissionsScreen(
                     // it is the only indicator of grant status. item.title/description never say
                     // whether the permission was actually granted, so a screen reader user had no
                     // way to tell which permissions still needed granting.
-                    contentDescription = if (isGranted) "${item.title} granted" else "${item.title} not granted",
+                    contentDescription = if (isGranted) stringResource(R.string.ko_review_1_s_granted, item.title) else stringResource(R.string.ko_review_1_s_not_granted, item.title),
                     tint = if (isGranted) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -171,7 +176,7 @@ fun PermissionsScreen(
             },
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Grant Permissions")
+            Text(stringResource(R.string.onboarding_grant_permissions))
         }
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -183,7 +188,7 @@ fun PermissionsScreen(
                 .fillMaxWidth()
                 .padding(bottom = 24.dp)
         ) {
-            Text("Continue")
+            Text(stringResource(R.string.onboarding_continue))
         }
     }
 }

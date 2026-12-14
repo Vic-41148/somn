@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_copy_adhd_and_autism_have_distinct_measurable_effects_on_sleep_enable_these_modes_to_adjust_how_we_score_and_interpret_your_data_your_patterns_are_valid_not_problems_to_fix">ADHD와 자폐는 수면에 서로 다른 영향을 줍니다. 해당 모드를 켜면 데이터에 맞춰 점수와 해석 방식을 조정합니다. 사람마다 수면 패턴은 다를 수 있습니다.</string>
+    <string name="onboarding_copy_delayed_chronotype_is_neurological_not_behavioral_we_will_not_penalize_a_consistent_1_am_bedtime">늦게 잠드는 수면 시간 유형에는 신경학적 요인이 있습니다. 매일 오전 1시쯤 잠드는 패턴이라면 점수를 낮추지 않습니다.</string>
+    <string name="onboarding_copy_each_stage_has_unique_hormonal_effects_on_sleep_we_will_adjust_your_scores_to_show_what_is_healthy_for_your_body_right_now">생애 단계에 따라 호르몬이 수면에 미치는 영향이 다릅니다. 현재 몸 상태에 알맞은 수면을 보여 주도록 점수를 조정합니다.</string>
+    <string name="onboarding_copy_sensory_differences_can_affect_sleep_onset_we_provide_gentler_alarms_and_scoring_that_does_not_penalize_you">감각 차이는 잠드는 시점에 영향을 줄 수 있습니다. 더 부드러운 알람을 제공하고, 감각 차이로 점수가 낮아지지 않도록 조정합니다.</string>
+    <string name="onboarding_copy_this_enables_hormonal_context_for_your_sleep_for_example_menstrual_cycles_directly_alter_sleep_architecture_so_we_can_adjust_your_scores_accordingly">호르몬이 수면에 미치는 영향을 반영합니다. 예를 들어, 월경 주기에 따라 수면 구조가 바뀔 수 있으므로 이에 맞춰 점수를 조정할 수 있습니다.</string>
+    <string name="onboarding_copy_we_need_a_few_permissions_to_track_your_sleep_accurately_we_process_everything_on_your_device">수면을 정확히 추적하려면 몇 가지 권한이 필요합니다. 모든 처리는 이 기기에서 이루어집니다.</string>
+    <string name="onboarding_copy_we_will_ask_a_few_questions_to_personalize_your_experience_your_data_stays_on_your_device_always">사용자에게 맞게 앱을 설정하기 위해 몇 가지 질문을 드립니다. 데이터는 항상 기기에만 저장됩니다.</string>
+    <string name="onboarding_copy_your_age_sets_the_healthy_sleep_duration_and_the_deep_sleep_targets_a_65_year_old_needs_different_sleep_than_a_25_year_old_we_calibrate_for_that">나이에 따라 적정 수면 시간과 깊은 수면 목표가 달라집니다. 연령에 알맞게 목표를 조정합니다.</string>
+    <string name="onboarding_copy_your_circadian_genes_set_your_chronotype_it_is_not_a_lifestyle_choice_we_will_score_your_consistency_against_your_natural_pattern_not_a_universal_ideal">생체 시계 관련 유전자는 수면 시간 유형에 영향을 줍니다. 모두에게 같은 기준을 적용하는 대신, 자신의 자연스러운 패턴을 기준으로 규칙성을 평가합니다.</string>
+</resources>

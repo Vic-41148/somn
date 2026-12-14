@@ -1,5 +1,7 @@
 package dev.vic41148.somn.feature.onboarding.ui
 
+import androidx.compose.ui.res.stringResource
+import dev.vic41148.somn.feature.onboarding.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -49,7 +51,7 @@ fun OnboardingCompleteScreen(
         Spacer(modifier = Modifier.height(24.dp))
 
         Text(
-            text = "You are all set!",
+            text = stringResource(R.string.onboarding_you_are_all_set),
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold
         )
@@ -57,7 +59,7 @@ fun OnboardingCompleteScreen(
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = "We personalized your sleep tracking for your biology.",
+            text = stringResource(R.string.onboarding_we_personalized_your_sleep_tracking_for_your_biology),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
@@ -73,12 +75,12 @@ fun OnboardingCompleteScreen(
                 ProfileRow("Sleep target", "${state.targetSleepHours}h per night")
 
                 if (state.chronotype != Chronotype.UNKNOWN) {
-                    ProfileRow("Chronotype", state.chronotype.displayName)
+                    ProfileRow("Chronotype", stringResource(state.chronotype.labelResource))
                 }
 
                 if (state.biologicalSex != dev.vic41148.somn.core.domain.model.BiologicalSex.NOT_SPECIFIED) {
                     if (state.lifeStage != dev.vic41148.somn.core.domain.model.LifeStage.DEFAULT) {
-                        ProfileRow("Life stage", state.lifeStage.displayName)
+                        ProfileRow("Life stage", stringResource(state.lifeStage.labelResource))
                     }
                 }
 
@@ -111,7 +113,7 @@ fun OnboardingCompleteScreen(
                 )
             } else {
                 Text(
-                    text = "Start Tracking",
+                    text = stringResource(R.string.onboarding_start_tracking),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )

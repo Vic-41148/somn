@@ -1,5 +1,7 @@
 package dev.vic41148.somn.feature.onboarding.ui
 
+import androidx.compose.ui.res.stringResource
+import dev.vic41148.somn.feature.onboarding.R
 import android.app.DatePickerDialog
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import dev.vic41148.somn.core.domain.model.LifeStage
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 private val femaleLifeStages = listOf(
     LifeStage.CYCLING,
@@ -70,13 +73,13 @@ fun LifeStageScreen(
             .verticalScroll(rememberScrollState())
     ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.onboarding_back))
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = "Life stage",
+            text = stringResource(R.string.onboarding_life_stage),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
@@ -84,8 +87,7 @@ fun LifeStageScreen(
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = "Each stage has unique hormonal effects on sleep. We will adjust your scores " +
-                "to show what is healthy for your body right now.",
+            text = stringResource(R.string.onboarding_copy_each_stage_has_unique_hormonal_effects_on_sleep_we_will_adjust_your_scores_to_show_what_is_healthy_for_your_body_right_now),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -112,12 +114,12 @@ fun LifeStageScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = stage.displayName,
+                        text = stringResource(stage.labelResource),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                     )
                     Text(
-                        text = stage.description,
+                        text = stringResource(stage.descriptionResource),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -130,7 +132,7 @@ fun LifeStageScreen(
             Spacer(modifier = Modifier.height(24.dp))
 
             Text(
-                text = "Cycle details",
+                text = stringResource(R.string.onboarding_cycle_details),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -138,7 +140,7 @@ fun LifeStageScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             Text(
-                text = "Cycle length: $cycleLength days",
+                text = stringResource(R.string.onboarding_cycle_length, cycleLength),
                 style = MaterialTheme.typography.bodyMedium
             )
             Slider(
@@ -167,8 +169,8 @@ fun LifeStageScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = lastPeriodStart?.format(DateTimeFormatter.ofPattern("MMMM d, yyyy"))
-                        ?: "When did your last period start?"
+                    text = lastPeriodStart?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG))
+                        ?: stringResource(R.string.onboarding_period_date_prompt)
                 )
             }
         }
@@ -178,7 +180,7 @@ fun LifeStageScreen(
             Spacer(modifier = Modifier.height(24.dp))
 
             Text(
-                text = "Which trimester?",
+                text = stringResource(R.string.onboarding_which_trimester),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -222,7 +224,7 @@ fun LifeStageScreen(
             horizontalArrangement = Arrangement.End
         ) {
             Button(onClick = onNext) {
-                Text("Continue")
+                Text(stringResource(R.string.onboarding_continue))
             }
         }
 

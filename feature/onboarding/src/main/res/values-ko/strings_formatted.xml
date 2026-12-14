@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_age_calibration">만 %1$d세: 연령대에 맞게 수면 목표를 조정합니다.</string>
+    <string name="onboarding_chronotype_result">나의 수면 시간 유형: %1$s</string>
+    <string name="onboarding_cycle_length">월경 주기: %1$d일</string>
+</resources>

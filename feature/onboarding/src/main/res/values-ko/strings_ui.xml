@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_adhd_mode">ADHD 모드</string>
+    <string name="onboarding_autism_sensory_sensitive_mode">자폐·감각 민감 모드</string>
+    <string name="onboarding_biological_sex">생물학적 성별</string>
+    <string name="onboarding_continue">계속</string>
+    <string name="onboarding_cycle_details">주기 상세 정보</string>
+    <string name="onboarding_get_started">시작하기</string>
+    <string name="onboarding_grant_permissions">권한 허용</string>
+    <string name="onboarding_life_stage">생애 단계</string>
+    <string name="onboarding_neurodivergent_sleep">신경다양성과 수면</string>
+    <string name="onboarding_per_night">하룻밤당</string>
+    <string name="onboarding_permissions">권한</string>
+    <string name="onboarding_skip">건너뛰기</string>
+    <string name="onboarding_sleep_goal">수면 목표</string>
+    <string name="onboarding_start_tracking">추적 시작</string>
+    <string name="onboarding_we_personalized_your_sleep_tracking_for_your_biology">신체 특성에 맞춰 수면 추적을 설정했습니다.</string>
+    <string name="onboarding_when_were_you_born">언제 태어나셨나요?</string>
+    <string name="onboarding_which_trimester">임신 몇 분기인가요?</string>
+    <string name="onboarding_you_are_all_set">설정이 끝났어요!</string>
+    <string name="onboarding_your_chronotype">나의 수면 시간 유형</string>
+</resources>

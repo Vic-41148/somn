@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_age_calibration">Age %1$d: we will calibrate your targets for this age group.</string>
+    <string name="onboarding_chronotype_result">Your chronotype: %1$s</string>
+    <string name="onboarding_cycle_length">Cycle length: %1$d days</string>
+</resources>
