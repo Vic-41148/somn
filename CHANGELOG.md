@@ -7,6 +7,8 @@ the tag — keep section headers unique and tag-containing (for example
 
 ## Unreleased
 
+- **Korean onboarding.** Setup and permission flows are now available in Korean (first per-module localization contribution).
+
 ## Somn v0.2.3 — bugfix release
 
 - **Live tracking shows its epochs again.** The tracking screen now observes the running session's epochs on its own ViewModel instead of relying on Home's instance, so the epoch count and live hypnogram update during tracking instead of staying at zero.
