@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_biologicalsex_female">Female</string>
+    <string name="onboarding_biologicalsex_male">Male</string>
+    <string name="onboarding_biologicalsex_not_specified">Prefer not to say</string>
+    <string name="onboarding_birth_date_prompt">Select your birth date</string>
+    <string name="onboarding_chronotype_definite_evening">Definite Evening</string>
+    <string name="onboarding_chronotype_definite_morning">Definite Morning</string>
+    <string name="onboarding_chronotype_moderate_evening">Moderate Evening</string>
+    <string name="onboarding_chronotype_moderate_morning">Moderate Morning</string>
+    <string name="onboarding_chronotype_unknown">Not assessed</string>
+    <string name="onboarding_life_stage_description_cycling">Active menstrual cycle tracking with phase-aware scoring</string>
+    <string name="onboarding_life_stage_description_default">Standard sleep tracking</string>
+    <string name="onboarding_life_stage_description_menopause">Temperature spike flagging and adjusted scoring</string>
+    <string name="onboarding_life_stage_description_perimenopause">Vasomotor event detection and REM disruption alerts</string>
+    <string name="onboarding_life_stage_description_post_menopause">Age-calibrated scoring with hormonal context</string>
+    <string name="onboarding_life_stage_description_postpartum">Fragmentation-focused tracking with PPD risk monitoring</string>
+    <string name="onboarding_life_stage_description_pregnant">Trimester-aware scoring and safe sleep guidance</string>
+    <string name="onboarding_lifestage_cycling">Menstrual Cycling</string>
+    <string name="onboarding_lifestage_default">Default</string>
+    <string name="onboarding_lifestage_menopause">Menopause</string>
+    <string name="onboarding_lifestage_perimenopause">Perimenopause</string>
+    <string name="onboarding_lifestage_post_menopause">Post-Menopause</string>
+    <string name="onboarding_lifestage_postpartum">Postpartum</string>
+    <string name="onboarding_lifestage_pregnant">Pregnant</string>
+    <string name="onboarding_period_date_prompt">When did your last period start?</string>
+</resources>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_autism_sensory_sensitive_mode">자폐·감각 민감 모드</string>
+    <string name="onboarding_biological_sex">생물학적 성별</string>
+    <string name="onboarding_cycle_details">주기 상세 정보</string>
+    <string name="onboarding_neurodivergent_sleep">신경다양성과 수면</string>
+    <string name="onboarding_per_night">하룻밤당</string>
+    <string name="onboarding_skip">건너뛰기</string>
+    <string name="onboarding_when_were_you_born">언제 태어나셨나요?</string>
+    <string name="onboarding_which_trimester">임신 몇 분기인가요?</string>
+    <string name="onboarding_your_chronotype">나의 수면 시간 유형</string>
+    <string name="language_korean">한국어</string>
+    <string name="language_english">English</string>
+    <string name="language_russian">Русский</string>
+    <string name="language_title">언어를 선택하세요</string>
+</resources>

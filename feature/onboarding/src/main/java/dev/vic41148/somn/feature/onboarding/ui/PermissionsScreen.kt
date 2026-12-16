@@ -1,5 +1,9 @@
 package dev.vic41148.somn.feature.onboarding.ui
 
+import dev.vic41148.somn.feature.onboarding.R
+
+import androidx.compose.ui.res.stringResource
+
 import android.Manifest
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
@@ -29,10 +33,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import dev.vic41148.somn.feature.onboarding.R
 
 data class PermissionItem(
     val permission: String,
@@ -46,18 +48,18 @@ fun PermissionsScreen(
     onNext: () -> Unit,
     onBack: () -> Unit
 ) {
-    val notifications = stringResource(R.string.notifications)
-    val microphone = stringResource(R.string.microphone_optional)
-    val notificationsDescription = stringResource(R.string.notifications_description)
-    val microphoneDescription = stringResource(R.string.microphone_description)
-    val permissions = remember {
+    val permission_notifications = stringResource(R.string.notifications)
+    val permission_notifications_body = stringResource(R.string.notifications_description)
+    val permission_mic = stringResource(R.string.microphone_optional)
+    val permission_mic_body = stringResource(R.string.microphone_description)
+    val permissions = remember(permission_notifications, permission_notifications_body, permission_mic, permission_mic_body) {
         buildList {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 add(
                     PermissionItem(
                         Manifest.permission.POST_NOTIFICATIONS,
-                        notifications,
-                        notificationsDescription,
+                        permission_notifications,
+                        permission_notifications_body,
                         required = true
                     )
                 )
@@ -76,8 +78,8 @@ fun PermissionsScreen(
             add(
                 PermissionItem(
                     Manifest.permission.RECORD_AUDIO,
-                    microphone,
-                    microphoneDescription,
+                    permission_mic,
+                    permission_mic_body,
                     required = false
                 )
             )
@@ -111,7 +113,7 @@ fun PermissionsScreen(
                 .verticalScroll(rememberScrollState())
         ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -147,8 +149,7 @@ fun PermissionsScreen(
                     // it is the only indicator of grant status. item.title/description never say
                     // whether the permission was actually granted, so a screen reader user had no
                     // way to tell which permissions still needed granting.
-                    contentDescription = if (isGranted) stringResource(R.string.permission_granted, item.title)
-                    else stringResource(R.string.permission_not_granted, item.title),
+                    contentDescription = if (isGranted) stringResource(R.string.permission_granted, item.title) else stringResource(R.string.permission_not_granted, item.title),
                     tint = if (isGranted) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant
                 )

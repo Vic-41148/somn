@@ -2,6 +2,7 @@
     <string name="language_title">Выберите язык</string>
     <string name="language_english">English</string>
     <string name="language_russian">Русский</string>
+    <string name="language_korean">한국어</string>
     <string name="welcome_tagline">Первое приложение для сна, которое понимает ваше тело, а не только время отхода ко сну.</string>
     <string name="welcome_privacy">Мы зададим несколько вопросов, чтобы настроить приложение под вас. Ваши данные всегда остаются на устройстве.</string>
     <string name="get_started">Начать</string>

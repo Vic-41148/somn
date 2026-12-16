@@ -716,8 +716,9 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    val languageOptions = listOf("en" to "English", "ru" to "Русский")
-                    val selectedLanguage = if (LocalConfiguration.current.locales[0].language == "ru") "ru" else "en"
+                    val languageOptions = listOf("en" to "English", "ru" to "Русский", "ko" to "한국어")
+                    val currentLanguage = LocalConfiguration.current.locales[0].language
+                    val selectedLanguage = if (currentLanguage in listOf("ru", "ko")) currentLanguage else "en"
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                         languageOptions.forEachIndexed { index, (tag, label) ->
                             SegmentedButton(
