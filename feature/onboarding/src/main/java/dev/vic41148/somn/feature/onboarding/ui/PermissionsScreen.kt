@@ -29,8 +29,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import dev.vic41148.somn.feature.onboarding.R
 
 data class PermissionItem(
     val permission: String,
@@ -44,14 +46,18 @@ fun PermissionsScreen(
     onNext: () -> Unit,
     onBack: () -> Unit
 ) {
+    val notifications = stringResource(R.string.notifications)
+    val microphone = stringResource(R.string.microphone_optional)
+    val notificationsDescription = stringResource(R.string.notifications_description)
+    val microphoneDescription = stringResource(R.string.microphone_description)
     val permissions = remember {
         buildList {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 add(
                     PermissionItem(
                         Manifest.permission.POST_NOTIFICATIONS,
-                        "Notifications",
-                        "Bedtime reminders, morning briefings, and sleep insights",
+                        notifications,
+                        notificationsDescription,
                         required = true
                     )
                 )
@@ -70,10 +76,8 @@ fun PermissionsScreen(
             add(
                 PermissionItem(
                     Manifest.permission.RECORD_AUDIO,
-                    "Microphone (optional)",
-                    "Snoring detection, sleep talk recording, and breathing analysis. " +
-                        "The mic hears the whole room, not just you. If someone shares " +
-                        "your bed or bedroom, they should know recording is on.",
+                    microphone,
+                    microphoneDescription,
                     required = false
                 )
             )
@@ -107,13 +111,13 @@ fun PermissionsScreen(
                 .verticalScroll(rememberScrollState())
         ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = "Permissions",
+            text = stringResource(R.string.permissions),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
@@ -121,8 +125,7 @@ fun PermissionsScreen(
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = "We need a few permissions to track your sleep accurately. " +
-                "We process everything on your device.",
+            text = stringResource(R.string.permissions_intro),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -144,7 +147,8 @@ fun PermissionsScreen(
                     // it is the only indicator of grant status. item.title/description never say
                     // whether the permission was actually granted, so a screen reader user had no
                     // way to tell which permissions still needed granting.
-                    contentDescription = if (isGranted) "${item.title} granted" else "${item.title} not granted",
+                    contentDescription = if (isGranted) stringResource(R.string.permission_granted, item.title)
+                    else stringResource(R.string.permission_not_granted, item.title),
                     tint = if (isGranted) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -171,7 +175,7 @@ fun PermissionsScreen(
             },
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Grant Permissions")
+            Text(stringResource(R.string.grant_permissions))
         }
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -183,7 +187,7 @@ fun PermissionsScreen(
                 .fillMaxWidth()
                 .padding(bottom = 24.dp)
         ) {
-            Text("Continue")
+            Text(stringResource(R.string.continue_action))
         }
     }
 }

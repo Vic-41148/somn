@@ -1,5 +1,6 @@
 package dev.vic41148.somn.app.widget
 
+import dev.vic41148.somn.core.ui.localization.withAppLocale
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -62,8 +63,10 @@ class DailyStatsWidget : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetId: Int
     ) {
+        val localized = context.withAppLocale()
         widgetScope.launch {
             val views = RemoteViews(context.packageName, R.layout.widget_daily_stats)
+            views.setTextViewText(R.id.widget_daily_title, localized.getString(R.string.widget_daily_title))
             try {
                 val entryPoint = EntryPointAccessors.fromApplication(
                     context.applicationContext,
@@ -82,7 +85,7 @@ class DailyStatsWidget : AppWidgetProvider() {
                     )
                     views.setTextViewText(
                         R.id.widget_daily_duration,
-                        "${formatDuration(session.sleepDurationMinutes)} " +
+                        "${formatDuration(localized, session.sleepDurationMinutes)} " +
                             "· ${session.sleepEfficiency.toInt()}%"
                     )
                     val wake = (100f - session.deepSleepPercent -
@@ -100,14 +103,13 @@ class DailyStatsWidget : AppWidgetProvider() {
                     )
                     views.setTextViewText(
                         R.id.widget_daily_legend,
-                        "Deep ${session.deepSleepPercent.toInt()}% " +
-                            "· REM ${session.remSleepPercent.toInt()}%"
+                        localized.getString(R.string.widget_daily_legend, session.deepSleepPercent.toInt(), session.remSleepPercent.toInt())
                     )
                 } else {
                     views.setTextViewText(R.id.widget_daily_score, "--")
                     views.setTextViewText(
                         R.id.widget_daily_duration,
-                        context.getString(R.string.widget_no_data)
+                        localized.getString(R.string.widget_no_data)
                     )
                     views.setTextViewText(R.id.widget_daily_legend, "")
                     views.setImageViewBitmap(
@@ -119,7 +121,7 @@ class DailyStatsWidget : AppWidgetProvider() {
                 views.setTextViewText(R.id.widget_daily_score, "--")
                 views.setTextViewText(
                     R.id.widget_daily_duration,
-                    context.getString(R.string.widget_no_data)
+                    localized.getString(R.string.widget_no_data)
                 )
                 views.setTextViewText(R.id.widget_daily_legend, "")
             }
@@ -138,10 +140,11 @@ class DailyStatsWidget : AppWidgetProvider() {
     }
 
     companion object {
-        fun formatDuration(totalMinutes: Int): String {
+        fun formatDuration(context: Context, totalMinutes: Int): String {
             val h = totalMinutes / 60
             val m = totalMinutes % 60
-            return if (h > 0) "%dh %02dm".format(h, m) else "%dm".format(m)
+            return if (h > 0) context.getString(R.string.widget_hours_minutes, h, m)
+            else context.getString(R.string.widget_minutes, m)
         }
     }
 }

@@ -36,6 +36,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.draw.clip
 import dev.vic41148.somn.core.ui.components.ColorLegendItem
 import dev.vic41148.somn.core.ui.theme.DebtMild
@@ -50,6 +52,7 @@ import dev.vic41148.somn.core.domain.model.DailyDebt
 import dev.vic41148.somn.core.domain.model.DebtLevel
 import dev.vic41148.somn.core.domain.model.DebtTrend
 import dev.vic41148.somn.feature.habits.HabitViewModel
+import dev.vic41148.somn.feature.habits.R
 import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -68,10 +71,10 @@ fun SleepDebtDetailScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Sleep Debt") },
+                title = { Text(stringResource(R.string.sleep_debt)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.habit_sleep_debt_detail_back))
                     }
                 }
             )
@@ -86,7 +89,7 @@ fun SleepDebtDetailScreen(
     ) {
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "Your last 14 nights",
+            text = stringResource(R.string.habit_sleep_debt_detail_last_nights),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -113,7 +116,7 @@ fun SleepDebtDetailScreen(
 
         // ---- 14-day bar chart ----
         Text(
-            text = "14-Day Breakdown",
+            text = stringResource(R.string.habit_sleep_debt_detail_breakdown),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onBackground
@@ -124,9 +127,9 @@ fun SleepDebtDetailScreen(
         Spacer(modifier = Modifier.height(8.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            ColorLegendItem(color = MaterialTheme.colorScheme.primary, label = "Surplus")
-            ColorLegendItem(color = MaterialTheme.colorScheme.error, label = "Deficit")
-            ColorLegendItem(color = MaterialTheme.colorScheme.surfaceVariant, label = "No data")
+            ColorLegendItem(color = MaterialTheme.colorScheme.primary, label = stringResource(R.string.habit_sleep_debt_detail_surplus))
+            ColorLegendItem(color = MaterialTheme.colorScheme.error, label = stringResource(R.string.habit_sleep_debt_detail_deficit))
+            ColorLegendItem(color = MaterialTheme.colorScheme.surfaceVariant, label = stringResource(R.string.habit_sleep_debt_detail_no_data))
         }
 
         // ---- Recovery plan ----
@@ -134,7 +137,7 @@ fun SleepDebtDetailScreen(
             if (recoveryPlan.additionalMinutesPerNight > 0) {
                 Spacer(modifier = Modifier.height(24.dp))
                 Text(
-                    text = "Recovery Plan",
+                    text = stringResource(R.string.habit_sleep_debt_detail_plan),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onBackground
@@ -155,23 +158,23 @@ fun SleepDebtDetailScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             RecoveryMetric(
-                                label = "Extra sleep",
-                                value = "${recoveryPlan.additionalMinutesPerNight} min/night"
+                                label = stringResource(R.string.habit_sleep_debt_detail_extra),
+                                value = stringResource(R.string.habit_sleep_debt_detail_extra_minutes, recoveryPlan.additionalMinutesPerNight)
                             )
                             RecoveryMetric(
-                                label = "Go to bed",
-                                value = "${recoveryPlan.suggestedBedtimeShiftMinutes} min earlier"
+                                label = stringResource(R.string.habit_sleep_debt_detail_bedtime),
+                                value = stringResource(R.string.habit_sleep_debt_detail_earlier, recoveryPlan.suggestedBedtimeShiftMinutes)
                             )
                             RecoveryMetric(
-                                label = "Recovery",
-                                value = "${recoveryPlan.estimatedRecoveryDays} nights"
+                                label = stringResource(R.string.habit_sleep_debt_detail_recovery),
+                                value = stringResource(R.string.habit_sleep_debt_detail_nights, recoveryPlan.estimatedRecoveryDays)
                             )
                         }
 
                         Spacer(modifier = Modifier.height(16.dp))
 
                         Text(
-                            text = recoveryPlan.explanation,
+                            text = recoveryPlan.explanationFor(LocalConfiguration.current.locales[0]),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
@@ -217,7 +220,7 @@ private fun DebtSummaryCard(
             val debtH = debtMinutes / 60
             val debtM = debtMinutes % 60
             Text(
-                text = if (debtMinutes == 0) "No debt!"
+                text = if (debtMinutes == 0) stringResource(R.string.habit_sleep_debt_detail_no_debt)
                 else "${if (debtH > 0) "${debtH}h " else ""}${debtM}m",
                 style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.Bold,
@@ -225,7 +228,7 @@ private fun DebtSummaryCard(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = if (debtMinutes == 0) "You are all caught up" else "the accumulated sleep debt",
+                text = if (debtMinutes == 0) stringResource(R.string.habit_sleep_debt_detail_caught_up) else stringResource(R.string.habit_sleep_debt_detail_accumulated),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -242,7 +245,7 @@ private fun DebtSummaryCard(
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     Text(
-                        text = level.displayName,
+                        text = level.displayName.localized(),
                         style = MaterialTheme.typography.labelMedium,
                         color = levelColor,
                         fontWeight = FontWeight.Bold
@@ -250,7 +253,7 @@ private fun DebtSummaryCard(
                 }
                 // Trend
                 Text(
-                    text = "${trend.glyph} ${trend.displayName}",
+                    text = "${trend.glyph} ${trend.displayName.localized()}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

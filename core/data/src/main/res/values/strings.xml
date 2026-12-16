@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_folder_not_writable">The backup folder is not writable.</string>
+    <string name="backup_database_missing">The database file is missing.</string>
+    <string name="backup_encrypted_not_written">The encrypted backup was not written.</string>
+    <string name="backup_not_written">The backup was not written.</string>
+    <string name="backup_preferences_not_written">The preferences backup was not written.</string>
+    <string name="backup_file_too_large">Backup file is larger than expected.</string>
+    <string name="backup_file_open_failed">Could not open the backup file.</string>
+    <string name="backup_passphrase_required">This backup is encrypted. Enter your recovery passphrase.</string>
+    <string name="backup_legacy_device_key">This backup was encrypted with a device-bound key from an older version of Somn and can only be restored on the device that wrote it. No recovery key can open it.</string>
+    <string name="backup_invalid">This file is not a readable Somn backup.</string>
+    <string name="backup_integrity_failed">Backup failed its integrity check and was not restored.</string>
+    <string name="restore_failed">Restore failed.</string>
+</resources>

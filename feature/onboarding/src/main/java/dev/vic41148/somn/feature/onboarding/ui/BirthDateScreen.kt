@@ -23,6 +23,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -38,6 +39,9 @@ fun BirthDateScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    // App locale, not the system default: a Russian user must never see "January 15, 2008".
+    val appLocale = LocalConfiguration.current.locales[0]
+    val dateFormatter = DateTimeFormatter.ofPattern("d MMMM yyyy", appLocale)
 
     // Body scrolls, footer stays pinned. This was one unscrollable Column. A weight(1f) Spacer
     // held the footer down. This worked until the content above outgrew the viewport (a large
@@ -55,13 +59,13 @@ fun BirthDateScreen(
                 .verticalScroll(rememberScrollState())
         ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back".localized())
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = "When were you born?",
+            text = "When were you born?".localized(),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
@@ -69,8 +73,8 @@ fun BirthDateScreen(
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = "Your age sets the healthy sleep duration and the deep sleep targets. " +
-                "A 65-year-old needs different sleep than a 25-year-old. We calibrate for that.",
+            text = ("Your age sets the healthy sleep duration and the deep sleep targets. " +
+                "A 65-year-old needs different sleep than a 25-year-old. We calibrate for that.").localized(),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -95,8 +99,8 @@ fun BirthDateScreen(
                 .height(56.dp)
         ) {
             Text(
-                text = selectedDate?.format(DateTimeFormatter.ofPattern("MMMM d, yyyy"))
-                    ?: "Select your birth date",
+                text = selectedDate?.format(dateFormatter)
+                    ?: "Select your birth date".localized(),
                 style = MaterialTheme.typography.titleMedium
             )
         }
@@ -105,7 +109,7 @@ fun BirthDateScreen(
             val age = java.time.Period.between(it, LocalDate.now()).years
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "Age $age: we will calibrate your targets for this age group.",
+                text = "Age $age: we will calibrate your targets for this age group.".localized(),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
                 textAlign = TextAlign.Center,
@@ -123,13 +127,13 @@ fun BirthDateScreen(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             TextButton(onClick = onNext) {
-                Text("Skip")
+                Text("Skip".localized())
             }
             Button(
                 onClick = onNext,
                 enabled = selectedDate != null
             ) {
-                Text("Continue")
+                Text("Continue".localized())
             }
         }
     }

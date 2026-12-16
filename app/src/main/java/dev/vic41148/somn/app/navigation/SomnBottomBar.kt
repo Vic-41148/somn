@@ -3,6 +3,9 @@ package dev.vic41148.somn.app.navigation
 // Gradle: androidx.graphics:graphics-shapes:1.0.1
 //         implementation("androidx.graphics:graphics-shapes:1.0.1")
 
+import android.os.SystemClock
+import androidx.compose.ui.res.stringResource
+import dev.vic41148.somn.app.R
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -54,6 +57,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -64,17 +68,20 @@ import androidx.graphics.shapes.CornerRounding
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
 import kotlin.math.roundToInt
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Hold time before the dock bubble appears. Shorter than the platform long-press (500 ms). */
+private const val DOCK_LONG_PRESS_MS = 350L
 
 /**
- * Floating dock bar. At rest it's a flat pill with the selected tab tinted,
- * press or drag and a bubble rises above the tab under your finger, carrying
- * its icon, then settles back on release.
+ * Floating dock bar. At rest it's a flat pill with the selected tab tinted.
  *
- * One gesture loop selects on first touch and keeps selecting across tab
- * boundaries while dragging, so taps and drags always navigate. Spatial motion
- * (position, scale) shares one motionScheme spring, color/alpha share the
- * effects spec. The pill stays flat (no notch), the bubble shadow carries the
- * elevation and its shape morphs circle -> squircle under press.
+ * A short tap commits the tab on release, with no bubble, so the screen never
+ * starts navigating under the finger. Holding for [DOCK_LONG_PRESS_MS] raises
+ * the bubble over the tab under the finger; dragging then previews tabs and the
+ * release commits one. Spatial motion (position, scale) shares one motionScheme
+ * spring, color/alpha share the effects spec. The pill stays flat (no notch),
+ * the bubble shadow carries the elevation and its shape morphs circle -> squircle.
  */
 @Composable
 fun SomnBottomBar(
@@ -178,19 +185,50 @@ fun SomnBottomBar(
                 .background(pillColor, pillShape)
                 .onSizeChanged { barWidthPx = it.width.toFloat() }
                 .pointerInput(count) {
-                    // Single gesture loop: selects immediately on first touch,
-                    // then keeps selecting as the finger crosses tab boundaries.
-                    // Rely on the nav layer's launchSingleTop to no-op repeats
-                    // rather than tracking selectedIndex here, since that
-                    // value can go stale inside a long-lived pointerInput
-                    // coroutine when it changes without `count` changing.
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         down.consume()
                         var idx = indexAt(down.position.x)
-                        pressedIndex = idx
-                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        onSelect(screens[idx])
+                        val downPosition = down.position
+                        var longPressActive = false
+
+                        // Hold detection. A normal tap must not flash the bubble or
+                        // start navigation while the finger is still down, which is
+                        // what made short tab taps look like a flicker. Sub-slop
+                        // jitter is ignored so holding still actually works.
+                        val deadline = SystemClock.uptimeMillis() + DOCK_LONG_PRESS_MS
+                        while (true) {
+                            val remaining = deadline - SystemClock.uptimeMillis()
+                            if (remaining <= 0) {
+                                longPressActive = true
+                                pressedIndex = idx
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                break
+                            }
+                            val event = withTimeoutOrNull(remaining) { awaitPointerEvent() }
+                            if (event == null) {
+                                longPressActive = true
+                                pressedIndex = idx
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                break
+                            }
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                // Short tap: commit on release, exactly once.
+                                change.consume()
+                                val tapped = indexAt(change.position.x)
+                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                onSelect(screens[tapped])
+                                pressedIndex = -1
+                                return@awaitEachGesture
+                            }
+                            change.consume()
+                            if ((change.position - downPosition).getDistance() > viewConfiguration.touchSlop) {
+                                // Dragging before the hold threshold: no bubble,
+                                // just track the finger until release.
+                                break
+                            }
+                        }
 
                         try {
                             var pointerUp = false
@@ -199,17 +237,22 @@ fun SomnBottomBar(
                                 val change = event.changes.firstOrNull { it.id == down.id }
                                 if (change == null || !change.pressed) {
                                     pointerUp = true
+                                    change?.consume()
                                 } else {
+                                    change.consume()
                                     val newIdx = indexAt(change.position.x)
                                     if (newIdx != idx) {
                                         idx = newIdx
-                                        pressedIndex = idx
-                                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                        onSelect(screens[idx])
+                                        if (longPressActive) {
+                                            // Bubble previews the tab; commit on release.
+                                            pressedIndex = idx
+                                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                        }
                                     }
-                                    change.consume()
                                 }
                             }
+                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            onSelect(screens[idx])
                         } finally {
                             // Guaranteed reset even if the gesture is cancelled
                             // (e.g. stolen by a parent scroll), so the bubble
@@ -220,6 +263,8 @@ fun SomnBottomBar(
                 },
         ) {
             screens.forEachIndexed { index, screen ->
+                val label = stringResource(screen.label)
+                val selectLabel = stringResource(R.string.nav_select, label)
                 val isSelected = index == selectedIndex
                 val isRider = index == bubbleRider
                 val tint by animateColorAsState(
@@ -237,10 +282,10 @@ fun SomnBottomBar(
                         .weight(1f)
                         .fillMaxSize()
                         .semantics(mergeDescendants = true) {
-                            contentDescription = screen.label
+                            contentDescription = label
                             role = Role.Tab
                             selected = isSelected
-                            onClick(label = "Select ${screen.label}") {
+                            onClick(label = selectLabel) {
                                 onSelect(screen)
                                 true
                             }
@@ -260,7 +305,17 @@ fun SomnBottomBar(
                             tint = tint,
                             modifier = Modifier.size(iconSizeAnim),
                         )
-                        Text(text = screen.label, fontSize = 11.sp, color = tint)
+                        // One line always: the bar height is fixed, and a longer
+                        // translated label ("Будильник", "Настройки") must not wrap
+                        // into a second line and push the icon off-centre.
+                        Text(
+                            text = label,
+                            fontSize = 11.sp,
+                            color = tint,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }

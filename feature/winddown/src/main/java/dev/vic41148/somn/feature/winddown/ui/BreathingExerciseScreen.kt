@@ -19,7 +19,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.vic41148.somn.feature.winddown.R
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -27,7 +29,7 @@ import kotlinx.coroutines.delay
 fun BreathingExerciseScreen(
     onBack: () -> Unit = {}
 ) {
-    var phase by remember { mutableStateOf("Breathe In") }
+    var phase by remember { mutableStateOf(0) }
     val haptic = LocalHapticFeedback.current
 
     val infiniteTransition = rememberInfiniteTransition(label = "breathing")
@@ -44,15 +46,15 @@ fun BreathingExerciseScreen(
     LaunchedEffect(Unit) {
         // 4-7-8 Breathing logic
         while (true) {
-            phase = "Breathe In" // 4 seconds
+            phase = 0 // 4 seconds
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             delay(4000)
             
-            phase = "Hold" // 7 seconds
+            phase = 1 // 7 seconds
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             delay(7000)
             
-            phase = "Exhale" // 8 seconds
+            phase = 2 // 8 seconds
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             delay(8000)
         }
@@ -61,10 +63,10 @@ fun BreathingExerciseScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Breathing Exercise") },
+                title = { Text(stringResource(R.string.breathing_exercise)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 }
             )
@@ -78,7 +80,7 @@ fun BreathingExerciseScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = phase,
+                text = when (phase) { 1 -> stringResource(R.string.hold); 2 -> stringResource(R.string.exhale); else -> stringResource(R.string.breathe_in) },
                 style = MaterialTheme.typography.displayMedium,
                 color = MaterialTheme.colorScheme.primary
             )

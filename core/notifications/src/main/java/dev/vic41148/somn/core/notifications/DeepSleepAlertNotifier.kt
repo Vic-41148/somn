@@ -18,8 +18,8 @@ class DeepSleepAlertNotifier @Inject constructor(
                 // session e2e caught it). Alerts must never share ids with FGS notifications.
                 id = 1004,
                 channelId = NotificationEngine.CHANNEL_ALERTS,
-                title = "Brain Detox Interrupted",
-                content = "Your deep sleep was below 10% last night. Deep sleep is critical for glymphatic clearance (brain detox)."
+                title = notificationEngine.text(R.string.notification_deep_sleep_title),
+                content = notificationEngine.text(R.string.notification_deep_sleep_content)
             )
         }
     }

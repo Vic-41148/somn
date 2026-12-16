@@ -1,5 +1,6 @@
 package dev.vic41148.somn.app.settings
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,10 +44,10 @@ fun LicensesScreen(onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Open source licenses") },
+                title = { Text(stringResource(R.string.licenses_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.licenses_back))
                     }
                 }
             )
@@ -64,8 +65,7 @@ fun LicensesScreen(onBack: () -> Unit) {
                     .weight(1f)
             )
             Text(
-                text = "YAMNet audio model by Google, Apache-2.0. Downloaded on request " +
-                    "(Settings → Experimental), checksum-verified, runs on-device.",
+                text = stringResource(R.string.licenses_yamnet),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(16.dp)

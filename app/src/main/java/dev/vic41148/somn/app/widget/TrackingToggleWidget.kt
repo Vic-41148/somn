@@ -1,5 +1,6 @@
 package dev.vic41148.somn.app.widget
 
+import dev.vic41148.somn.core.ui.localization.withAppLocale
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -51,6 +52,7 @@ class TrackingToggleWidget : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetId: Int
     ) {
+        val localized = context.withAppLocale()
         // Same-process read: a dead process means no live service, IDLE is correct.
         val tracking = SleepTrackingService.trackingState.value == TrackingState.TRACKING
 
@@ -68,12 +70,11 @@ class TrackingToggleWidget : AppWidgetProvider() {
         )
         views.setTextViewText(
             R.id.widget_toggle_label,
-            if (tracking) "Live" else "Sleep"
+            localized.getString(if (tracking) R.string.widget_toggle_live else R.string.widget_toggle_idle)
         )
         views.setTextViewText(
             R.id.widget_toggle_hint,
-            if (tracking) "Tracking now — tap to open"
-            else context.getString(R.string.widget_toggle_hint_idle)
+            localized.getString(if (tracking) R.string.widget_toggle_live_hint else R.string.widget_toggle_hint_idle)
         )
 
         val launch = Intent(context, MainActivity::class.java).apply {

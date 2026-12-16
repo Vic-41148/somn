@@ -1,5 +1,7 @@
 package dev.vic41148.somn.app.widget
 
+import dev.vic41148.somn.core.ui.localization.formatClock
+import dev.vic41148.somn.core.ui.localization.withAppLocale
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -64,8 +66,10 @@ class AlarmGlanceWidget : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetId: Int
     ) {
+        val localized = context.withAppLocale()
         widgetScope.launch {
             val views = RemoteViews(context.packageName, R.layout.widget_alarm_glance)
+            views.setTextViewText(R.id.widget_alarm_title, localized.getString(R.string.widget_alarm_title))
             try {
                 val entryPoint = EntryPointAccessors.fromApplication(
                     context.applicationContext,
@@ -75,24 +79,26 @@ class AlarmGlanceWidget : AppWidgetProvider() {
                 if (next == null) {
                     views.setTextViewText(
                         R.id.widget_alarm_time,
-                        context.getString(R.string.widget_alarm_none)
+                        localized.getString(R.string.widget_alarm_none)
                     )
                     views.setTextViewText(
                         R.id.widget_alarm_window,
-                        context.getString(R.string.widget_alarm_none_hint)
+                        localized.getString(R.string.widget_alarm_none_hint)
                     )
                 } else {
-                    views.setTextViewText(R.id.widget_alarm_time, next.alarm.timeFormatted)
+                    val locale = localized.resources.configuration.locales[0]
+                    val alarmTime = formatClock(next.alarm.hour, next.alarm.minute, locale)
+                    views.setTextViewText(R.id.widget_alarm_time, alarmTime)
                     views.setTextViewText(
                         R.id.widget_alarm_window,
-                        windowLabel(next)
+                        windowLabel(localized, next, alarmTime)
                     )
                 }
             } catch (e: Exception) {
                 views.setTextViewText(R.id.widget_alarm_time, "--")
                 views.setTextViewText(
                     R.id.widget_alarm_window,
-                    context.getString(R.string.widget_no_data)
+                    localized.getString(R.string.widget_no_data)
                 )
             }
 
@@ -123,8 +129,8 @@ class AlarmGlanceWidget : AppWidgetProvider() {
             return NextAlarm(next, isToday, trigger.timeInMillis)
         }
 
-        private fun dayLabel(next: NextAlarm): String {
-            if (next.isToday) return "Today"
+        private fun dayLabel(context: Context, next: NextAlarm): String {
+            if (next.isToday) return context.getString(R.string.widget_today)
             val trigger = java.util.Calendar.getInstance()
                 .apply { timeInMillis = next.triggerMillis }
             val tomorrow = java.util.Calendar.getInstance()
@@ -133,28 +139,23 @@ class AlarmGlanceWidget : AppWidgetProvider() {
                 tomorrow.get(java.util.Calendar.YEAR) &&
                 trigger.get(java.util.Calendar.DAY_OF_YEAR) ==
                 tomorrow.get(java.util.Calendar.DAY_OF_YEAR)
-            return if (isTomorrow) "Tomorrow"
-            else java.text.SimpleDateFormat("EEE", java.util.Locale.getDefault())
+            return if (isTomorrow) context.getString(R.string.widget_tomorrow)
+            else java.text.SimpleDateFormat("EEE", context.resources.configuration.locales[0])
                 .format(java.util.Date(next.triggerMillis))
         }
 
-        fun windowLabel(next: NextAlarm): String {
+        private fun windowLabel(context: Context, next: NextAlarm, alarmTime: String): String {
             val start = (next.alarm.hour * 60 + next.alarm.minute -
                 next.alarm.wakeWindowMinutes + 1440) % 1440
-            val day = dayLabel(next)
+            val day = dayLabel(context, next)
+            val startTime = formatClock(start / 60, start % 60, context.resources.configuration.locales[0])
             val label = next.alarm.label.ifBlank { null }
             return buildString {
-                append("$day · ${formatClock(start)} – ${next.alarm.timeFormatted}")
+                append("$day · $startTime – $alarmTime")
                 if (label != null) append(" · $label")
             }
         }
 
-        fun formatClock(totalMinutes: Int): String {
-            val wrapped = ((totalMinutes % 1440) + 1440) % 1440
-            val h24 = wrapped / 60
-            val h = if (h24 % 12 == 0) 12 else h24 % 12
-            return "%d:%02d %s".format(h, wrapped % 60, if (h24 < 12) "AM" else "PM")
-        }
 
     }
 }

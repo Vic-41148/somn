@@ -6,6 +6,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import dev.vic41148.somn.feature.alarm.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -70,7 +72,7 @@ class MathCaptchaTask : CaptchaTask {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = "Solve to dismiss the alarm",
+                text = stringResource(R.string.solve_to_dismiss),
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.primary
             )
@@ -87,7 +89,7 @@ class MathCaptchaTask : CaptchaTask {
                     userInput = it
                     error = null 
                 },
-                label = { Text("Result") },
+                label = { Text(stringResource(R.string.result)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.width(200.dp),
                 isError = error != null
@@ -114,7 +116,7 @@ class MathCaptchaTask : CaptchaTask {
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Submit")
+                Text(stringResource(R.string.submit))
             }
         }
     }

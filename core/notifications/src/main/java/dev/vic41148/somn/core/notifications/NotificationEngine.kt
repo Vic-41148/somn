@@ -1,11 +1,13 @@
 package dev.vic41148.somn.core.notifications
 
+import dev.vic41148.somn.core.ui.localization.withAppLocale
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -27,26 +29,26 @@ class NotificationEngine @Inject constructor(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val alertsChannel = NotificationChannel(
                 CHANNEL_ALERTS,
-                "Health Alerts",
+                context.withAppLocale().getString(R.string.channel_alerts_name),
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Critical alerts like PPDRisk or Deep Sleep Deficit"
+                description = context.withAppLocale().getString(R.string.channel_alerts_description)
             }
 
             val reportsChannel = NotificationChannel(
                 CHANNEL_REPORTS,
-                "Weekly Reports",
+                context.withAppLocale().getString(R.string.channel_reports_name),
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Weekly sleep summaries and habit insights"
+                description = context.withAppLocale().getString(R.string.channel_reports_description)
             }
 
             val remindersChannel = NotificationChannel(
                 CHANNEL_REMINDERS,
-                "Habit Reminders",
+                context.withAppLocale().getString(R.string.channel_reminders_name),
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Gentle reminders for wind-down and habits"
+                description = context.withAppLocale().getString(R.string.channel_reminders_description)
             }
 
             notificationManager.createNotificationChannels(
@@ -88,6 +90,9 @@ class NotificationEngine @Inject constructor(
 
         notificationManager.notify(id, builder.build())
     }
+
+    fun text(@StringRes resourceId: Int, vararg formatArgs: Any): String =
+        context.withAppLocale().getString(resourceId, *formatArgs)
 
     companion object {
         const val CHANNEL_ALERTS = "somn_alerts_channel"

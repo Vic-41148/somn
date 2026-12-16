@@ -23,6 +23,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -31,12 +32,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import dev.vic41148.somn.feature.analytics.ManualSessionViewModel
+import dev.vic41148.somn.feature.analytics.R
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -44,8 +48,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Calendar
 import java.util.Locale
-
-private val dateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d 'at' h:mm a", Locale.getDefault())
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,7 +86,7 @@ fun ManualSessionScreen(
         topBar = {
             TopAppBar(
                 windowInsets = WindowInsets(0, 0, 0, 0),
-                title = { Text("Add Manual Entry") },
+                title = { Text(stringResource(R.string.add_manual_entry_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
@@ -102,7 +104,7 @@ fun ManualSessionScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = "Add a missed night",
+                text = "Add a missed night".localized(),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
@@ -110,9 +112,9 @@ fun ManualSessionScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "You forgot to start tracking. Enter the best times you remember. " +
+                text = ("You forgot to start tracking. Enter the best times you remember. " +
                     "The app stores only the bed and wake times. It has no sensor data. " +
-                    "It estimates the score from duration alone.",
+                    "It estimates the score from duration alone.").localized(),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -121,7 +123,7 @@ fun ManualSessionScreen(
             Spacer(modifier = Modifier.height(32.dp))
 
             Text(
-                text = "Bed time",
+                text = "Bed time".localized(),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
@@ -136,7 +138,7 @@ fun ManualSessionScreen(
             Spacer(modifier = Modifier.height(24.dp))
 
             Text(
-                text = "Wake time",
+                text = "Wake time".localized(),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
@@ -151,7 +153,7 @@ fun ManualSessionScreen(
             Spacer(modifier = Modifier.height(24.dp))
 
             Text(
-                text = when {
+                text = (when {
                     isValid -> "Duration: ${durationMinutes / 60}h ${durationMinutes % 60}m"
                     wakeMillis > System.currentTimeMillis() ->
                         "Wake time cannot be in the future."
@@ -159,7 +161,7 @@ fun ManualSessionScreen(
                         "Wake time must be at least 15 minutes after the bed time."
                     else ->
                         "A manual night cannot be longer than 24 hours."
-                },
+                }).localized(),
                 style = MaterialTheme.typography.titleMedium,
                 color = if (isValid) {
                     MaterialTheme.colorScheme.primary
@@ -177,13 +179,13 @@ fun ManualSessionScreen(
                     .fillMaxWidth()
                     .height(56.dp)
             ) {
-                Text("Add Session")
+                Text(stringResource(R.string.add_session))
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
             Text(
-                text = "The night appears in History and Trends like any other session.",
+                text = "The night appears in History and Trends like any other session.".localized(),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -199,6 +201,13 @@ private fun DateTimeField(
     onPicked: (Long) -> Unit
 ) {
     val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0]
+    val dateTimeFormatter = remember(locale) {
+        DateTimeFormatter.ofPattern(
+            if (locale.language == "ru") "EEE, d MMM, HH:mm" else "EEE, MMM d 'at' h:mm a",
+            locale
+        )
+    }
 
     OutlinedButton(
         onClick = {
