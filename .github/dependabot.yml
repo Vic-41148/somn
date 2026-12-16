@@ -4,7 +4,6 @@ updates:
   # Alerts open automatically on vulnerable versions; triage them, don't ignore them.
   - package-ecosystem: "gradle"
     directory: "/"
-    target-branch: "dev"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 10
@@ -44,6 +43,5 @@ updates:
         versions: ["> 1.0.1"]
   - package-ecosystem: "github-actions"
     directory: "/"
-    target-branch: "dev"
     schedule:
       interval: "weekly"
