@@ -1,5 +1,7 @@
 package dev.vic41148.somn.core.domain.model
 
+import java.util.Locale
+
 /**
  * Seasonal sleep pattern analysis. Detects winter hypersomnia and summer insomnia,
  * manifestations of Seasonal Affective Disorder and circadian disruption caused by
@@ -24,10 +26,15 @@ data class SeasonalAnalysis(
      */
     val currentTrend: SeasonalTrend?,
     /** Education or contextual insight, or null if no data. */
-    val insight: String?
+    val insight: String?,
+    /** Russian counterpart, generated next to [insight] so the UI never shows English. */
+    val russianInsight: String? = insight
 ) {
     /** Whether there is enough data across seasons to draw conclusions. */
     val hasMultiSeasonData: Boolean get() = seasonalPatterns.size >= 2
+
+    fun insightFor(locale: Locale): String? =
+        if (locale.language == "ru") russianInsight ?: insight else insight
 }
 
 /**
@@ -52,8 +59,13 @@ data class SeasonalTrend(
     /** How much current season avg duration differs from annual avg, in minutes. */
     val durationDeltaMinutes: Float,
     /** Plain-language explanation with science context. */
-    val insight: String
-)
+    val insight: String,
+    /** Russian counterpart of [insight]. */
+    val russianInsight: String = insight
+) {
+    fun insightFor(locale: Locale): String =
+        if (locale.language == "ru") russianInsight else insight
+}
 
 /**
  * Seasons mapped to months (Northern Hemisphere default).

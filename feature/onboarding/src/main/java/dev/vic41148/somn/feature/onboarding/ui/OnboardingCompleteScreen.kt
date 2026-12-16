@@ -51,7 +51,7 @@ fun OnboardingCompleteScreen(
         Spacer(modifier = Modifier.height(24.dp))
 
         Text(
-            text = stringResource(R.string.onboarding_you_are_all_set),
+            text = stringResource(R.string.all_set),
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold
         )
@@ -59,7 +59,7 @@ fun OnboardingCompleteScreen(
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = stringResource(R.string.onboarding_we_personalized_your_sleep_tracking_for_your_biology),
+            text = stringResource(R.string.personalized_tracking),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
@@ -113,7 +113,7 @@ fun OnboardingCompleteScreen(
                 )
             } else {
                 Text(
-                    text = stringResource(R.string.onboarding_start_tracking),
+                    text = stringResource(R.string.start_tracking),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )

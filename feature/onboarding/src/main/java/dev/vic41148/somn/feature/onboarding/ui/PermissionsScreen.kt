@@ -48,10 +48,10 @@ fun PermissionsScreen(
     onNext: () -> Unit,
     onBack: () -> Unit
 ) {
-    val permission_notifications = stringResource(R.string.ko_review_perm_notifications)
-    val permission_notifications_body = stringResource(R.string.ko_review_perm_notifications_body)
-    val permission_mic = stringResource(R.string.ko_review_perm_mic)
-    val permission_mic_body = stringResource(R.string.ko_review_perm_mic_body)
+    val permission_notifications = stringResource(R.string.notifications)
+    val permission_notifications_body = stringResource(R.string.notifications_description)
+    val permission_mic = stringResource(R.string.microphone_optional)
+    val permission_mic_body = stringResource(R.string.microphone_description)
     val permissions = remember(permission_notifications, permission_notifications_body, permission_mic, permission_mic_body) {
         buildList {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -119,7 +119,7 @@ fun PermissionsScreen(
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = stringResource(R.string.onboarding_permissions),
+            text = stringResource(R.string.permissions),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
@@ -127,7 +127,7 @@ fun PermissionsScreen(
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = stringResource(R.string.ko_review_we_need_a_few_permissions_to_track_your_sleep_accurately_we_proce),
+            text = stringResource(R.string.permissions_intro),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -149,7 +149,7 @@ fun PermissionsScreen(
                     // it is the only indicator of grant status. item.title/description never say
                     // whether the permission was actually granted, so a screen reader user had no
                     // way to tell which permissions still needed granting.
-                    contentDescription = if (isGranted) stringResource(R.string.ko_review_1_s_granted, item.title) else stringResource(R.string.ko_review_1_s_not_granted, item.title),
+                    contentDescription = if (isGranted) stringResource(R.string.permission_granted, item.title) else stringResource(R.string.permission_not_granted, item.title),
                     tint = if (isGranted) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -176,7 +176,7 @@ fun PermissionsScreen(
             },
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text(stringResource(R.string.onboarding_grant_permissions))
+            Text(stringResource(R.string.grant_permissions))
         }
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -188,7 +188,7 @@ fun PermissionsScreen(
                 .fillMaxWidth()
                 .padding(bottom = 24.dp)
         ) {
-            Text(stringResource(R.string.onboarding_continue))
+            Text(stringResource(R.string.continue_action))
         }
     }
 }

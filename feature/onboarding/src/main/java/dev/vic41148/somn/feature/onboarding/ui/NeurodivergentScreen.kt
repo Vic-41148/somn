@@ -52,7 +52,7 @@ fun NeurodivergentScreen(
                 .verticalScroll(rememberScrollState())
         ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.onboarding_back))
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -83,7 +83,7 @@ fun NeurodivergentScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = stringResource(R.string.onboarding_adhd_mode),
+                    text = stringResource(R.string.adhd_mode),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -161,7 +161,7 @@ fun NeurodivergentScreen(
             horizontalArrangement = Arrangement.End
         ) {
             Button(onClick = onNext) {
-                Text(stringResource(R.string.onboarding_continue))
+                Text(stringResource(R.string.continue_action))
             }
         }
     }

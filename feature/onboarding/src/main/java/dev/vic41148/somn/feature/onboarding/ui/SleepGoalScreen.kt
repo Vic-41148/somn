@@ -51,13 +51,13 @@ fun SleepGoalScreen(
                 .verticalScroll(rememberScrollState())
         ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.onboarding_back))
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = stringResource(R.string.onboarding_sleep_goal),
+            text = stringResource(R.string.sleep_goal),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
@@ -126,7 +126,7 @@ fun SleepGoalScreen(
             horizontalArrangement = Arrangement.End
         ) {
             Button(onClick = onNext) {
-                Text(stringResource(R.string.onboarding_continue))
+                Text(stringResource(R.string.continue_action))
             }
         }
     }

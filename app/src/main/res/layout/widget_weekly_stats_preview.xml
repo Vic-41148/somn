@@ -72,7 +72,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="6h 58m avg"
+                android:text="@string/widget_preview_weekly"
                 android:textSize="15sp"
                 android:textColor="@color/widget_title"
                 android:textStyle="bold" />
@@ -80,14 +80,14 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="6 nights tracked"
+                android:text="@string/widget_preview_count"
                 android:textSize="12sp"
                 android:textColor="@color/widget_insight" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Best 88"
+                android:text="@string/widget_preview_best"
                 android:textSize="12sp"
                 android:textColor="@color/widget_insight" />
 

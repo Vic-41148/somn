@@ -13,8 +13,8 @@ class HormonalPhaseNotifier @Inject constructor(
             notificationEngine.showNotification(
                 id = 1003,
                 channelId = NotificationEngine.CHANNEL_REPORTS,
-                title = "Luteal Phase Alert",
-                content = "You are entering the luteal phase. Progesterone levels may raise your core body temperature and fragment your sleep architecture. Keep your room cool."
+                title = notificationEngine.text(R.string.notification_luteal_title),
+                content = notificationEngine.text(R.string.notification_luteal_content)
             )
         }
     }

@@ -89,7 +89,7 @@ You don't have to write Kotlin to help:
 git clone https://github.com/Vic-41148/somn.git
 cd somn
 ./gradlew assembleStandaloneDebug   # debug APK (standalone channel)
-./gradlew testStandaloneDebugUnitTest testDebugUnitTest   # full unit-test suite (412)
+./gradlew testStandaloneDebugUnitTest testDebugUnitTest   # full unit-test suite (416)
 ./gradlew lintStandaloneDebug       # Android Lint
 ```
 
@@ -150,12 +150,13 @@ git checkout -b feature/my-feature upstream/dev
 git add .
 git commit -m "feat(tracking): add widget summary of last night's sleep"
 
-# 5. Push and open a pull request against the dev branch
+# 5. Push and open a pull request against main
 git push -u origin feature/my-feature
 ```
 
-Then open a pull request **against `dev`** (not `main`). `dev` is where
-integration happens; `main` is reserved for releases.
+Then open a pull request **against `main`**. `main` is both the integration
+and the release branch: every change lands there by pull request, and releases
+are tags cut from it.
 
 ### Commit message style
 
@@ -191,7 +192,7 @@ to maintain.
    store changelog under `fastlane/metadata/android/en-US/changelogs/` as
    `<versionCode>.txt` (for example `2000.txt`).
 3. Run the release preflight: `scripts/run-release-preflight.sh`.
-4. Merge `dev` into `main`, then push the tag from `main` (for example
+4. Land the release changes on `main` through a pull request, then push the tag from `main` (for example
    `git push origin v0.2.0`). The workflow builds, signs, attaches
    `Somn-<tag>.apk` + `SHA256SUMS.txt`, and fills the release body from the
    matching `CHANGELOG.md` section. If no section matches the tag, the workflow
@@ -199,20 +200,27 @@ to maintain.
 
 ## Branch protection & CI
 
-Both `main` and `dev` are protected on GitHub:
+`main` is protected on GitHub:
 
 - **Direct pushes are blocked for non-admins.** All changes land via pull
-  requests.
-- **One approval is required** before a pull request from a non-admin can merge
-  (the maintainer will review and merge it for you).
+  requests, which the maintainer reviews and merges for you.
+- **Commits must be signed.** Branch protection on `main` requires verified
+  signatures (GPG or SSH), so sign your commits. Unsigned commits cannot merge
+  through the normal path.
 - **CI must pass.** The following checks run on every PR and must be green:
   - `Build, test & lint` — `assembleStandaloneDebug`, unit tests, and Android Lint. The
     unit-test step also fails if the test count advertised in this file or in
     README.md no longer matches the suite total
   - `Privacy guardrails` — automated checks that protect the privacy promises
     (details below)
+  - `Changelog kept in sync` — a commit that touches `app/`, `feature/`,
+    `core/` or `build-logic/` must change `CHANGELOG.md` in the same commit
+  - `Secrets scan` — fails the build if anything key- or token-shaped appears
+    in the history reachable from the branch
   - `Style guardrails` — fails the build if emoji appear anywhere in tracked
     source or docs (see the no-emoji rule under code style below)
+  - `Dependency Review` — fails the build if a new dependency carries a known
+    vulnerable version
 - **Branches must be up to date** before merging, and **force pushes** are
   blocked on protected branches.
 
@@ -246,7 +254,7 @@ Every pull request is expected to keep the test suite green:
 ./gradlew testStandaloneDebugUnitTest testDebugUnitTest
 ```
 
-The suite currently runs 412 unit tests — a number enforced by CI: if you add
+The suite currently runs 416 unit tests — a number enforced by CI: if you add
 or remove a test, update this line and the count in README.md in the same PR,
 or the build fails. If you add a feature, add tests for it — especially for
 pure logic like scoring, classification, and parsing. Pure functions with

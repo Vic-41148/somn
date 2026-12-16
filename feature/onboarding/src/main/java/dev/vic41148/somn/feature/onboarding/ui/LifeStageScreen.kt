@@ -73,13 +73,13 @@ fun LifeStageScreen(
             .verticalScroll(rememberScrollState())
     ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.onboarding_back))
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = stringResource(R.string.onboarding_life_stage),
+            text = stringResource(R.string.life_stage),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
@@ -224,7 +224,7 @@ fun LifeStageScreen(
             horizontalArrangement = Arrangement.End
         ) {
             Button(onClick = onNext) {
-                Text(stringResource(R.string.onboarding_continue))
+                Text(stringResource(R.string.continue_action))
             }
         }
 

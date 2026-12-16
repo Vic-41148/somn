@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_folder_not_writable">В папку резервных копий нельзя записывать.</string>
+    <string name="backup_database_missing">Файл базы данных отсутствует.</string>
+    <string name="backup_encrypted_not_written">Зашифрованная резервная копия не была записана.</string>
+    <string name="backup_not_written">Резервная копия не была записана.</string>
+    <string name="backup_preferences_not_written">Резервная копия настроек не была записана.</string>
+    <string name="backup_file_too_large">Размер файла резервной копии больше ожидаемого.</string>
+    <string name="backup_file_open_failed">Не удалось открыть файл резервной копии.</string>
+    <string name="backup_passphrase_required">Эта резервная копия зашифрована. Введите кодовую фразу восстановления.</string>
+    <string name="backup_legacy_device_key">Эта резервная копия зашифрована ключом, привязанным к устройству, из старой версии Somn. Её можно восстановить только на устройстве, на котором она была создана. Ключ восстановления не поможет открыть её.</string>
+    <string name="backup_invalid">Этот файл не является читаемой резервной копией Somn.</string>
+    <string name="backup_integrity_failed">Проверка целостности резервной копии не пройдена, восстановление отменено.</string>
+    <string name="restore_failed">Не удалось восстановить данные.</string>
+</resources>

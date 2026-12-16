@@ -25,13 +25,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 
 @Composable
 fun BirthDateScreen(
@@ -41,6 +41,8 @@ fun BirthDateScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val appLocale = LocalConfiguration.current.locales[0]
+    val dateFormatter = DateTimeFormatter.ofPattern("d MMMM yyyy", appLocale)
 
     // Body scrolls, footer stays pinned. This was one unscrollable Column. A weight(1f) Spacer
     // held the footer down. This worked until the content above outgrew the viewport (a large
@@ -58,7 +60,7 @@ fun BirthDateScreen(
                 .verticalScroll(rememberScrollState())
         ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.onboarding_back))
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -97,7 +99,7 @@ fun BirthDateScreen(
                 .height(56.dp)
         ) {
             Text(
-                text = selectedDate?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG))
+                text = selectedDate?.format(dateFormatter)
                     ?: stringResource(R.string.onboarding_birth_date_prompt),
                 style = MaterialTheme.typography.titleMedium
             )
@@ -131,7 +133,7 @@ fun BirthDateScreen(
                 onClick = onNext,
                 enabled = selectedDate != null
             ) {
-                Text(stringResource(R.string.onboarding_continue))
+                Text(stringResource(R.string.continue_action))
             }
         }
     }

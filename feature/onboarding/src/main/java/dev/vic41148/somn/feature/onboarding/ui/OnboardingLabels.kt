@@ -32,7 +32,7 @@ internal val Chronotype.labelResource: Int
         Chronotype.UNKNOWN -> R.string.onboarding_chronotype_unknown
         Chronotype.DEFINITE_MORNING -> R.string.onboarding_chronotype_definite_morning
         Chronotype.MODERATE_MORNING -> R.string.onboarding_chronotype_moderate_morning
-        Chronotype.INTERMEDIATE -> R.string.onboarding_chronotype_intermediate
+        Chronotype.INTERMEDIATE -> R.string.chronotype_intermediate
         Chronotype.MODERATE_EVENING -> R.string.onboarding_chronotype_moderate_evening
         Chronotype.DEFINITE_EVENING -> R.string.onboarding_chronotype_definite_evening
     }

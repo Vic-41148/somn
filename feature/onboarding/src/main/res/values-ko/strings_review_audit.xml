@@ -1,10 +1,3 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="ko_review_1_s_granted">%1$s 권한 허용됨</string>
-    <string name="ko_review_1_s_not_granted">%1$s 권한 허용 안 됨</string>
-    <string name="ko_review_perm_mic">마이크(선택)</string>
-    <string name="ko_review_perm_mic_body">코골이 감지, 잠꼬대 녹음, 호흡 분석에 사용해요. 마이크는 방 안의 소리도 함께 녹음해요. 침대나 방을 함께 쓰는 사람이 있다면 녹음 중임을 알려주세요.</string>
-    <string name="ko_review_perm_notifications">알림</string>
-    <string name="ko_review_perm_notifications_body">취침 알림, 아침 수면 요약, 수면 분석 정보를 알려드려요.</string>
-    <string name="ko_review_we_need_a_few_permissions_to_track_your_sleep_accurately_we_proce">수면을 정확히 기록하려면 몇 가지 권한이 필요해요. 모든 데이터는 기기에서 처리돼요.</string>
 </resources>

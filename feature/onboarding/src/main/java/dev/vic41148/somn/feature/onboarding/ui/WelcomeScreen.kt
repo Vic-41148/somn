@@ -52,7 +52,7 @@ fun WelcomeScreen(onNext: () -> Unit) {
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = stringResource(R.string.onboarding_intro),
+            text = stringResource(R.string.welcome_tagline),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
@@ -61,7 +61,7 @@ fun WelcomeScreen(onNext: () -> Unit) {
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = stringResource(R.string.onboarding_copy_we_will_ask_a_few_questions_to_personalize_your_experience_your_data_stays_on_your_device_always),
+            text = stringResource(R.string.welcome_privacy),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
@@ -79,7 +79,7 @@ fun WelcomeScreen(onNext: () -> Unit) {
             )
         ) {
             Text(
-                text = stringResource(R.string.onboarding_get_started),
+                text = stringResource(R.string.get_started),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )

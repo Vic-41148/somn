@@ -1,0 +1,20 @@
+<resources>
+    <string name="winddown_toolkit">Wind-Down Toolkit</string>
+    <string name="back">Back</string>
+    <string name="winddown_intro">Exercises to settle your mind before bed</string>
+    <string name="breathing_exercise">Breathing Exercise</string>
+    <string name="breathing_exercise_478">Breathing Exercise (4-7-8)</string>
+    <string name="breathing_description">Breathe in for 4 seconds, hold for 7, exhale for 8</string>
+    <string name="breathe_in">Breathe In</string>
+    <string name="hold">Hold</string>
+    <string name="exhale">Exhale</string>
+    <string name="cognitive_dump">Cognitive Dump</string>
+    <string name="cognitive_description">Write the loop. Then release it.</string>
+    <string name="cognitive_intro">Enter any lingering thoughts or worries. The app saves nothing permanently. The entry leaves your mind for now.</string>
+    <string name="cognitive_placeholder">What is on your mind?</string>
+    <string name="let_it_go">Let it go</string>
+    <string name="adhd_cooldown">ADHD Cooldown</string>
+    <string name="adhd_description">Break hyperfocus with a tap-through pattern</string>
+    <string name="disengage_hyperfocus">Disengage Hyperfocus</string>
+    <string name="adhd_instruction">Tap the pattern to break cognitive loops.</string>
+</resources>

@@ -27,7 +27,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.vic41148.somn.feature.winddown.R
 
 /**
  * Landing screen for the wind-down exercises. These are actions the user performs, not
@@ -45,10 +47,10 @@ fun WindDownToolkitScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Wind-Down Toolkit") },
+                title = { Text(stringResource(R.string.winddown_toolkit)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 }
             )
@@ -62,7 +64,7 @@ fun WindDownToolkitScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Exercises to settle your mind before bed",
+                text = stringResource(R.string.winddown_intro),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -70,20 +72,20 @@ fun WindDownToolkitScreen(
 
             WindDownRow(
                 icon = Icons.Filled.SelfImprovement,
-                title = "Breathing Exercise (4-7-8)",
-                subtitle = "The breath follows a box: 4s in, 7s hold, 8s out",
+                title = stringResource(R.string.breathing_exercise_478),
+                subtitle = stringResource(R.string.breathing_description),
                 onClick = onNavigateToBreathing
             )
             WindDownRow(
                 icon = Icons.Filled.Edit,
-                title = "Cognitive Dump",
-                subtitle = "Write the loop. Then release it.",
+                title = stringResource(R.string.cognitive_dump),
+                subtitle = stringResource(R.string.cognitive_description),
                 onClick = onNavigateToCognitiveWindDown
             )
             WindDownRow(
                 icon = Icons.Filled.Psychology,
-                title = "ADHD Cooldown",
-                subtitle = "Break hyperfocus with a tap-through pattern",
+                title = stringResource(R.string.adhd_cooldown),
+                subtitle = stringResource(R.string.adhd_description),
                 onClick = onNavigateToADHDCooldown
             )
         }

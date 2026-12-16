@@ -166,7 +166,7 @@ cd somn
 
 The APK lands at `app/build/outputs/apk/standalone/debug/app-standalone-debug.apk`.
 Build flavors, the JDK-path override, tests, lint and demo-data seeding are all covered
-in [CONTRIBUTING.md](CONTRIBUTING.md). The full suite (# 412 unit tests) must stay green —
+in [CONTRIBUTING.md](CONTRIBUTING.md). The full suite (# 416 unit tests) must stay green —
 CI enforces the count quoted here and there.
 
 ---
@@ -177,7 +177,7 @@ Contributions are welcome. This is an early-stage project — see the
 [open issues](https://github.com/Vic-41148/somn/issues) for what is next.
 
 Read [**CONTRIBUTING.md**](CONTRIBUTING.md) first. It covers how to build the project, how
-to open a pull request against `dev`, which CI checks must pass, and the coding and privacy
+to open a pull request against `main`, which CI checks must pass, and the coding and privacy
 conventions of the project.
 
 Quick start:
@@ -185,7 +185,7 @@ Quick start:
 1. Fork the repo
 2. Create a feature branch (`git checkout -b feature/my-feature`)
 3. Commit your changes
-4. Push and open a PR against `dev`
+4. Push and open a PR against `main`
 
 ---
 

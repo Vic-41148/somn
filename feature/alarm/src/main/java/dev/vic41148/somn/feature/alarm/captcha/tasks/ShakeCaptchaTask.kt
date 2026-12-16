@@ -6,6 +6,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import dev.vic41148.somn.feature.alarm.R
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.vic41148.somn.core.audio.sensor.AccelerometerCollector
@@ -72,7 +74,7 @@ class ShakeCaptchaTask : CaptchaTask {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = "Shake your phone hard!",
+                text = stringResource(R.string.shake_hard),
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.primary
             )
@@ -85,7 +87,7 @@ class ShakeCaptchaTask : CaptchaTask {
             )
             Spacer(modifier = Modifier.height(24.dp))
             Text(
-                text = "${(progress * 100).toInt()}% Done",
+                text = stringResource(R.string.done_percent, (progress * 100).toInt()),
                 style = MaterialTheme.typography.bodyLarge
             )
         }

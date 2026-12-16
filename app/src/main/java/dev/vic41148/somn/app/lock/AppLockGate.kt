@@ -1,5 +1,7 @@
 package dev.vic41148.somn.app.lock
 
+import androidx.compose.ui.res.stringResource
+import dev.vic41148.somn.app.R
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.layout.Arrangement
@@ -89,8 +91,8 @@ fun AppLockGate(
     }
     val promptInfo = remember {
         BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Unlock Somn")
-            .setSubtitle("Confirm it is you to see your sleep data")
+            .setTitle(activity.getString(R.string.lock_prompt))
+            .setSubtitle(activity.getString(R.string.lock_subtitle))
             .setAllowedAuthenticators(
                 BiometricManager.Authenticators.BIOMETRIC_STRONG or
                     BiometricManager.Authenticators.DEVICE_CREDENTIAL
@@ -110,13 +112,13 @@ fun AppLockGate(
         verticalArrangement = Arrangement.Center
     ) {
         Text(
-            text = "Somn is locked",
+            text = stringResource(R.string.lock_title),
             style = MaterialTheme.typography.headlineSmall,
             textAlign = TextAlign.Center
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = error ?: "Unlock with biometrics or your device PIN, pattern, or password.",
+            text = error ?: stringResource(R.string.lock_details),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
@@ -126,7 +128,7 @@ fun AppLockGate(
             error = null
             prompt.authenticate(promptInfo)
         }) {
-            Text("Unlock")
+            Text(stringResource(R.string.lock_unlock))
         }
     }
 }

@@ -1,5 +1,7 @@
 package dev.vic41148.somn.core.domain.model
 
+import java.util.Locale
+
 /**
  * Represents a sleep score with transparent biological adjustments.
  *
@@ -10,8 +12,13 @@ data class SleepScoreAdjustment(
     val rawScore: Int,
     val adjustedScore: Int,
     val adjustmentReasons: List<AdjustmentReason>,
-    val explanation: String
+    val explanation: String,
+    /** Russian summary, generated alongside [explanation]. */
+    val russianExplanation: String = explanation
 ) {
+    fun explanationFor(locale: Locale): String =
+        if (locale.language == "ru") russianExplanation else explanation
+
     /** Whether the score was adjusted at all. */
     val hasAdjustments: Boolean get() = adjustmentReasons.isNotEmpty()
 

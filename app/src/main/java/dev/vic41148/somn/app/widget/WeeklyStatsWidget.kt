@@ -1,5 +1,6 @@
 package dev.vic41148.somn.app.widget
 
+import dev.vic41148.somn.core.ui.localization.withAppLocale
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -63,8 +64,10 @@ class WeeklyStatsWidget : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetId: Int
     ) {
+        val localized = context.withAppLocale()
         widgetScope.launch {
             val views = RemoteViews(context.packageName, R.layout.widget_weekly_stats)
+            views.setTextViewText(R.id.widget_weekly_title, localized.getString(R.string.widget_weekly_title))
             try {
                 val entryPoint = EntryPointAccessors.fromApplication(
                     context.applicationContext,
@@ -87,19 +90,19 @@ class WeeklyStatsWidget : AppWidgetProvider() {
                     )
                     views.setTextViewText(
                         R.id.widget_weekly_avg,
-                        "${DailyStatsWidget.formatDuration(avgMinutes)} avg"
+                        localized.getString(R.string.widget_weekly_average, DailyStatsWidget.formatDuration(localized, avgMinutes))
                     )
                     val nights = sessions.size
                     views.setTextViewText(
                         R.id.widget_weekly_nights,
-                        "$nights night${if (nights == 1) "" else "s"} tracked"
+                        localized.getString(R.string.widget_weekly_count, nights)
                     )
-                    views.setTextViewText(R.id.widget_weekly_best, "Best $best")
+                    views.setTextViewText(R.id.widget_weekly_best, localized.getString(R.string.widget_weekly_best, best))
                 } else {
                     views.setTextViewText(R.id.widget_weekly_score, "--")
                     views.setTextViewText(
                         R.id.widget_weekly_avg,
-                        context.getString(R.string.widget_no_data)
+                        localized.getString(R.string.widget_no_data)
                     )
                     views.setTextViewText(R.id.widget_weekly_nights, "")
                     views.setTextViewText(R.id.widget_weekly_best, "")
@@ -108,7 +111,7 @@ class WeeklyStatsWidget : AppWidgetProvider() {
                 views.setTextViewText(R.id.widget_weekly_score, "--")
                 views.setTextViewText(
                     R.id.widget_weekly_avg,
-                    context.getString(R.string.widget_no_data)
+                    localized.getString(R.string.widget_no_data)
                 )
                 views.setTextViewText(R.id.widget_weekly_nights, "")
                 views.setTextViewText(R.id.widget_weekly_best, "")

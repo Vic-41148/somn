@@ -50,52 +50,52 @@ private data class MeqOption(
 
 private val meqQuestions = listOf(
     MeqQuestion(
-        question = R.string.onboarding_chronotype_question_1,
+        question = R.string.meq_q1,
         options = listOf(
-            MeqOption(R.string.onboarding_chronotype_option_1, 5),
-            MeqOption(R.string.onboarding_chronotype_option_2, 4),
-            MeqOption(R.string.onboarding_chronotype_option_3, 3),
-            MeqOption(R.string.onboarding_chronotype_option_4, 2),
-            MeqOption(R.string.onboarding_chronotype_option_5, 1)
+            MeqOption(R.string.meq_before_630, 5),
+            MeqOption(R.string.meq_630_745, 4),
+            MeqOption(R.string.meq_745_945, 3),
+            MeqOption(R.string.meq_945_1100, 2),
+            MeqOption(R.string.meq_after_1100, 1)
         )
     ),
     MeqQuestion(
-        question = R.string.onboarding_chronotype_question_2,
+        question = R.string.meq_q2,
         options = listOf(
-            MeqOption(R.string.onboarding_chronotype_option_6, 5),
-            MeqOption(R.string.onboarding_chronotype_option_7, 4),
-            MeqOption(R.string.onboarding_chronotype_option_8, 3),
-            MeqOption(R.string.onboarding_chronotype_option_9, 2),
-            MeqOption(R.string.onboarding_chronotype_option_10, 1)
+            MeqOption(R.string.meq_before_2100, 5),
+            MeqOption(R.string.meq_2100_2215, 4),
+            MeqOption(R.string.meq_2215_0030, 3),
+            MeqOption(R.string.meq_0030_0145, 2),
+            MeqOption(R.string.meq_after_0145, 1)
         )
     ),
     MeqQuestion(
-        question = R.string.onboarding_chronotype_question_3,
+        question = R.string.meq_q3,
         options = listOf(
-            MeqOption(R.string.onboarding_chronotype_option_11, 4),
-            MeqOption(R.string.onboarding_chronotype_option_12, 3),
-            MeqOption(R.string.onboarding_chronotype_option_13, 2),
-            MeqOption(R.string.onboarding_chronotype_option_14, 1)
+            MeqOption(R.string.meq_very_alert, 4),
+            MeqOption(R.string.meq_fairly_alert, 3),
+            MeqOption(R.string.meq_fairly_groggy, 2),
+            MeqOption(R.string.meq_very_groggy, 1)
         )
     ),
     MeqQuestion(
-        question = R.string.onboarding_chronotype_question_4,
+        question = R.string.meq_q4,
         options = listOf(
-            MeqOption(R.string.onboarding_chronotype_option_15, 5),
-            MeqOption(R.string.onboarding_chronotype_option_16, 4),
-            MeqOption(R.string.onboarding_chronotype_option_17, 3),
-            MeqOption(R.string.onboarding_chronotype_option_18, 2),
-            MeqOption(R.string.onboarding_chronotype_option_19, 1)
+            MeqOption(R.string.meq_morning, 5),
+            MeqOption(R.string.meq_late_morning, 4),
+            MeqOption(R.string.meq_afternoon, 3),
+            MeqOption(R.string.meq_evening, 2),
+            MeqOption(R.string.meq_night, 1)
         )
     ),
     MeqQuestion(
-        question = R.string.onboarding_chronotype_question_5,
+        question = R.string.meq_q5,
         options = listOf(
-            MeqOption(R.string.onboarding_chronotype_option_20, 6),
-            MeqOption(R.string.onboarding_chronotype_option_21, 4),
-            MeqOption(R.string.onboarding_chronotype_option_22, 2),
-            MeqOption(R.string.onboarding_chronotype_option_23, 1),
-            MeqOption(R.string.onboarding_chronotype_option_24, 0)
+            MeqOption(R.string.meq_definitely_morning, 6),
+            MeqOption(R.string.meq_more_morning, 4),
+            MeqOption(R.string.meq_neither, 2),
+            MeqOption(R.string.meq_more_evening, 1),
+            MeqOption(R.string.meq_definitely_evening, 0)
         )
     )
 )
@@ -115,7 +115,7 @@ fun ChronotypeQuizScreen(
             .verticalScroll(rememberScrollState())
     ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.onboarding_back))
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -129,7 +129,7 @@ fun ChronotypeQuizScreen(
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = stringResource(R.string.onboarding_copy_your_circadian_genes_set_your_chronotype_it_is_not_a_lifestyle_choice_we_will_score_your_consistency_against_your_natural_pattern_not_a_universal_ideal),
+            text = stringResource(R.string.chronotype_intro),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -184,13 +184,13 @@ fun ChronotypeQuizScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = stringResource(R.string.onboarding_chronotype_result, stringResource(chronotype.labelResource)),
+                        text = stringResource(R.string.chronotype_result, stringResource(chronotype.labelResource).lowercaseFirst()),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = stringResource(R.string.onboarding_chronotype_target),
+                        text = stringResource(R.string.chronotype_result_description),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -211,10 +211,14 @@ fun ChronotypeQuizScreen(
                 onClick = onNext,
                 enabled = answers.size == meqQuestions.size
             ) {
-                Text(stringResource(R.string.onboarding_continue))
+                Text(stringResource(R.string.continue_action))
             }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
     }
 }
+
+/** Russian values after a colon start lowercase: "Ваш хронотип: определённо сова". */
+private fun String.lowercaseFirst(): String =
+    replaceFirstChar { if (it.isUpperCase()) it.lowercaseChar() else it }
