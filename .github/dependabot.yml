@@ -35,6 +35,10 @@ updates:
         versions: [">= 15.0.0"]
       - dependency-name: "com.mikepenz.aboutlibraries.plugin"
         versions: [">= 15.0.0"]
+      # zxing-cpp 3.2.2 requires compileSdk 37 (project is on 36): hold at 3.2.1
+      # until the compileSdk bump, same as the SQLCipher 4.18 hold below.
+      - dependency-name: "io.github.zxing-cpp:android"
+        versions: [">= 3.2.2"]
       - dependency-name: "net.zetetic:sqlcipher-android"
         versions: [">= 4.18.0"]
       # 1.0.1 pin is load-bearing: newer LiteRT pulls Play's ai-delivery. See the
