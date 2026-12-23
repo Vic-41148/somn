@@ -101,6 +101,15 @@ class SleepTrackingViewModel @Inject constructor(
     val showStreaksScores: StateFlow<Boolean> = preferencesRepository.showStreaksScores
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
+    /** User clock-format preference, resolved at the UI layer via resolve24h. */
+    val timeFormatPreference: StateFlow<dev.vic41148.somn.core.domain.model.TimeFormatPreference> =
+        preferencesRepository.timeFormatPreference
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5000),
+                dev.vic41148.somn.core.domain.model.TimeFormatPreference.SYSTEM
+            )
+
     /** Spec §5 Smart Alarm card: all alarms, the card picks the next enabled one. */
     val alarms: StateFlow<List<dev.vic41148.somn.core.domain.model.Alarm>> =
         alarmRepository.observeAlarms()

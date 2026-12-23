@@ -9,7 +9,9 @@ import dagger.assisted.AssistedInject
 import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.domain.usecase.medianBedtimeMinutes
+import android.text.format.DateFormat
 import dev.vic41148.somn.core.ui.localization.formatClock
+import dev.vic41148.somn.core.ui.localization.resolve24h
 import dev.vic41148.somn.core.ui.localization.withAppLocale
 import kotlinx.coroutines.flow.first
 import java.time.Instant
@@ -47,6 +49,11 @@ class WindDownReminderWorker @AssistedInject constructor(
                 }
             val bedtime = medianBedtimeMinutes(bedtimes)
             val locale = applicationContext.withAppLocale().resources.configuration.locales[0]
+            val use24h = resolve24h(
+                preferencesRepository.timeFormatPreference.first(),
+                locale,
+                DateFormat.is24HourFormat(applicationContext)
+            )
             notificationEngine.showNotification(
                 // 2003: 2001 owns the alarm FGS, 2002 the weekly report, ids never share.
                 id = 2003,
@@ -55,7 +62,7 @@ class WindDownReminderWorker @AssistedInject constructor(
                 content = if (bedtime != null) {
                     notificationEngine.text(
                         R.string.notification_wind_down_with_time,
-                        formatClock(bedtime / 60, bedtime % 60, locale)
+                        formatClock(bedtime / 60, bedtime % 60, locale, use24h)
                     )
                 } else {
                     notificationEngine.text(R.string.notification_wind_down)

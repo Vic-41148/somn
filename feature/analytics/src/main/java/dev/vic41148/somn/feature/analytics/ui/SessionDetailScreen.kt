@@ -48,6 +48,8 @@ import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import android.text.format.DateFormat
+import dev.vic41148.somn.core.ui.localization.resolve24h
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -90,10 +92,12 @@ fun SessionDetailScreen(
         value = viewModel.getExternalVitals(sessionId)
     }
 
+    val timeFormatPref by viewModel.timeFormatPreference.collectAsState()
     val locale = LocalConfiguration.current.locales[0]
+    val use24h = resolve24h(timeFormatPref, locale, DateFormat.is24HourFormat(LocalContext.current))
     val dateFormat = remember(locale) { SimpleDateFormat("EEEE, MMM d, yyyy", locale) }
-    val timeFormat = remember(locale) {
-        SimpleDateFormat(if (locale.language == "ru") "HH:mm" else "h:mm a", locale)
+    val timeFormat = remember(locale, use24h) {
+        SimpleDateFormat(if (use24h) "HH:mm" else "h:mm a", locale)
     }
     val context = LocalContext.current
 

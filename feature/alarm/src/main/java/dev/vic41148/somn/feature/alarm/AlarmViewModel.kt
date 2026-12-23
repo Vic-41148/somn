@@ -8,6 +8,7 @@ import dev.vic41148.somn.core.data.repository.AlarmRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.domain.model.Alarm
 import dev.vic41148.somn.core.domain.model.CaptchaType
+import dev.vic41148.somn.core.domain.model.TimeFormatPreference
 import dev.vic41148.somn.feature.alarm.captcha.CaptchaTask
 import dev.vic41148.somn.feature.alarm.captcha.CaptchaTaskRegistry
 import dev.vic41148.somn.feature.alarm.service.AlarmService
@@ -33,6 +34,10 @@ class AlarmViewModel @Inject constructor(
 
     val alarms = alarmRepository.observeAlarms()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** User clock-format preference, resolved at the UI layer via resolve24h. */
+    val timeFormatPreference: StateFlow<TimeFormatPreference> = preferencesRepository.timeFormatPreference
+        .stateIn(viewModelScope, SharingStarted.Eagerly, TimeFormatPreference.SYSTEM)
 
     val isAlarmFiring = AlarmService.isAlarmFiring
     val currentAlarmLabel = AlarmService.currentAlarmLabel
