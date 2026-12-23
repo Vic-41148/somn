@@ -182,7 +182,11 @@ fun AlarmListScreen(
                                     )
                                 }
                                 Text(
-                                    text = stringResource(R.string.smart_wake_window, alarm.wakeWindowMinutes),
+                                    text = if (alarm.wakeWindowMinutes == 0) {
+                                        stringResource(R.string.wake_window_off)
+                                    } else {
+                                        stringResource(R.string.smart_wake_window, alarm.wakeWindowMinutes)
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
