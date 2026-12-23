@@ -4,7 +4,7 @@
     <string name="language_russian">Русский</string>
     <string name="language_korean">한국어</string>
     <string name="time_format_title">Time format</string>
-    <string name="time_format_system">System default</string>
+    <string name="time_format_system">System</string>
     <string name="time_format_12h">12-hour</string>
     <string name="time_format_24h">24-hour</string>
     <string name="welcome_tagline">The first sleep app that understands\nyour body, not just your bedtime.</string>

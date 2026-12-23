@@ -7,7 +7,7 @@
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
     <string name="time_format">Time format</string>
-    <string name="time_format_system">System default</string>
+    <string name="time_format_system">System</string>
     <string name="time_format_12h">12-hour</string>
     <string name="time_format_24h">24-hour</string>
 </resources>
