@@ -81,7 +81,7 @@ class MathCaptchaTask : CaptchaTask {
         }
 
         Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp).imePadding(),
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(

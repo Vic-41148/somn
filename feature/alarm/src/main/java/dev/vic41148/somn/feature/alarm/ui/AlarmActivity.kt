@@ -254,7 +254,7 @@ private fun AlarmFiringContent(
         val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
         Column(
-            modifier = Modifier.fillMaxSize().padding(24.dp),
+            modifier = Modifier.fillMaxSize().padding(24.dp).imePadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
