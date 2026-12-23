@@ -246,7 +246,10 @@ class UpdatesViewModel @Inject constructor(
                     _statusMessage.value =
                         "Backup saved (${backup.getOrNull()}). Confirm the system install prompt."
                     preferencesRepository.updateUpdateStagedRelease(null)
-                    preferencesRepository.updateUpdateSkippedVersion(release.tag)
+                    // Launching the installer is not a successful install. Do not mark
+                    // the version skipped here: a blocked or cancelled install must
+                    // stay available from the normal Updates flow. Only the explicit
+                    // Skip action (skip()) records a skipped version.
                     hapticsManager.backgroundComplete()
                 }
                 is UpdateFlow.Outcome.NoApk -> {

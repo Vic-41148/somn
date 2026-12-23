@@ -7,6 +7,7 @@ the tag — keep section headers unique and tag-containing (for example
 
 ## Unreleased
 
+- **Cancelled updates stay available.** Starting the system installer no longer marks that version as skipped, so a blocked or cancelled install can be retried from Settings. (#145)
 - **Clock format is now your choice.** A new System / 12-hour / 24-hour preference (set right after the language choice in first-run setup, and in Settings) applies everywhere times are shown — alarm times, history, home, widgets, reminders — and to the alarm time picker itself, instead of the previous mix of locale-based rules. (#167)
 - **Nightly runs the instrumented suites.** The nightly workflow now boots an emulator and actually runs the backup/restore and YAMNet smoke suites (previously only assembled in CI), and publishes an informational Kover coverage report (no gate).
 - **Alarms ring more reliably.** The alarm receiver now holds the CPU awake until the ringing service is foreground and falls back to a tap-to-start notification if the system refuses the background start; the ringing sound requests audio focus and holds a wake lock while playing. Fixes alarms that never rang (or only vibrated) on stricter Android builds. (#171)
