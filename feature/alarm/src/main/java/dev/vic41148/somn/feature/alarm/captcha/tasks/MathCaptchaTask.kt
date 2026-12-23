@@ -1,6 +1,7 @@
 package dev.vic41148.somn.feature.alarm.captcha.tasks
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -9,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import dev.vic41148.somn.feature.alarm.R
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.vic41148.somn.feature.alarm.captcha.CaptchaTask
@@ -67,8 +69,19 @@ class MathCaptchaTask : CaptchaTask {
         var userInput by remember { mutableStateOf("") }
         var error by remember { mutableStateOf<String?>(null) }
 
+        fun submit() {
+            val result = userInput.toIntOrNull()
+            if (result == expectedResult) {
+                isSolved = true
+                onComplete()
+            } else {
+                error = "The answer is incorrect. Try again"
+                userInput = ""
+            }
+        }
+
         Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(16.dp).imePadding(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
@@ -90,7 +103,11 @@ class MathCaptchaTask : CaptchaTask {
                     error = null 
                 },
                 label = { Text(stringResource(R.string.result)) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
                 modifier = Modifier.width(200.dp),
                 isError = error != null
             )
@@ -104,16 +121,7 @@ class MathCaptchaTask : CaptchaTask {
             }
             Spacer(modifier = Modifier.height(24.dp))
             Button(
-                onClick = {
-                    val result = userInput.toIntOrNull()
-                    if (result == expectedResult) {
-                        isSolved = true
-                        onComplete()
-                    } else {
-                        error = "The answer is incorrect. Try again"
-                        userInput = ""
-                    }
-                },
+                onClick = { submit() },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(stringResource(R.string.submit))
