@@ -38,6 +38,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import android.text.format.DateFormat
+import dev.vic41148.somn.core.ui.localization.resolve24h
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -56,7 +60,12 @@ fun MedicationLogScreen(
 ) {
     val medicationLogs by viewModel.medicationLogs.collectAsState()
     val profile by viewModel.userProfile.collectAsState()
-    val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+    val timeFormatPref by viewModel.timeFormatPreference.collectAsState()
+    val locale = LocalConfiguration.current.locales[0]
+    val use24h = resolve24h(timeFormatPref, locale, DateFormat.is24HourFormat(LocalContext.current))
+    val timeFormatter = remember(locale, use24h) {
+        DateTimeFormatter.ofPattern(if (use24h) "HH:mm" else "h:mm a", locale)
+    }
 
     Scaffold(
         topBar = {
@@ -110,7 +119,7 @@ fun MedicationLogScreen(
             )
             Spacer(modifier = Modifier.height(12.dp))
 
-            MedicationEntryForm { entry ->
+            MedicationEntryForm(timeFormatter = timeFormatter) { entry ->
                 viewModel.logEntry(entry)
             }
 
@@ -135,12 +144,14 @@ fun MedicationLogScreen(
 }
 
 @Composable
-private fun MedicationEntryForm(onLog: (HabitEntry.Medication) -> Unit) {
+private fun MedicationEntryForm(
+    timeFormatter: DateTimeFormatter,
+    onLog: (HabitEntry.Medication) -> Unit
+) {
     var name by rememberSaveable { mutableStateOf("") }
     var dose by rememberSaveable { mutableStateOf("") }
     var isStimulant by rememberSaveable { mutableStateOf(true) }
     var hour by rememberSaveable { mutableIntStateOf(8) }
-    val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
     Card(
         modifier = Modifier.fillMaxWidth(),

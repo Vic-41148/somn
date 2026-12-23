@@ -273,7 +273,7 @@ private fun AlarmEventRow(event: AlarmEvent, use24h: Boolean) {
                 }
             }
             Text(
-                text = event.timestampMillis.toTimeLabel(locale),
+                text = event.timestampMillis.toTimeLabel(locale, use24h),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -284,9 +284,9 @@ private fun AlarmEventRow(event: AlarmEvent, use24h: Boolean) {
 private fun Long.toLocalDate(): LocalDate =
     Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault()).toLocalDate()
 
-private fun Long.toTimeLabel(locale: Locale): String {
+private fun Long.toTimeLabel(locale: Locale, use24h: Boolean): String {
     val time = Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault()).toLocalTime()
-    return formatClock(time.hour, time.minute, locale)
+    return formatClock(time.hour, time.minute, locale, use24h)
 }
 
 private fun LocalDate.headerLabel(): String {

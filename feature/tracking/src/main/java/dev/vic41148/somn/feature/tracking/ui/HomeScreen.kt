@@ -687,7 +687,7 @@ fun HomeScreen(
                         Text(
                             text = stringResource(
                                 R.string.tracking_home_alarm_window,
-                                formatClock(windowStart / 60, windowStart % 60, locale),
+                                formatClock(windowStart / 60, windowStart % 60, locale, use24h),
                                 alarmTime
                             ) +
                                 if (alarm.label.isNotBlank()) " · ${alarm.label}" else "",

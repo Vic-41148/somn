@@ -46,6 +46,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
+import android.text.format.DateFormat
+import dev.vic41148.somn.core.ui.localization.resolve24h
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -112,10 +114,12 @@ fun HistoryScreen(
     val exportStatus by viewModel.exportStatus.collectAsState()
 
     val context = androidx.compose.ui.platform.LocalContext.current
+    val timeFormatPref by viewModel.timeFormatPreference.collectAsState()
     val locale = LocalConfiguration.current.locales[0]
+    val use24h = resolve24h(timeFormatPref, locale, DateFormat.is24HourFormat(context))
     val historyDateFormat = remember(locale) { SimpleDateFormat("EEE, MMM d", locale) }
-    val historyTimeFormat = remember(locale) {
-        SimpleDateFormat(if (locale.language == "ru") "HH:mm" else "h:mm a", locale)
+    val historyTimeFormat = remember(locale, use24h) {
+        SimpleDateFormat(if (use24h) "HH:mm" else "h:mm a", locale)
     }
 
     // SAF File Picker Launcher

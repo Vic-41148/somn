@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.vic41148.somn.core.data.repository.HabitLogRepository
+import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
+import dev.vic41148.somn.core.domain.model.TimeFormatPreference
 import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.data.repository.TagRepository
 import dev.vic41148.somn.core.data.repository.UserProfileRepository
@@ -37,8 +39,13 @@ class HabitViewModel @Inject constructor(
     private val userProfileRepository: UserProfileRepository,
     private val tagRepository: TagRepository,
     private val sleepDebtUseCase: SleepDebtUseCase,
-    private val correlationUseCase: CorrelationUseCase
+    private val correlationUseCase: CorrelationUseCase,
+    private val preferencesRepository: SomnPreferencesRepository
 ) : ViewModel() {
+
+    /** User clock-format preference, resolved at the UI layer via resolve24h. */
+    val timeFormatPreference: StateFlow<TimeFormatPreference> = preferencesRepository.timeFormatPreference
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TimeFormatPreference.SYSTEM)
 
     // --- Today's habits ---
 

@@ -37,6 +37,8 @@ import dev.vic41148.somn.feature.alarm.captcha.CaptchaTaskRegistry
 import dev.vic41148.somn.feature.alarm.captcha.tasks.NFCCaptchaTask
 import dev.vic41148.somn.feature.alarm.service.AlarmService
 import dev.vic41148.somn.feature.alarm.R
+import android.text.format.DateFormat
+import dev.vic41148.somn.core.ui.localization.resolve24h
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlinx.coroutines.flow.first
@@ -82,6 +84,7 @@ class AlarmActivity : AppCompatActivity() {
                 // by onNewIntent's NFC routing) as a side effect once it resolves.
                 var loadedTask by remember { mutableStateOf<dev.vic41148.somn.feature.alarm.captcha.CaptchaTask?>(null) }
                 var taskReady by remember { mutableStateOf(false) }
+                var clockUse24h by remember { mutableStateOf(true) }
 
                 LaunchedEffect(Unit) {
                     // Per-alarm captcha wins. "NONE" falls back to the global Settings preference.
@@ -99,6 +102,11 @@ class AlarmActivity : AppCompatActivity() {
                     )
                     currentTask = task
                     loadedTask = task
+                    clockUse24h = resolve24h(
+                        preferencesRepository.timeFormatPreference.first(),
+                        resources.configuration.locales[0],
+                        DateFormat.is24HourFormat(this@AlarmActivity)
+                    )
                     taskReady = true
                 }
 
@@ -112,6 +120,7 @@ class AlarmActivity : AppCompatActivity() {
 
                     AlarmScreen(
                         currentTask = loadedTask,
+                        use24h = clockUse24h,
                         onDismiss = {
                             AlarmService.requestDismiss(this)
                         },
@@ -168,6 +177,7 @@ class AlarmActivity : AppCompatActivity() {
 @Composable
 fun AlarmScreen(
     currentTask: dev.vic41148.somn.feature.alarm.captcha.CaptchaTask?,
+    use24h: Boolean = true,
     onDismiss: () -> Unit,
     onSnooze: () -> Unit,
     onConfirmAwake: () -> Unit
@@ -209,6 +219,7 @@ fun AlarmScreen(
         } else {
             AlarmFiringContent(
                 currentTimeMillis = currentTime.value,
+                use24h = use24h,
                 alarmLabel = alarmLabel,
                 currentTask = currentTask,
                 isCaptchaComplete = isCaptchaComplete,
@@ -224,6 +235,7 @@ fun AlarmScreen(
 @Composable
 private fun AlarmFiringContent(
     currentTimeMillis: Long,
+    use24h: Boolean,
     alarmLabel: String,
     currentTask: dev.vic41148.somn.feature.alarm.captcha.CaptchaTask?,
     isCaptchaComplete: Boolean,
@@ -252,7 +264,9 @@ private fun AlarmFiringContent(
             label = "alarm_ringing_pulse_alpha"
         )
 
-        val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+        val timeFormatter = remember(use24h) {
+            SimpleDateFormat(if (use24h) "HH:mm" else "h:mm a", Locale.getDefault())
+        }
         val density = LocalDensity.current
         val imeVisible = WindowInsets.ime.getBottom(density) > 0
 

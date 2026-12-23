@@ -37,6 +37,23 @@ plugins {
     alias(libs.plugins.hilt.android) apply false
     alias(libs.plugins.ksp) apply false
     alias(libs.plugins.cyclonedx) apply false
+    alias(libs.plugins.kover)
+}
+
+// Informational coverage aggregation (tier 3): `./gradlew koverHtmlReport` at the root
+// merges unit-test coverage across every module that applies Kover and has tests. This is
+// deliberately report-only in the nightly workflow — no gate until a baseline trend exists
+// and per-module thresholds are set from real numbers (core:domain measured 78% lines).
+dependencies {
+    kover(project(":core:domain"))
+    kover(project(":core:audio"))
+    kover(project(":core:data"))
+    kover(project(":core:ui"))
+    kover(project(":core:health"))
+    kover(project(":feature:alarm"))
+    kover(project(":feature:tracking"))
+    kover(project(":feature:onboarding"))
+    kover(project(":feature:settings"))
 }
 
 // Guardrail: the compose foundation version each module COMPILES against must equal the version
