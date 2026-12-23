@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -252,31 +253,38 @@ private fun AlarmFiringContent(
         )
 
         val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+        val density = LocalDensity.current
+        val imeVisible = WindowInsets.ime.getBottom(density) > 0
 
         Column(
-            modifier = Modifier.fillMaxSize().padding(24.dp),
+            modifier = Modifier.fillMaxSize().padding(24.dp).imePadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Text(
-                text = timeFormatter.format(Date(currentTimeMillis)),
-                style = MaterialTheme.typography.displayLarge,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.graphicsLayer { alpha = pulseAlpha }
-            )
+            // With the keyboard up the available height shrinks by ~40%: drop the big clock
+            // and shrink the spacers so the captcha card (incl. its Submit button) fits
+            // above the keyboard instead of being clipped by the weighted Card.
+            if (!imeVisible) {
+                Text(
+                    text = timeFormatter.format(Date(currentTimeMillis)),
+                    style = MaterialTheme.typography.displayLarge,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.graphicsLayer { alpha = pulseAlpha }
+                )
 
-            Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(8.dp))
+            }
 
             Text(
                 text = alarmLabel.ifEmpty { stringResource(R.string.wake_now) },
                 style = MaterialTheme.typography.headlineMedium
             )
 
-            Spacer(modifier = Modifier.height(48.dp))
+            Spacer(modifier = Modifier.height(if (imeVisible) 12.dp else 48.dp))
 
             if (currentTask != null && !isCaptchaComplete) {
                 Card(
-                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                    modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                 ) {
                     currentTask.TaskUI(onComplete = {
@@ -292,7 +300,7 @@ private fun AlarmFiringContent(
                 )
             }
 
-            Spacer(modifier = Modifier.height(48.dp))
+            Spacer(modifier = Modifier.height(if (imeVisible) 12.dp else 48.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

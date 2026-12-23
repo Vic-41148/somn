@@ -1,11 +1,19 @@
 package dev.vic41148.somn.feature.alarm.receiver
 
 import android.app.AlarmManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.PowerManager
+import androidx.core.app.NotificationCompat
+import dev.vic41148.somn.core.data.diagnostics.CrashLogStore
+import dev.vic41148.somn.core.ui.localization.withAppLocale
 import dev.vic41148.somn.feature.alarm.service.AlarmService
+import dev.vic41148.somn.feature.alarm.ui.AlarmActivity
 import java.util.Calendar
 
 /**
@@ -23,6 +31,30 @@ class AlarmReceiver : BroadcastReceiver() {
 
         /** Sentinel returned when the intent carries no per-alarm wake window (legacy pending intents). */
         const val NO_WAKE_WINDOW = -1
+
+        /**
+         * CPU hold taken in [onReceive] so the process survives until [AlarmService] is
+         * foreground. Released by the service after a successful foreground promotion;
+         * the 30 s timeout is the safety net if the service never starts (#171).
+         */
+        @Volatile
+        private var fireWakeLock: PowerManager.WakeLock? = null
+
+        fun releaseFireWakeLock() {
+            synchronized(this) {
+                fireWakeLock?.let { if (it.isHeld) it.release() }
+                fireWakeLock = null
+            }
+        }
+
+        private fun acquireFireWakeLock(context: Context) {
+            releaseFireWakeLock()
+            val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+            val wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "somn:alarm-fire")
+            wakeLock.setReferenceCounted(false)
+            wakeLock.acquire(30_000)
+            synchronized(this) { fireWakeLock = wakeLock }
+        }
 
         fun scheduleAlarm(
             context: Context,
@@ -76,6 +108,7 @@ class AlarmReceiver : BroadcastReceiver() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
+        acquireFireWakeLock(context)
         val serviceIntent = Intent(context, AlarmService::class.java).apply {
             putExtra(EXTRA_ALARM_ID, intent.getLongExtra(EXTRA_ALARM_ID, -1))
             putExtra(EXTRA_ALARM_LABEL, intent.getStringExtra(EXTRA_ALARM_LABEL))
@@ -84,6 +117,72 @@ class AlarmReceiver : BroadcastReceiver() {
             putExtra(EXTRA_CAPTCHA_TYPE, intent.getStringExtra(EXTRA_CAPTCHA_TYPE))
             putExtra(EXTRA_WAKE_WINDOW_MINUTES, intent.getIntExtra(EXTRA_WAKE_WINDOW_MINUTES, NO_WAKE_WINDOW))
         }
-        context.startForegroundService(serviceIntent)
+        try {
+            context.startForegroundService(serviceIntent)
+        } catch (e: Exception) {
+            // Platform refused the background foreground-service start (e.g.
+            // ForegroundServiceStartNotAllowedException on stricter OEM builds, #171).
+            // The alarm must not vanish silently: persist the failure for reports and
+            // post a fallback notification whose action starts the service on tap
+            // (a user interaction, which is always allowed to start a service).
+            android.util.Log.e("AlarmReceiver", "Failed to start alarm service", e)
+            runCatching { CrashLogStore.writeCrashLog(context, e) }
+            postFallbackNotification(context, intent, serviceIntent)
+        }
+    }
+
+    private fun postFallbackNotification(context: Context, source: Intent, serviceIntent: Intent) {
+        runCatching {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    AlarmService.CHANNEL_ID,
+                    context.withAppLocale().getString(dev.vic41148.somn.feature.alarm.R.string.alarm),
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = context.withAppLocale()
+                        .getString(dev.vic41148.somn.feature.alarm.R.string.alarm_notifications)
+                    setBypassDnd(true)
+                    lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                }
+                manager.createNotificationChannel(channel)
+            }
+            val alarmId = source.getLongExtra(EXTRA_ALARM_ID, -1)
+            val firePendingIntent = PendingIntent.getService(
+                context,
+                alarmId.toInt(),
+                serviceIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val fullScreenPendingIntent = PendingIntent.getActivity(
+                context,
+                0,
+                Intent(context, AlarmActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val label = source.getStringExtra(EXTRA_ALARM_LABEL)?.takeIf { it.isNotBlank() }
+                ?: context.withAppLocale().getString(dev.vic41148.somn.feature.alarm.R.string.alarm)
+            val notification = NotificationCompat.Builder(context, AlarmService.CHANNEL_ID)
+                .setContentTitle(label)
+                .setContentText(
+                    context.withAppLocale().getString(dev.vic41148.somn.feature.alarm.R.string.time_to_wake)
+                )
+                .setSmallIcon(dev.vic41148.somn.core.ui.R.drawable.ic_somn_notification)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setOngoing(true)
+                .setFullScreenIntent(fullScreenPendingIntent, true)
+                .setContentIntent(fullScreenPendingIntent)
+                .addAction(
+                    0,
+                    context.withAppLocale()
+                        .getString(dev.vic41148.somn.feature.alarm.R.string.alarm_start_failed_action),
+                    firePendingIntent
+                )
+                .build()
+            manager.notify(AlarmService.NOTIFICATION_ID, notification)
+        }
     }
 }

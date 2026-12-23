@@ -1,6 +1,8 @@
 package dev.vic41148.somn.feature.alarm.captcha.tasks
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -8,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import dev.vic41148.somn.feature.alarm.R
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,6 +45,15 @@ class SequenceCaptchaTask : CaptchaTask {
         var userInput by remember { mutableStateOf("") }
         var error by remember { mutableStateOf(false) }
 
+        fun submit() {
+            if (userInput == targetSequence) {
+                isSolved = true
+                onComplete()
+            } else {
+                error = true
+            }
+        }
+
         Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -75,18 +87,13 @@ class SequenceCaptchaTask : CaptchaTask {
                 label = { Text(stringResource(R.string.sequence)) },
                 modifier = Modifier.fillMaxWidth(),
                 isError = error,
-                singleLine = true
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() })
             )
             Spacer(modifier = Modifier.height(24.dp))
             Button(
-                onClick = {
-                    if (userInput == targetSequence) {
-                        isSolved = true
-                        onComplete()
-                    } else {
-                        error = true
-                    }
-                },
+                onClick = { submit() },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(stringResource(R.string.submit))

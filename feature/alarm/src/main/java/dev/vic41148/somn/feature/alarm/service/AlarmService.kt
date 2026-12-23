@@ -9,15 +9,19 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 import dagger.hilt.android.AndroidEntryPoint
+import dev.vic41148.somn.core.data.diagnostics.CrashLogStore
 import dev.vic41148.somn.core.data.repository.UserProfileRepository
 import dev.vic41148.somn.core.domain.model.AlarmEventType
 import dev.vic41148.somn.feature.alarm.receiver.AlarmReceiver
@@ -60,6 +64,7 @@ class AlarmService : Service() {
     lateinit var alarmEventRepository: dev.vic41148.somn.core.data.repository.AlarmEventRepository
 
     private var mediaPlayer: MediaPlayer? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
     private var vibrator: Vibrator? = null
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var volumeJob: Job? = null
@@ -227,6 +232,7 @@ class AlarmService : Service() {
                     startAlarmForeground()
                 } catch (e: Exception) {
                     android.util.Log.e("AlarmService", "Failed to start foreground alarm", e)
+                    runCatching { CrashLogStore.writeCrashLog(this, e) }
                     stopSelf()
                     return START_NOT_STICKY
                 }
@@ -299,6 +305,8 @@ class AlarmService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
+        // Foreground at last: the receiver's CPU hold has done its job (#171).
+        AlarmReceiver.releaseFireWakeLock()
     }
 
     private fun startAlarm(vibrationEnabled: Boolean, gradualSeconds: Int) {
@@ -315,16 +323,39 @@ class AlarmService : Service() {
                 // stuck ringtone provider cannot ANR the exact moment the alarm is meant to fire.
                 soundStarted = withContext(Dispatchers.IO) {
                     try {
+                        val alarmAttributes = AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+
+                        // Without audio focus, another media app holding playback can make
+                        // the ringtone inaudible while the code believes it is playing (#171).
+                        // Denied focus takes the same vibration fallback as a failed start.
+                        val focusRequest = AudioFocusRequest.Builder(
+                            AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE
+                        )
+                            .setAudioAttributes(alarmAttributes)
+                            .setOnAudioFocusChangeListener { focusChange -> onAudioFocusChange(focusChange) }
+                            .build()
+                        val focusResult = getSystemService(AudioManager::class.java)
+                            .requestAudioFocus(focusRequest)
+                        if (focusResult != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                            val denied = IllegalStateException("Audio focus denied ($focusResult) at alarm start")
+                            android.util.Log.e("AlarmService", denied.message ?: "audio focus denied")
+                            runCatching { CrashLogStore.writeCrashLog(this@AlarmService, denied) }
+                            return@withContext false
+                        }
+                        audioFocusRequest = focusRequest
+
                         val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
 
                         mediaPlayer = MediaPlayer().apply {
-                            setAudioAttributes(
-                                AudioAttributes.Builder()
-                                    .setUsage(AudioAttributes.USAGE_ALARM)
-                                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                                    .build()
-                            )
+                            setAudioAttributes(alarmAttributes)
+                            // Hold the CPU awake while ringing; without a wake mode the
+                            // device can suspend between audio buffers once the screen
+                            // goes dark and playback stalls (#171).
+                            setWakeMode(applicationContext, PowerManager.PARTIAL_WAKE_LOCK)
                             setDataSource(this@AlarmService, alarmUri)
                             isLooping = true
                             setVolume(0f, 0f)
@@ -334,6 +365,7 @@ class AlarmService : Service() {
                         true
                     } catch (e: Exception) {
                         android.util.Log.e("AlarmService", "Alarm sound failed to start, falling back to vibration", e)
+                        runCatching { CrashLogStore.writeCrashLog(this@AlarmService, e) }
                         mediaPlayer?.release()
                         mediaPlayer = null
                         false
@@ -462,6 +494,15 @@ class AlarmService : Service() {
         stopSelf()
     }
 
+    private fun onAudioFocusChange(focusChange: Int) {
+        when (focusChange) {
+            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> runCatching { mediaPlayer?.pause() }
+            AudioManager.AUDIOFOCUS_GAIN -> runCatching { mediaPlayer?.start() }
+        }
+    }
+
     private fun stopAlarm() {
         volumeJob?.cancel()
         mediaPlayer?.apply {
@@ -469,6 +510,10 @@ class AlarmService : Service() {
             release()
         }
         mediaPlayer = null
+        audioFocusRequest?.let {
+            getSystemService(AudioManager::class.java)?.abandonAudioFocusRequest(it)
+        }
+        audioFocusRequest = null
 
         vibrator?.cancel()
         vibrator = null
@@ -527,6 +572,7 @@ class AlarmService : Service() {
 
     override fun onDestroy() {
         stopAlarm()
+        AlarmReceiver.releaseFireWakeLock()
         serviceScope.cancel()
         super.onDestroy()
     }

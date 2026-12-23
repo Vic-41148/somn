@@ -7,6 +7,7 @@ the tag — keep section headers unique and tag-containing (for example
 
 ## Unreleased
 
+- **Alarms ring more reliably.** The alarm receiver now holds the CPU awake until the ringing service is foreground and falls back to a tap-to-start notification if the system refuses the background start; the ringing sound requests audio focus and holds a wake lock while playing. Fixes alarms that never rang (or only vibrated) on stricter Android builds. (#171)
 - **Russian localization.** App, core and feature strings now have Russian translations, including settings, analytics, onboarding, habits, alarms, widgets, notifications, domain-generated insights and PDF reports. Russian uses 24-hour time, locale-aware dates and decimal commas.
 - **Korean onboarding.** Setup and permission flows are now available in Korean (first per-module localization contribution; the rest of the app stays in English for Korean-speaking users until followed-up modules land).
 - **Language picker on first launch.** Onboarding now starts with a language choice (English, Русский, 한국어), and Settings keeps the same selector. The choice applies immediately and is stored by AppCompat.
