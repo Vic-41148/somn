@@ -739,6 +739,43 @@ fun SettingsScreen(
                     }
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
+                        text = stringResource(dev.vic41148.somn.feature.settings.R.string.time_format),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        dev.vic41148.somn.core.domain.model.TimeFormatPreference.entries.forEachIndexed { index, pref ->
+                            SegmentedButton(
+                                selected = settings.timeFormatPreference == pref,
+                                onClick = {
+                                    haptics.tick()
+                                    viewModel.updateTimeFormatPreference(pref)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = dev.vic41148.somn.core.domain.model.TimeFormatPreference.entries.size
+                                ),
+                                label = {
+                                    Text(
+                                        stringResource(
+                                            when (pref) {
+                                                dev.vic41148.somn.core.domain.model.TimeFormatPreference.SYSTEM ->
+                                                    dev.vic41148.somn.feature.settings.R.string.time_format_system
+                                                dev.vic41148.somn.core.domain.model.TimeFormatPreference.TWELVE_HOUR ->
+                                                    dev.vic41148.somn.feature.settings.R.string.time_format_12h
+                                                dev.vic41148.somn.core.domain.model.TimeFormatPreference.TWENTY_FOUR_HOUR ->
+                                                    dev.vic41148.somn.feature.settings.R.string.time_format_24h
+                                            }
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
                         text = "Theme",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,

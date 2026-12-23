@@ -3,6 +3,10 @@
     <string name="language_english">English</string>
     <string name="language_russian">Русский</string>
     <string name="language_korean">한국어</string>
+    <string name="time_format_title">Time format</string>
+    <string name="time_format_system">System default</string>
+    <string name="time_format_12h">12-hour</string>
+    <string name="time_format_24h">24-hour</string>
     <string name="welcome_tagline">The first sleep app that understands\nyour body, not just your bedtime.</string>
     <string name="welcome_privacy">We will ask a few questions to personalize your experience. Your data stays on your device, always.</string>
     <string name="get_started">Get Started</string>

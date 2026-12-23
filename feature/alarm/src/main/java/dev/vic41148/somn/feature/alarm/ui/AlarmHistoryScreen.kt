@@ -45,7 +45,10 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import dev.vic41148.somn.core.domain.model.AlarmEvent
 import dev.vic41148.somn.core.domain.model.AlarmEventType
+import android.text.format.DateFormat
+import androidx.compose.ui.platform.LocalContext
 import dev.vic41148.somn.core.ui.localization.formatClock
+import dev.vic41148.somn.core.ui.localization.resolve24h
 import dev.vic41148.somn.feature.alarm.AlarmHistoryViewModel
 import dev.vic41148.somn.feature.alarm.R
 import java.time.Instant
@@ -67,6 +70,12 @@ fun AlarmHistoryScreen(
 ) {
     val events by viewModel.events.collectAsState()
     val missedThisWeek by viewModel.missedThisWeek.collectAsState()
+    val timeFormatPref by viewModel.timeFormatPreference.collectAsState()
+    val use24h = resolve24h(
+        timeFormatPref,
+        LocalConfiguration.current.locales[0],
+        DateFormat.is24HourFormat(LocalContext.current)
+    )
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -139,7 +148,7 @@ fun AlarmHistoryScreen(
                                 color = MaterialTheme.colorScheme.primary
                             )
                             dayEvents.forEach { event ->
-                                AlarmEventRow(event)
+                                AlarmEventRow(event, use24h)
                             }
                         }
                     }
@@ -203,7 +212,7 @@ private fun SummaryCard(missedThisWeek: Int) {
 }
 
 @Composable
-private fun AlarmEventRow(event: AlarmEvent) {
+private fun AlarmEventRow(event: AlarmEvent, use24h: Boolean) {
     val locale = LocalConfiguration.current.locales[0]
     val icon: ImageVector
     val tint: Color
@@ -246,7 +255,7 @@ private fun AlarmEventRow(event: AlarmEvent) {
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (event.label.isNotBlank()) event.label else formatClock(event.hour, event.minute, locale),
+                    text = if (event.label.isNotBlank()) event.label else formatClock(event.hour, event.minute, locale, use24h),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )

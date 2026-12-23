@@ -66,7 +66,9 @@ import dev.vic41148.somn.core.domain.usecase.assessReadiness
 import dev.vic41148.somn.core.domain.usecase.buildOutlook
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import android.text.format.DateFormat
 import dev.vic41148.somn.core.ui.localization.formatClock
+import dev.vic41148.somn.core.ui.localization.resolve24h
 import dev.vic41148.somn.feature.tracking.R
 import dev.vic41148.somn.core.domain.usecase.summarizeSessions
 import dev.vic41148.somn.core.domain.usecase.weeklyRhythm
@@ -126,6 +128,8 @@ fun HomeScreen(
     val restModeSince by viewModel.restModeSince.collectAsState()
     val restMode = restModeSince != null
     val locale = LocalConfiguration.current.locales[0]
+    val timeFormatPref by viewModel.timeFormatPreference.collectAsState()
+    val use24h = resolve24h(timeFormatPref, locale, DateFormat.is24HourFormat(context))
     val readiness = remember(locale, recentSessions, sleepDebt, readinessVitals, readinessActivity, restModeSince) {
         assessReadiness(
             recentSessions,
@@ -662,7 +666,7 @@ fun HomeScreen(
         Spacer(modifier = Modifier.height(16.dp))
         if (nextAlarmToday != null) {
             val (alarm, dayLabel) = nextAlarmToday
-            val alarmTime = formatClock(alarm.hour, alarm.minute, locale)
+            val alarmTime = formatClock(alarm.hour, alarm.minute, locale, use24h)
             SleepCard(
                 title = "Smart Alarm".localized(),
                 modifier = Modifier.clickable { onNavigateToAlarms() }

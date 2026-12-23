@@ -8,6 +8,7 @@ import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.domain.model.HealthConnectStatus
 import dev.vic41148.somn.core.domain.model.HemisphereOverride
 import dev.vic41148.somn.core.domain.model.ThemeMode
+import dev.vic41148.somn.core.domain.model.TimeFormatPreference
 import dev.vic41148.somn.core.domain.model.TrackingMode
 import dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase
 import dev.vic41148.somn.core.domain.usecase.ExportCsvUseCase
@@ -157,6 +158,9 @@ class SettingsViewModel @Inject constructor(
         collectInto(preferencesRepository.themeMode) { state, mode ->
             state.copy(themeMode = mode)
         }
+        collectInto(preferencesRepository.timeFormatPreference) { state, pref ->
+            state.copy(timeFormatPreference = pref)
+        }
         collectInto(preferencesRepository.showReadinessCard) { state, enabled ->
             state.copy(showReadinessCard = enabled)
         }
@@ -231,6 +235,8 @@ class SettingsViewModel @Inject constructor(
             dev.vic41148.somn.core.data.repository.SomnPreferencesRepository.DEFAULT_CLIP_RETENTION_DAYS,
         /** Pinned color scheme. SYSTEM follows the OS, LIGHT/DARK pin it. */
         val themeMode: ThemeMode = ThemeMode.SYSTEM,
+        /** Clock format. SYSTEM is the legacy locale/system rule (see resolve24h). */
+        val timeFormatPreference: TimeFormatPreference = TimeFormatPreference.SYSTEM,
         val trackingMode: TrackingMode = TrackingMode.ACCELEROMETER,
         /** One-time notice shown: the mic hears everyone in the room, not just the owner. */
         val bystanderNoticeShown: Boolean = false,
@@ -415,6 +421,10 @@ class SettingsViewModel @Inject constructor(
 
     fun updateThemeMode(mode: ThemeMode) {
         viewModelScope.launch { preferencesRepository.updateThemeMode(mode) }
+    }
+
+    fun updateTimeFormatPreference(pref: TimeFormatPreference) {
+        viewModelScope.launch { preferencesRepository.updateTimeFormatPreference(pref) }
     }
 
     fun updateShowReadinessCard(enabled: Boolean) {
