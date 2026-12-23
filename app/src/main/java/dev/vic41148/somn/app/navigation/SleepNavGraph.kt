@@ -6,6 +6,11 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
@@ -26,6 +31,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -93,6 +101,9 @@ private val bottomNavRoutes = bottomNavScreens.map { it.route }.toSet()
  * Home's "Set an alarm" card so both switch tabs instead of stacking Alarms over Home.
  */
 private fun NavHostController.navigateToTab(screen: Screen) {
+    // Already on this tab: do not re-navigate. popUpTo(start) would pop the
+    // current tab and push a fresh copy, resetting scroll and screen state.
+    if (currentDestination?.route == screen.route) return
     navigate(screen.route) {
         popUpTo(graph.findStartDestination().id)
         launchSingleTop = true
@@ -126,7 +137,8 @@ private val hideNavRoutes = setOf(
 @Composable
 fun SleepNavGraph(
     isOnboardingCompleted: Boolean,
-    updateIntegrations: Set<@JvmSuppressWildcards UpdateIntegration>
+    updateIntegrations: Set<@JvmSuppressWildcards UpdateIntegration>,
+    dockBubbleOnPress: Boolean = true
 ) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -135,6 +147,12 @@ fun SleepNavGraph(
     val startDestination = if (isOnboardingCompleted) Screen.Home.route else "onboarding"
 
     val hideBottomBar = currentDestination?.route in hideNavRoutes
+
+    // AnimatedVisibility only animates a false->true flip, so start hidden and
+    // flip on first composition: cold starts get the slide-in too, not just
+    // returns from bar-hiding routes.
+    var bottomBarEntered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { bottomBarEntered = true }
 
     // The alarm_firing route used to be registered but unreachable, nothing ever navigated to
     // it, so while the alarm was ringing the in-app full-screen experience only ever existed as
@@ -506,7 +524,25 @@ fun SleepNavGraph(
             // Floating dock: overlays the content bottom (no slot reserve), so it
             // can never slice cards with a band. Index from the destination
             // hierarchy so back navigation and deep links move it too, not just taps.
-            if (!hideBottomBar) {
+            // Slides up when it appears and away when a route hides it (previously
+            // it was composed bare under an if and popped in place). The spring
+            // matches the dock bubble's glide spec in SomnBottomBar.
+            AnimatedVisibility(
+                visible = bottomBarEntered && !hideBottomBar,
+                enter = slideInVertically(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                ) { it } + fadeIn(tween(220)),
+                exit = slideOutVertically(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                ) { it } + fadeOut(tween(220)),
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
                 val selectedIndex = bottomNavScreens.indexOfFirst { screen ->
                     currentDestination?.hierarchy?.any {
                         it.route == screen.route
@@ -516,7 +552,7 @@ fun SleepNavGraph(
                     screens = bottomNavScreens,
                     selectedIndex = selectedIndex,
                     onSelect = { screen -> navController.navigateToTab(screen) },
-                    modifier = Modifier.align(Alignment.BottomCenter)
+                    bubbleOnPress = dockBubbleOnPress
                 )
             }
         }

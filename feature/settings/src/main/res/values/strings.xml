@@ -6,4 +6,6 @@
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
+    <string name="dock_bubble_on_press">Dock bubble on press</string>
+    <string name="dock_bubble_on_press_description">Bubble pops up on touch and glides while you drag, instead of waiting for a press-and-hold.</string>
 </resources>

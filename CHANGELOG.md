@@ -7,6 +7,9 @@ the tag — keep section headers unique and tag-containing (for example
 
 ## Unreleased
 
+- **Bottom dock slides in again.** The menu bar now slides up when it appears — app start, after onboarding, and returning from a detail screen — and slides away when a screen hides it, instead of popping in place.
+- **Dock bubble glide is back.** The bubble pops up on touch and glides while you drag across the dock, instead of waiting for a press-and-hold; Settings → Appearance → “Dock bubble on press” turns it off for the hold-only behavior. Tab commits still happen on release either way.
+- **Tapping the current tab does nothing.** The dock no longer re-navigates to the tab you are already on, which popped that tab and pushed a fresh copy, resetting its scroll and state.
 - **Nightly runs the instrumented suites.** The nightly workflow now boots an emulator and actually runs the backup/restore and YAMNet smoke suites (previously only assembled in CI), and publishes an informational Kover coverage report (no gate).
 - **Alarms ring more reliably.** The alarm receiver now holds the CPU awake until the ringing service is foreground and falls back to a tap-to-start notification if the system refuses the background start; the ringing sound requests audio focus and holds a wake lock while playing. Fixes alarms that never rang (or only vibrated) on stricter Android builds. (#171)
 - **Russian localization.** App, core and feature strings now have Russian translations, including settings, analytics, onboarding, habits, alarms, widgets, notifications, domain-generated insights and PDF reports. Russian uses 24-hour time, locale-aware dates and decimal commas.
