@@ -66,13 +66,18 @@ fun AlarmEditScreen(
         // drawing until the screen reopens. Rebuild the picker with a fresh state (and a
         // fresh needle animation) whenever AM/PM flips and no finger is down, the policy
         // lives in AlarmTimePickerState.kt and is unit-tested.
+        val timeFormatPref by viewModel.timeFormatPreference.collectAsState()
+        val resolvedIs24Hour = dev.vic41148.somn.core.ui.localization.resolve24h(
+            timeFormatPref,
+            LocalConfiguration.current.locales[0],
+            DateFormat.is24HourFormat(LocalContext.current)
+        )
         val initialPickerState = rememberTimePickerState(
             initialHour = 7,
             initialMinute = 0,
-            is24Hour = LocalConfiguration.current.locales[0].language == "ru" ||
-                DateFormat.is24HourFormat(LocalContext.current)
+            is24Hour = resolvedIs24Hour
         )
-        var timePickerState by remember { mutableStateOf<TimePickerState>(initialPickerState) }
+        var timePickerState by remember(resolvedIs24Hour) { mutableStateOf<TimePickerState>(initialPickerState) }
         var activePointers by remember { mutableIntStateOf(0) }
         var lastNoon by remember { mutableStateOf(if (timePickerState.hour >= 12) 1 else 0) }
 
@@ -274,24 +279,34 @@ fun AlarmEditScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Wake window slider
+            // Wake window slider. Zero is a first-class stop, not just the bottom of
+            // the range: SmartAlarmUseCase treats a non-positive window as "ring only
+            // at the set time" (#170), so 0 means smart wake off.
             Text(
-                text = stringResource(R.string.wake_window, wakeWindow.toInt()),
+                text = if (wakeWindow.toInt() == 0) {
+                    stringResource(R.string.wake_window_off)
+                } else {
+                    stringResource(R.string.wake_window, wakeWindow.toInt())
+                },
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Slider(
                 value = wakeWindow,
                 onValueChange = { wakeWindow = it },
-                valueRange = 10f..45f,
-                steps = 6,
+                valueRange = 0f..45f,
+                steps = 8,
                 modifier = Modifier.fillMaxWidth()
             )
 
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = stringResource(R.string.wake_window_description),
+                text = if (wakeWindow.toInt() == 0) {
+                    stringResource(R.string.wake_window_off_description)
+                } else {
+                    stringResource(R.string.wake_window_description)
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -19,4 +19,43 @@ class ClockFormatTest {
         assertEquals("12:00 AM", formatClock(0, 0, Locale.ENGLISH))
         assertEquals("10:15 PM", formatClock(22, 15, Locale.ENGLISH))
     }
+
+    @Test
+    fun explicitPreferenceOverridesLocaleRule() {
+        val russian = Locale.forLanguageTag("ru-RU")
+        assertEquals("12:00 AM", formatClock(0, 0, russian, use24h = false))
+        assertEquals("22:15", formatClock(22, 15, Locale.ENGLISH, use24h = true))
+        assertEquals(
+            true,
+            resolve24h(
+                dev.vic41148.somn.core.domain.model.TimeFormatPreference.SYSTEM,
+                russian,
+                systemIs24Hour = false
+            )
+        )
+        assertEquals(
+            true,
+            resolve24h(
+                dev.vic41148.somn.core.domain.model.TimeFormatPreference.SYSTEM,
+                Locale.ENGLISH,
+                systemIs24Hour = true
+            )
+        )
+        assertEquals(
+            false,
+            resolve24h(
+                dev.vic41148.somn.core.domain.model.TimeFormatPreference.TWELVE_HOUR,
+                russian,
+                systemIs24Hour = true
+            )
+        )
+        assertEquals(
+            true,
+            resolve24h(
+                dev.vic41148.somn.core.domain.model.TimeFormatPreference.TWENTY_FOUR_HOUR,
+                Locale.ENGLISH,
+                systemIs24Hour = false
+            )
+        )
+    }
 }

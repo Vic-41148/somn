@@ -2,6 +2,8 @@ package dev.vic41148.somn.feature.analytics.ui
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.text.format.DateFormat
+import dev.vic41148.somn.core.ui.localization.resolve24h
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -57,6 +59,12 @@ fun ManualSessionScreen(
     viewModel: ManualSessionViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
+    val timeFormatPref by viewModel.timeFormatPreference.collectAsState()
+    val use24h = resolve24h(
+        timeFormatPref,
+        LocalConfiguration.current.locales[0],
+        DateFormat.is24HourFormat(context)
+    )
 
     // Default to the most common use case - adding last night's sleep the following morning:
     // woke today (or yesterday, if it is before 7am) at 07:00, went to bed the night before at
@@ -132,7 +140,8 @@ fun ManualSessionScreen(
             )
             DateTimeField(
                 valueMillis = bedMillis,
-                onPicked = { bedMillis = it }
+                onPicked = { bedMillis = it },
+                use24h = use24h
             )
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -147,7 +156,8 @@ fun ManualSessionScreen(
             )
             DateTimeField(
                 valueMillis = wakeMillis,
-                onPicked = { wakeMillis = it }
+                onPicked = { wakeMillis = it },
+                use24h = use24h
             )
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -198,13 +208,15 @@ fun ManualSessionScreen(
 @Composable
 private fun DateTimeField(
     valueMillis: Long,
-    onPicked: (Long) -> Unit
+    onPicked: (Long) -> Unit,
+    use24h: Boolean
 ) {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
-    val dateTimeFormatter = remember(locale) {
+    val dateTimeFormatter = remember(locale, use24h) {
+        val timePattern = if (use24h) "HH:mm" else "h:mm a"
         DateTimeFormatter.ofPattern(
-            if (locale.language == "ru") "EEE, d MMM, HH:mm" else "EEE, MMM d 'at' h:mm a",
+            if (locale.language == "ru") "EEE, d MMM, $timePattern" else "EEE, MMM d 'at' $timePattern",
             locale
         )
     }
@@ -229,7 +241,7 @@ private fun DateTimeField(
                         },
                         calendar.get(Calendar.HOUR_OF_DAY),
                         calendar.get(Calendar.MINUTE),
-                        true
+                        use24h
                     ).show()
                 },
                 calendar.get(Calendar.YEAR),

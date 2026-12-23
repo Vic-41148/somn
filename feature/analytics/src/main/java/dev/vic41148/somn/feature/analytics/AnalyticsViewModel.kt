@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.domain.model.SleepSession
+import dev.vic41148.somn.core.domain.model.TimeFormatPreference
 import dev.vic41148.somn.core.domain.model.AudioEvent
 import dev.vic41148.somn.core.domain.usecase.ExportCsvUseCase
 import dev.vic41148.somn.core.domain.usecase.ReportSummary
@@ -58,6 +59,10 @@ class AnalyticsViewModel @Inject constructor(
             list.filter { it.startTimeMillis >= cutoff }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** User clock-format preference, resolved at the UI layer via resolve24h. */
+    val timeFormatPreference: StateFlow<TimeFormatPreference> = preferencesRepository.timeFormatPreference
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TimeFormatPreference.SYSTEM)
 
     /** Spec §6.6 gamification kill-switch, hides streaks/rings/badges everywhere downstream. */
     val showStreaksScores: StateFlow<Boolean> = preferencesRepository.showStreaksScores
