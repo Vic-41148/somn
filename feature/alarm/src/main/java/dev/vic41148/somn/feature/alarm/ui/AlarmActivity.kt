@@ -1,6 +1,7 @@
 package dev.vic41148.somn.feature.alarm.ui
 
 import android.app.KeyguardManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.nfc.NfcAdapter
@@ -50,6 +51,8 @@ class AlarmActivity : AppCompatActivity() {
     lateinit var preferencesRepository: dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 
     private var currentTask: dev.vic41148.somn.feature.alarm.captcha.CaptchaTask? = null
+
+    private var nfcDispatchActive = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -107,6 +110,9 @@ class AlarmActivity : AppCompatActivity() {
                         resources.configuration.locales[0],
                         DateFormat.is24HourFormat(this@AlarmActivity)
                     )
+                    // The task resolves after onResume, so refresh dispatch here too:
+                    // an NFC alarm gets foreground dispatch once its task is known.
+                    this@AlarmActivity.refreshNfcForegroundDispatch()
                     taskReady = true
                 }
 
@@ -139,14 +145,48 @@ class AlarmActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        val nfcAdapter = NfcAdapter.getDefaultAdapter(this)
-        nfcAdapter?.enableForegroundDispatch(this, null, null, null)
+        refreshNfcForegroundDispatch()
     }
 
     override fun onPause() {
         super.onPause()
-        val nfcAdapter = NfcAdapter.getDefaultAdapter(this)
-        nfcAdapter?.disableForegroundDispatch(this)
+        if (nfcDispatchActive) {
+            NfcAdapter.getDefaultAdapter(this)?.disableForegroundDispatch(this)
+            nfcDispatchActive = false
+        }
+    }
+
+    /**
+     * Foreground NFC dispatch only for an NFC captcha alarm, only with NFC on,
+     * and only with a valid pending intent. The old unconditional call with a
+     * null pending intent crashed on resume when NFC was disabled, even for
+     * alarms that never asked for NFC (#128). A failure here must never crash
+     * the ringing screen, so enable errors leave dispatch inactive.
+     */
+    private fun refreshNfcForegroundDispatch() {
+        val adapter = NfcAdapter.getDefaultAdapter(this) ?: return
+        val wantsDispatch = adapter.isEnabled && currentTask is NFCCaptchaTask
+        if (wantsDispatch && !nfcDispatchActive) {
+            val intent = Intent(this, javaClass).apply {
+                action = NfcAdapter.ACTION_NDEF_DISCOVERED
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                this,
+                0,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+            )
+            try {
+                adapter.enableForegroundDispatch(this, pendingIntent, null, null)
+                nfcDispatchActive = true
+            } catch (_: IllegalStateException) {
+                nfcDispatchActive = false
+            }
+        } else if (!wantsDispatch && nfcDispatchActive) {
+            adapter.disableForegroundDispatch(this)
+            nfcDispatchActive = false
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
