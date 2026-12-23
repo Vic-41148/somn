@@ -7,6 +7,8 @@ the tag — keep section headers unique and tag-containing (for example
 
 ## Unreleased
 
+- **Cancelled updates stay available.** Starting the system installer no longer marks that version as skipped, so a blocked or cancelled install can be retried from Settings. (#145)
+- **Alarms no longer crash with NFC off.** NFC foreground dispatch now runs only for an NFC captcha alarm, only while NFC is on, and with a valid pending intent. Math and other captcha alarms open normally with NFC disabled. (#128)
 - **Smart wake can be turned off per alarm.** The wake-window slider now reaches zero, which means the alarm rings only at the set time instead of trying to wake you during light sleep beforehand. (#170)
 - **Clock format is now your choice.** A new System / 12-hour / 24-hour preference (set right after the language choice in first-run setup, and in Settings) applies everywhere times are shown — alarm times, history, home, widgets, reminders — and to the alarm time picker itself, instead of the previous mix of locale-based rules. (#167)
 - **Nightly runs the instrumented suites.** The nightly workflow now boots an emulator and actually runs the backup/restore and YAMNet smoke suites (previously only assembled in CI), and publishes an informational Kover coverage report (no gate).
