@@ -1,7 +1,11 @@
 package dev.vic41148.somn.app.widget
 
+import android.text.format.DateFormat
+import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.ui.localization.formatClock
+import dev.vic41148.somn.core.ui.localization.resolve24h
 import dev.vic41148.somn.core.ui.localization.withAppLocale
+import kotlinx.coroutines.flow.first
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -35,6 +39,7 @@ class AlarmGlanceWidget : AppWidgetProvider() {
     @InstallIn(SingletonComponent::class)
     interface AlarmEntryPoint {
         fun alarmRepository(): AlarmRepository
+        fun preferencesRepository(): SomnPreferencesRepository
     }
 
     private val widgetScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -87,11 +92,16 @@ class AlarmGlanceWidget : AppWidgetProvider() {
                     )
                 } else {
                     val locale = localized.resources.configuration.locales[0]
-                    val alarmTime = formatClock(next.alarm.hour, next.alarm.minute, locale)
+                    val use24h = resolve24h(
+                        entryPoint.preferencesRepository().timeFormatPreference.first(),
+                        locale,
+                        DateFormat.is24HourFormat(context)
+                    )
+                    val alarmTime = formatClock(next.alarm.hour, next.alarm.minute, locale, use24h)
                     views.setTextViewText(R.id.widget_alarm_time, alarmTime)
                     views.setTextViewText(
                         R.id.widget_alarm_window,
-                        windowLabel(localized, next, alarmTime)
+                        windowLabel(localized, next, alarmTime, use24h)
                     )
                 }
             } catch (e: Exception) {
@@ -144,11 +154,11 @@ class AlarmGlanceWidget : AppWidgetProvider() {
                 .format(java.util.Date(next.triggerMillis))
         }
 
-        private fun windowLabel(context: Context, next: NextAlarm, alarmTime: String): String {
+        private fun windowLabel(context: Context, next: NextAlarm, alarmTime: String, use24h: Boolean): String {
             val start = (next.alarm.hour * 60 + next.alarm.minute -
                 next.alarm.wakeWindowMinutes + 1440) % 1440
             val day = dayLabel(context, next)
-            val startTime = formatClock(start / 60, start % 60, context.resources.configuration.locales[0])
+            val startTime = formatClock(start / 60, start % 60, context.resources.configuration.locales[0], use24h)
             val label = next.alarm.label.ifBlank { null }
             return buildString {
                 append("$day · $startTime – $alarmTime")

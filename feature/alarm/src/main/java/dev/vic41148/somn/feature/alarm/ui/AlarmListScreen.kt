@@ -38,7 +38,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import dev.vic41148.somn.core.domain.model.Alarm
+import android.text.format.DateFormat
+import androidx.compose.ui.platform.LocalContext
 import dev.vic41148.somn.core.ui.localization.formatClock
+import dev.vic41148.somn.core.ui.localization.resolve24h
 import dev.vic41148.somn.feature.alarm.AlarmViewModel
 import dev.vic41148.somn.feature.alarm.R
 
@@ -50,6 +53,12 @@ fun AlarmListScreen(
     viewModel: AlarmViewModel = hiltViewModel()
 ) {
     val alarms by viewModel.alarms.collectAsState()
+    val timeFormatPref by viewModel.timeFormatPreference.collectAsState()
+    val use24h = resolve24h(
+        timeFormatPref,
+        LocalConfiguration.current.locales[0],
+        DateFormat.is24HourFormat(LocalContext.current)
+    )
 
     Scaffold(
         // Same deal as SettingsScreen: this sits inside the app-level Scaffold's NavHost,
@@ -157,7 +166,7 @@ fun AlarmListScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = formatClock(alarm.hour, alarm.minute, LocalConfiguration.current.locales[0]),
+                                    text = formatClock(alarm.hour, alarm.minute, LocalConfiguration.current.locales[0], use24h),
                                     style = MaterialTheme.typography.headlineMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = if (alarm.isEnabled)

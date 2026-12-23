@@ -66,13 +66,18 @@ fun AlarmEditScreen(
         // drawing until the screen reopens. Rebuild the picker with a fresh state (and a
         // fresh needle animation) whenever AM/PM flips and no finger is down, the policy
         // lives in AlarmTimePickerState.kt and is unit-tested.
+        val timeFormatPref by viewModel.timeFormatPreference.collectAsState()
+        val resolvedIs24Hour = dev.vic41148.somn.core.ui.localization.resolve24h(
+            timeFormatPref,
+            LocalConfiguration.current.locales[0],
+            DateFormat.is24HourFormat(LocalContext.current)
+        )
         val initialPickerState = rememberTimePickerState(
             initialHour = 7,
             initialMinute = 0,
-            is24Hour = LocalConfiguration.current.locales[0].language == "ru" ||
-                DateFormat.is24HourFormat(LocalContext.current)
+            is24Hour = resolvedIs24Hour
         )
-        var timePickerState by remember { mutableStateOf<TimePickerState>(initialPickerState) }
+        var timePickerState by remember(resolvedIs24Hour) { mutableStateOf<TimePickerState>(initialPickerState) }
         var activePointers by remember { mutableIntStateOf(0) }
         var lastNoon by remember { mutableStateOf(if (timePickerState.hour >= 12) 1 else 0) }
 

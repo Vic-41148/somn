@@ -9,7 +9,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import android.text.format.DateFormat
+import dev.vic41148.somn.core.ui.localization.resolve24h
 import androidx.hilt.navigation.compose.hiltViewModel
 import dev.vic41148.somn.feature.alarm.AlarmViewModel
 import dev.vic41148.somn.feature.alarm.service.AlarmService
@@ -34,6 +37,12 @@ fun AlarmFiringScreen(
     viewModel: AlarmViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
+    val timeFormatPref by viewModel.timeFormatPreference.collectAsState()
+    val use24h = resolve24h(
+        timeFormatPref,
+        LocalConfiguration.current.locales[0],
+        DateFormat.is24HourFormat(context)
+    )
     val captchaReady by viewModel.captchaReady.collectAsState()
     val currentTask by viewModel.captchaTask.collectAsState()
     val phase by AlarmService.phase.collectAsState()
@@ -63,6 +72,7 @@ fun AlarmFiringScreen(
     } else {
         AlarmScreen(
             currentTask = currentTask,
+            use24h = use24h,
             onDismiss = { AlarmService.requestDismiss(context) },
             onSnooze = { AlarmService.snooze(context) },
             onConfirmAwake = { AlarmService.confirmAwake(context) }

@@ -108,6 +108,7 @@ class SomnPreferencesRepository @Inject constructor(
         val USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
         /** Pinned color scheme override. Absent = SYSTEM, follows the OS dark mode. */
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val TIME_FORMAT_PREFERENCE = stringPreferencesKey("time_format_preference")
         /** R1: Morning Ready verdict + Today outlook cards on Home, on by default. */
         val SHOW_READINESS_CARD = booleanPreferencesKey("show_readiness_card")
         /** R2 Rest Mode start timestamp. Absent = off, sick nights on/after this leave baselines. */
@@ -309,6 +310,23 @@ class SomnPreferencesRepository @Inject constructor(
 
     suspend fun updateThemeMode(mode: dev.vic41148.somn.core.domain.model.ThemeMode) {
         context.dataStore.edit { it[PreferencesKeys.THEME_MODE] = mode.name }
+    }
+
+    /** Clock format preference. Unknown stored values fall back to SYSTEM, never crash. */
+    val timeFormatPreference: Flow<dev.vic41148.somn.core.domain.model.TimeFormatPreference> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map {
+            try {
+                dev.vic41148.somn.core.domain.model.TimeFormatPreference.valueOf(
+                    it[PreferencesKeys.TIME_FORMAT_PREFERENCE] ?: "SYSTEM"
+                )
+            } catch (e: IllegalArgumentException) {
+                dev.vic41148.somn.core.domain.model.TimeFormatPreference.SYSTEM
+            }
+        }
+
+    suspend fun updateTimeFormatPreference(pref: dev.vic41148.somn.core.domain.model.TimeFormatPreference) {
+        context.dataStore.edit { it[PreferencesKeys.TIME_FORMAT_PREFERENCE] = pref.name }
     }
 
     /** R1: whether the Morning Ready verdict + Today outlook cards show on Home. */

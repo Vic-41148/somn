@@ -72,10 +72,12 @@ import dev.vic41148.somn.core.domain.model.HabitEntry
 import dev.vic41148.somn.core.domain.model.HabitLog
 import dev.vic41148.somn.feature.habits.HabitViewModel
 import dev.vic41148.somn.feature.habits.R
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import android.text.format.DateFormat
+import dev.vic41148.somn.core.ui.localization.resolve24h
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
-
-private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 @Composable
 fun DailyLogScreen(
@@ -87,6 +89,12 @@ fun DailyLogScreen(
     val profile by viewModel.userProfile.collectAsState()
     val showMedication = profile?.neurodivergentProfile?.adhdMode == true ||
         profile?.neurodivergentProfile?.medicationTracking == true
+    val timeFormatPref by viewModel.timeFormatPreference.collectAsState()
+    val locale = LocalConfiguration.current.locales[0]
+    val use24h = resolve24h(timeFormatPref, locale, DateFormat.is24HourFormat(LocalContext.current))
+    val timeFormatter = remember(locale, use24h) {
+        DateTimeFormatter.ofPattern(if (use24h) "HH:mm" else "h:mm a", locale)
+    }
 
     Column(
         modifier = Modifier
@@ -114,7 +122,7 @@ fun DailyLogScreen(
             icon = Icons.Default.Coffee,
             iconColor = MaterialTheme.colorScheme.tertiary
         ) {
-            CaffeineLogForm { entry -> viewModel.logEntry(entry) }
+            CaffeineLogForm(timeFormatter = timeFormatter) { entry -> viewModel.logEntry(entry) }
         }
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -125,7 +133,7 @@ fun DailyLogScreen(
             icon = Icons.Default.LocalBar,
             iconColor = MaterialTheme.colorScheme.secondary
         ) {
-            AlcoholLogForm { entry -> viewModel.logEntry(entry) }
+            AlcoholLogForm(timeFormatter = timeFormatter) { entry -> viewModel.logEntry(entry) }
         }
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -136,7 +144,7 @@ fun DailyLogScreen(
             icon = Icons.Default.DirectionsRun,
             iconColor = MaterialTheme.colorScheme.primary
         ) {
-            ExerciseLogForm { entry -> viewModel.logEntry(entry) }
+            ExerciseLogForm(timeFormatter = timeFormatter) { entry -> viewModel.logEntry(entry) }
         }
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -190,7 +198,7 @@ fun DailyLogScreen(
             )
             Spacer(modifier = Modifier.height(8.dp))
             todayLogs.forEach { log ->
-                LoggedEntryRow(log = log, onDelete = { viewModel.deleteLog(log) })
+                LoggedEntryRow(log = log, timeFormatter = timeFormatter, onDelete = { viewModel.deleteLog(log) })
                 Spacer(modifier = Modifier.height(8.dp))
             }
         }
@@ -304,7 +312,7 @@ private fun HabitSection(
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun CaffeineLogForm(onLog: (HabitEntry.Caffeine) -> Unit) {
+private fun CaffeineLogForm(timeFormatter: DateTimeFormatter, onLog: (HabitEntry.Caffeine) -> Unit) {
     var selectedSource by rememberSaveable { mutableStateOf(CaffeineSource.COFFEE) }
     var customMg by rememberSaveable { mutableIntStateOf(selectedSource.defaultMg) }
     var hour by rememberSaveable { mutableIntStateOf(8) }
@@ -328,7 +336,7 @@ private fun CaffeineLogForm(onLog: (HabitEntry.Caffeine) -> Unit) {
 
     Spacer(modifier = Modifier.height(12.dp))
     Text(stringResource(R.string.time), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    TimeSliders(hour = hour, minute = minute, onHourChange = { hour = it }, onMinuteChange = { minute = it })
+    TimeSliders(hour = hour, minute = minute, onHourChange = { hour = it }, onMinuteChange = { minute = it }, timeFormatter = timeFormatter)
 
     Spacer(modifier = Modifier.height(16.dp))
     Button(
@@ -350,7 +358,7 @@ private fun CaffeineLogForm(onLog: (HabitEntry.Caffeine) -> Unit) {
 // ---- Alcohol form ----
 
 @Composable
-private fun AlcoholLogForm(onLog: (HabitEntry.Alcohol) -> Unit) {
+private fun AlcoholLogForm(timeFormatter: DateTimeFormatter, onLog: (HabitEntry.Alcohol) -> Unit) {
     var units by rememberSaveable { mutableFloatStateOf(1f) }
     var hour by rememberSaveable { mutableIntStateOf(19) }
     var minute by rememberSaveable { mutableIntStateOf(0) }
@@ -370,7 +378,7 @@ private fun AlcoholLogForm(onLog: (HabitEntry.Alcohol) -> Unit) {
 
     Spacer(modifier = Modifier.height(8.dp))
     Text(stringResource(R.string.habit_daily_log_time), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    TimeSliders(hour = hour, minute = minute, onHourChange = { hour = it }, onMinuteChange = { minute = it })
+    TimeSliders(hour = hour, minute = minute, onHourChange = { hour = it }, onMinuteChange = { minute = it }, timeFormatter = timeFormatter)
 
     Spacer(modifier = Modifier.height(16.dp))
     Button(
@@ -387,7 +395,7 @@ private fun AlcoholLogForm(onLog: (HabitEntry.Alcohol) -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun ExerciseLogForm(onLog: (HabitEntry.Exercise) -> Unit) {
+private fun ExerciseLogForm(timeFormatter: DateTimeFormatter, onLog: (HabitEntry.Exercise) -> Unit) {
     var selectedType by rememberSaveable { mutableStateOf(ExerciseType.WALKING) }
     var selectedIntensity by rememberSaveable { mutableStateOf(ExerciseIntensity.MODERATE) }
     var duration by rememberSaveable { mutableFloatStateOf(30f) }
@@ -421,7 +429,7 @@ private fun ExerciseLogForm(onLog: (HabitEntry.Exercise) -> Unit) {
 
     Spacer(modifier = Modifier.height(8.dp))
     Text(stringResource(R.string.habit_daily_log_time), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    TimeSliders(hour = hour, minute = minute, onHourChange = { hour = it }, onMinuteChange = { minute = it })
+    TimeSliders(hour = hour, minute = minute, onHourChange = { hour = it }, onMinuteChange = { minute = it }, timeFormatter = timeFormatter)
 
     Spacer(modifier = Modifier.height(16.dp))
     Button(
@@ -493,7 +501,8 @@ private fun TimeSliders(
     hour: Int,
     minute: Int,
     onHourChange: (Int) -> Unit,
-    onMinuteChange: (Int) -> Unit
+    onMinuteChange: (Int) -> Unit,
+    timeFormatter: DateTimeFormatter
 ) {
     val time = LocalTime.of(hour, (minute / 15) * 15)
     Text(
@@ -512,7 +521,7 @@ private fun TimeSliders(
 // ---- Logged entry row ----
 
 @Composable
-private fun LoggedEntryRow(log: HabitLog, onDelete: () -> Unit) {
+private fun LoggedEntryRow(log: HabitLog, timeFormatter: DateTimeFormatter, onDelete: () -> Unit) {
     // The Card carries the section tint and a leading type icon now. It used to be a bare
     // `surface` card with text only. On dark theme surface is near-identical to the
     // background, so entries read as loose floating text with a stray X beside them.
@@ -552,7 +561,7 @@ private fun LoggedEntryRow(log: HabitLog, onDelete: () -> Unit) {
             }
             Spacer(modifier = Modifier.width(12.dp))
             Text(
-                text = log.entry.summary(),
+                text = log.entry.summary(timeFormatter),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f)
@@ -570,7 +579,7 @@ private fun LoggedEntryRow(log: HabitLog, onDelete: () -> Unit) {
 }
 
 @Composable
-private fun HabitEntry.summary(): String = when (this) {
+private fun HabitEntry.summary(timeFormatter: DateTimeFormatter): String = when (this) {
     is HabitEntry.Caffeine -> stringResource(
         R.string.habit_caffeine_summary, source.localizedName(), mg, timeOfDay.format(timeFormatter)
     )

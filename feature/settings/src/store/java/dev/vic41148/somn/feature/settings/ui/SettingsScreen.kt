@@ -213,7 +213,7 @@ fun SettingsScreen(
     val showCycle = settingMatches("Cycle & hormones", "cycle", "hormone", "menopause", "period", "check-in", "symptom")
     val showHaptics = settingMatches("Haptics", "haptic", "vibration", "vibrate", "feedback", "intensity", "tap")
     val showAbout = settingMatches("About", "about", "app lock", "lock", "biometric", "PIN", "license", "open source", "version")
-    val showAppearance = settingMatches("Appearance", "appearance", "theme", "dark", "light", "wallpaper", "dynamic color", "morning ready", "language", "english", "russian", "русский")
+    val showAppearance = settingMatches("Appearance", "appearance", "theme", "dark", "light", "wallpaper", "dynamic color", "morning ready", "language", "english", "russian", "русский", "time format", "time", "clock", "format", "12-hour", "24-hour", "12h", "24h", "время", "формат")
     val showWakeVerify = settingMatches("Wake-Up Verification", "wake", "verification", "awake", "confirm", "alarm")
     val showSnore = settingMatches("Anti-Snore Nudge", "snore", "snoring", "nudge", "vibrate")
     val showSleepTalk = settingMatches("Sleep-Talk Recordings", "sleep talk", "recording", "microphone", "audio", "clip", "retention", "delete")
@@ -734,6 +734,43 @@ fun SettingsScreen(
                                     count = languageOptions.size
                                 ),
                                 label = { Text(label) }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = stringResource(dev.vic41148.somn.feature.settings.R.string.time_format),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        dev.vic41148.somn.core.domain.model.TimeFormatPreference.entries.forEachIndexed { index, pref ->
+                            SegmentedButton(
+                                selected = settings.timeFormatPreference == pref,
+                                onClick = {
+                                    haptics.tick()
+                                    viewModel.updateTimeFormatPreference(pref)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = dev.vic41148.somn.core.domain.model.TimeFormatPreference.entries.size
+                                ),
+                                label = {
+                                    Text(
+                                        stringResource(
+                                            when (pref) {
+                                                dev.vic41148.somn.core.domain.model.TimeFormatPreference.SYSTEM ->
+                                                    dev.vic41148.somn.feature.settings.R.string.time_format_system
+                                                dev.vic41148.somn.core.domain.model.TimeFormatPreference.TWELVE_HOUR ->
+                                                    dev.vic41148.somn.feature.settings.R.string.time_format_12h
+                                                dev.vic41148.somn.core.domain.model.TimeFormatPreference.TWENTY_FOUR_HOUR ->
+                                                    dev.vic41148.somn.feature.settings.R.string.time_format_24h
+                                            }
+                                        )
+                                    )
+                                }
                             )
                         }
                     }
