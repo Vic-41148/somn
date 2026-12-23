@@ -41,7 +41,11 @@ import dev.vic41148.somn.feature.onboarding.R
 fun LanguageScreen(onNext: () -> Unit) {
     val currentLanguage = LocalConfiguration.current.locales[0]?.language
     var selected by rememberSaveable {
-        mutableStateOf(if (currentLanguage == "ru") "ru" else "en")
+        mutableStateOf(when (currentLanguage) {
+            "ru" -> "ru"
+            "ko" -> "ko"
+            else -> "en"
+        })
     }
 
     fun apply(tag: String) {
@@ -93,6 +97,12 @@ fun LanguageScreen(onNext: () -> Unit) {
             label = stringResource(R.string.language_russian),
             selected = selected == "ru",
             onClick = { apply("ru") }
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        LanguageOption(
+            label = stringResource(R.string.language_korean),
+            selected = selected == "ko",
+            onClick = { apply("ko") }
         )
 
         Spacer(modifier = Modifier.height(32.dp))

@@ -1,5 +1,8 @@
 package dev.vic41148.somn.feature.onboarding.ui
 
+import androidx.annotation.StringRes
+import androidx.compose.ui.res.stringResource
+import dev.vic41148.somn.feature.onboarding.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,11 +26,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.vic41148.somn.core.domain.model.Chronotype
-import dev.vic41148.somn.feature.onboarding.R
 
 /**
  * Reduced Morningness-Eveningness Questionnaire (rMEQ).
@@ -37,65 +38,64 @@ import dev.vic41148.somn.feature.onboarding.R
  * encoded in circadian genes (PNAS, WashU, 2025).
  */
 
-data class MeqQuestion(
-    val question: String,
+private data class MeqQuestion(
+    @StringRes val question: Int,
     val options: List<MeqOption>
 )
 
-data class MeqOption(
-    val text: String,
+private data class MeqOption(
+    @StringRes val text: Int,
     val score: Int
 )
 
-@Composable
-private fun localizedMeqQuestions() = listOf(
+private val meqQuestions = listOf(
     MeqQuestion(
-        question = stringResource(R.string.meq_q1),
+        question = R.string.meq_q1,
         options = listOf(
-            MeqOption(stringResource(R.string.meq_before_630), 5),
-            MeqOption(stringResource(R.string.meq_630_745), 4),
-            MeqOption(stringResource(R.string.meq_745_945), 3),
-            MeqOption(stringResource(R.string.meq_945_1100), 2),
-            MeqOption(stringResource(R.string.meq_after_1100), 1)
+            MeqOption(R.string.meq_before_630, 5),
+            MeqOption(R.string.meq_630_745, 4),
+            MeqOption(R.string.meq_745_945, 3),
+            MeqOption(R.string.meq_945_1100, 2),
+            MeqOption(R.string.meq_after_1100, 1)
         )
     ),
     MeqQuestion(
-        question = stringResource(R.string.meq_q2),
+        question = R.string.meq_q2,
         options = listOf(
-            MeqOption(stringResource(R.string.meq_before_2100), 5),
-            MeqOption(stringResource(R.string.meq_2100_2215), 4),
-            MeqOption(stringResource(R.string.meq_2215_0030), 3),
-            MeqOption(stringResource(R.string.meq_0030_0145), 2),
-            MeqOption(stringResource(R.string.meq_after_0145), 1)
+            MeqOption(R.string.meq_before_2100, 5),
+            MeqOption(R.string.meq_2100_2215, 4),
+            MeqOption(R.string.meq_2215_0030, 3),
+            MeqOption(R.string.meq_0030_0145, 2),
+            MeqOption(R.string.meq_after_0145, 1)
         )
     ),
     MeqQuestion(
-        question = stringResource(R.string.meq_q3),
+        question = R.string.meq_q3,
         options = listOf(
-            MeqOption(stringResource(R.string.meq_very_alert), 4),
-            MeqOption(stringResource(R.string.meq_fairly_alert), 3),
-            MeqOption(stringResource(R.string.meq_fairly_groggy), 2),
-            MeqOption(stringResource(R.string.meq_very_groggy), 1)
+            MeqOption(R.string.meq_very_alert, 4),
+            MeqOption(R.string.meq_fairly_alert, 3),
+            MeqOption(R.string.meq_fairly_groggy, 2),
+            MeqOption(R.string.meq_very_groggy, 1)
         )
     ),
     MeqQuestion(
-        question = stringResource(R.string.meq_q4),
+        question = R.string.meq_q4,
         options = listOf(
-            MeqOption(stringResource(R.string.meq_morning), 5),
-            MeqOption(stringResource(R.string.meq_late_morning), 4),
-            MeqOption(stringResource(R.string.meq_afternoon), 3),
-            MeqOption(stringResource(R.string.meq_evening), 2),
-            MeqOption(stringResource(R.string.meq_night), 1)
+            MeqOption(R.string.meq_morning, 5),
+            MeqOption(R.string.meq_late_morning, 4),
+            MeqOption(R.string.meq_afternoon, 3),
+            MeqOption(R.string.meq_evening, 2),
+            MeqOption(R.string.meq_night, 1)
         )
     ),
     MeqQuestion(
-        question = stringResource(R.string.meq_q5),
+        question = R.string.meq_q5,
         options = listOf(
-            MeqOption(stringResource(R.string.meq_definitely_morning), 6),
-            MeqOption(stringResource(R.string.meq_more_morning), 4),
-            MeqOption(stringResource(R.string.meq_neither), 2),
-            MeqOption(stringResource(R.string.meq_more_evening), 1),
-            MeqOption(stringResource(R.string.meq_definitely_evening), 0)
+            MeqOption(R.string.meq_definitely_morning, 6),
+            MeqOption(R.string.meq_more_morning, 4),
+            MeqOption(R.string.meq_neither, 2),
+            MeqOption(R.string.meq_more_evening, 1),
+            MeqOption(R.string.meq_definitely_evening, 0)
         )
     )
 )
@@ -108,7 +108,6 @@ fun ChronotypeQuizScreen(
     onNext: () -> Unit,
     onBack: () -> Unit
 ) {
-    val meqQuestions = localizedMeqQuestions()
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -116,13 +115,13 @@ fun ChronotypeQuizScreen(
             .verticalScroll(rememberScrollState())
     ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back".localized())
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = "Your chronotype".localized(),
+            text = stringResource(R.string.onboarding_your_chronotype),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
@@ -139,7 +138,7 @@ fun ChronotypeQuizScreen(
 
         meqQuestions.forEachIndexed { qIndex, question ->
             Text(
-                text = "${qIndex + 1}. ${question.question}",
+                text = "${qIndex + 1}. ${stringResource(question.question)}",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(bottom = 8.dp)
@@ -163,7 +162,7 @@ fun ChronotypeQuizScreen(
                     )
                 ) {
                     Text(
-                        text = option.text,
+                        text = stringResource(option.text),
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(16.dp)
                     )
@@ -185,10 +184,7 @@ fun ChronotypeQuizScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = stringResource(
-                            R.string.chronotype_result,
-                            chronotypeName(chronotype).lowercaseFirst()
-                        ),
+                        text = stringResource(R.string.chronotype_result, stringResource(chronotype.labelResource).lowercaseFirst()),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
@@ -209,13 +205,13 @@ fun ChronotypeQuizScreen(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             TextButton(onClick = onNext) {
-                Text("Skip".localized())
+                Text(stringResource(R.string.onboarding_skip))
             }
             Button(
                 onClick = onNext,
                 enabled = answers.size == meqQuestions.size
             ) {
-                Text("Continue".localized())
+                Text(stringResource(R.string.continue_action))
             }
         }
 
@@ -223,12 +219,6 @@ fun ChronotypeQuizScreen(
     }
 }
 
-@Composable
-internal fun chronotypeName(chronotype: Chronotype): String = when (chronotype) {
-    Chronotype.DEFINITE_MORNING -> stringResource(R.string.chronotype_definite_morning)
-    Chronotype.MODERATE_MORNING -> stringResource(R.string.chronotype_moderate_morning)
-    Chronotype.INTERMEDIATE -> stringResource(R.string.chronotype_intermediate)
-    Chronotype.MODERATE_EVENING -> stringResource(R.string.chronotype_moderate_evening)
-    Chronotype.DEFINITE_EVENING -> stringResource(R.string.chronotype_definite_evening)
-    Chronotype.UNKNOWN -> chronotype.displayName
-}
+/** Russian values after a colon start lowercase: "Ваш хронотип: определённо сова". */
+private fun String.lowercaseFirst(): String =
+    replaceFirstChar { if (it.isUpperCase()) it.lowercaseChar() else it }

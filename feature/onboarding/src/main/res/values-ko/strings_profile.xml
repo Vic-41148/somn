@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_biologicalsex_female">여성</string>
+    <string name="onboarding_biologicalsex_male">남성</string>
+    <string name="onboarding_biologicalsex_not_specified">응답하지 않음</string>
+    <string name="onboarding_birth_date_prompt">생년월일 선택</string>
+    <string name="onboarding_chronotype_definite_evening">뚜렷한 저녁형</string>
+    <string name="onboarding_chronotype_definite_morning">뚜렷한 아침형</string>
+    <string name="onboarding_chronotype_moderate_evening">저녁형에 가까움</string>
+    <string name="onboarding_chronotype_moderate_morning">아침형에 가까움</string>
+    <string name="onboarding_chronotype_unknown">평가 전</string>
+    <string name="onboarding_life_stage_description_cycling">월경 주기를 추적하고 주기 단계에 맞춰 점수를 계산합니다</string>
+    <string name="onboarding_life_stage_description_default">기본 수면 추적</string>
+    <string name="onboarding_life_stage_description_menopause">급격한 체온 변화를 표시하고 수면 점수를 조정합니다</string>
+    <string name="onboarding_life_stage_description_perimenopause">혈관운동 증상 및 렘수면 중단 알림</string>
+    <string name="onboarding_life_stage_description_post_menopause">나이와 호르몬 변화를 반영한 수면 점수</string>
+    <string name="onboarding_life_stage_description_postpartum">수면 중 각성을 중심으로 추적하고 산후 우울증 위험을 살핍니다</string>
+    <string name="onboarding_life_stage_description_pregnant">임신 분기에 따른 점수와 안전한 수면 안내</string>
+    <string name="onboarding_lifestage_cycling">월경 주기 있음</string>
+    <string name="onboarding_lifestage_default">기본</string>
+    <string name="onboarding_lifestage_menopause">폐경기</string>
+    <string name="onboarding_lifestage_perimenopause">폐경 이행기</string>
+    <string name="onboarding_lifestage_post_menopause">폐경 후</string>
+    <string name="onboarding_lifestage_postpartum">출산 후</string>
+    <string name="onboarding_lifestage_pregnant">임신 중</string>
+    <string name="onboarding_period_date_prompt">마지막 월경은 언제 시작했나요?</string>
+</resources>

@@ -1,5 +1,7 @@
 package dev.vic41148.somn.feature.onboarding.ui
 
+import androidx.compose.ui.res.stringResource
+import dev.vic41148.somn.feature.onboarding.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -23,11 +25,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.intl.Locale
 import dev.vic41148.somn.core.domain.model.Chronotype
 import dev.vic41148.somn.feature.onboarding.OnboardingViewModel
-import dev.vic41148.somn.feature.onboarding.R
 
 @Composable
 fun OnboardingCompleteScreen(
@@ -35,10 +34,6 @@ fun OnboardingCompleteScreen(
     isSaving: Boolean,
     onComplete: () -> Unit
 ) {
-    val targetHours = java.text.NumberFormat.getNumberInstance(Locale.current.platformLocale).apply {
-        maximumFractionDigits = 1
-        minimumFractionDigits = 0
-    }.format(state.targetSleepHours)
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -77,23 +72,23 @@ fun OnboardingCompleteScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
-                ProfileRow(stringResource(R.string.sleep_target), stringResource(R.string.per_night, targetHours))
+                ProfileRow("Sleep target", "${state.targetSleepHours}h per night")
 
                 if (state.chronotype != Chronotype.UNKNOWN) {
-                    ProfileRow(stringResource(R.string.chronotype), chronotypeName(state.chronotype))
+                    ProfileRow("Chronotype", stringResource(state.chronotype.labelResource))
                 }
 
                 if (state.biologicalSex != dev.vic41148.somn.core.domain.model.BiologicalSex.NOT_SPECIFIED) {
                     if (state.lifeStage != dev.vic41148.somn.core.domain.model.LifeStage.DEFAULT) {
-                        ProfileRow(stringResource(R.string.life_stage), state.lifeStage.displayName.localized())
+                        ProfileRow("Life stage", stringResource(state.lifeStage.labelResource))
                     }
                 }
 
                 if (state.adhdMode) {
-                    ProfileRow(stringResource(R.string.adhd_mode), stringResource(R.string.enabled))
+                    ProfileRow("ADHD mode", "Enabled")
                 }
                 if (state.asdMode) {
-                    ProfileRow(stringResource(R.string.sensory_sensitive_mode), stringResource(R.string.enabled))
+                    ProfileRow("Sensory-sensitive mode", "Enabled")
                 }
             }
         }

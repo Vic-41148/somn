@@ -1,5 +1,7 @@
 package dev.vic41148.somn.feature.onboarding.ui
 
+import androidx.compose.ui.res.stringResource
+import dev.vic41148.somn.feature.onboarding.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -50,13 +52,13 @@ fun NeurodivergentScreen(
                 .verticalScroll(rememberScrollState())
         ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back".localized())
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = "Neurodivergent sleep".localized(),
+            text = stringResource(R.string.onboarding_neurodivergent_sleep),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
@@ -64,9 +66,7 @@ fun NeurodivergentScreen(
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = ("ADHD and autism have distinct, measurable effects on sleep. " +
-                "Enable these modes to adjust how we score and interpret your data. " +
-                "your patterns are valid, not problems to fix.").localized(),
+            text = stringResource(R.string.onboarding_copy_adhd_and_autism_have_distinct_measurable_effects_on_sleep_enable_these_modes_to_adjust_how_we_score_and_interpret_your_data_your_patterns_are_valid_not_problems_to_fix),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -79,17 +79,16 @@ fun NeurodivergentScreen(
                 .fillMaxWidth()
                 .padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "ADHD mode".localized(),
+                    text = stringResource(R.string.adhd_mode),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = ("Delayed chronotype is neurological, not behavioral. " +
-                        "We will not penalize a consistent 1 AM bedtime.").localized(),
+                    text = stringResource(R.string.onboarding_copy_delayed_chronotype_is_neurological_not_behavioral_we_will_not_penalize_a_consistent_1_am_bedtime),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -97,16 +96,15 @@ fun NeurodivergentScreen(
             Spacer(modifier = Modifier.width(16.dp))
             Switch(
                 checked = adhdEnabled,
-                onCheckedChange = onAdhdToggled,
-                modifier = Modifier.padding(top = 2.dp)
+                onCheckedChange = onAdhdToggled
             )
         }
 
         if (adhdEnabled) {
             Text(
-                text = ("- Consistency scored against your pattern, not societal norms\n" +
+                text = "- Consistency scored against your pattern, not societal norms\n" +
                     "- Medication timing tracking enabled\n" +
-                    "- Wind-down support tailored for ADHD").localized(),
+                    "- Wind-down support tailored for ADHD",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
@@ -121,17 +119,16 @@ fun NeurodivergentScreen(
                 .fillMaxWidth()
                 .padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Autism / sensory-sensitive mode".localized(),
+                    text = stringResource(R.string.onboarding_autism_sensory_sensitive_mode),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = ("Sensory differences can affect sleep onset. " +
-                        "We provide gentler alarms and scoring that does not penalize you.").localized(),
+                    text = stringResource(R.string.onboarding_copy_sensory_differences_can_affect_sleep_onset_we_provide_gentler_alarms_and_scoring_that_does_not_penalize_you),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -139,16 +136,15 @@ fun NeurodivergentScreen(
             Spacer(modifier = Modifier.width(16.dp))
             Switch(
                 checked = asdEnabled,
-                onCheckedChange = onAsdToggled,
-                modifier = Modifier.padding(top = 2.dp)
+                onCheckedChange = onAsdToggled
             )
         }
 
         if (asdEnabled) {
             Text(
-                text = ("- Vibration-only alarm option\n" +
+                text = "- Vibration-only alarm option\n" +
                     "- Sleep environment checklist for sensory needs\n" +
-                    "- Non-judgmental scoring calibrated to your patterns").localized(),
+                    "- Non-judgmental scoring calibrated to your patterns",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
@@ -165,7 +161,7 @@ fun NeurodivergentScreen(
             horizontalArrangement = Arrangement.End
         ) {
             Button(onClick = onNext) {
-                Text("Continue".localized())
+                Text(stringResource(R.string.continue_action))
             }
         }
     }
