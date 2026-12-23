@@ -25,6 +25,7 @@ jobs:
   release:
     name: Build, sign & publish
     runs-on: ubuntu-latest
+    environment: release
     timeout-minutes: 45
     permissions:
       contents: write # creating the release + uploading assets
