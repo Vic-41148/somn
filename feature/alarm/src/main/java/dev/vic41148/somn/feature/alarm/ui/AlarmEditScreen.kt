@@ -274,24 +274,34 @@ fun AlarmEditScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Wake window slider
+            // Wake window slider. Zero is a first-class stop, not just the bottom of
+            // the range: SmartAlarmUseCase treats a non-positive window as "ring only
+            // at the set time" (#170), so 0 means smart wake off.
             Text(
-                text = stringResource(R.string.wake_window, wakeWindow.toInt()),
+                text = if (wakeWindow.toInt() == 0) {
+                    stringResource(R.string.wake_window_off)
+                } else {
+                    stringResource(R.string.wake_window, wakeWindow.toInt())
+                },
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Slider(
                 value = wakeWindow,
                 onValueChange = { wakeWindow = it },
-                valueRange = 10f..45f,
-                steps = 6,
+                valueRange = 0f..45f,
+                steps = 8,
                 modifier = Modifier.fillMaxWidth()
             )
 
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = stringResource(R.string.wake_window_description),
+                text = if (wakeWindow.toInt() == 0) {
+                    stringResource(R.string.wake_window_off_description)
+                } else {
+                    stringResource(R.string.wake_window_description)
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
