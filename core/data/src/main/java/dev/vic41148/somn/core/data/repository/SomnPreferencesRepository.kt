@@ -128,6 +128,7 @@ class SomnPreferencesRepository @Inject constructor(
          */
         val HEMISPHERE_OVERRIDE = stringPreferencesKey("hemisphere_override")
         val HEALTH_CONNECT_ENABLED = booleanPreferencesKey("health_connect_enabled")
+        val HEALTH_CONNECT_SYNC_SINCE_MILLIS = longPreferencesKey("health_connect_sync_since_millis")
         val YAMNET_CLASSIFICATION_ENABLED = booleanPreferencesKey("yamnet_classification_enabled")
         /**
          * The user's backup recovery passphrase, Keystore-encrypted at rest so unattended sync can
@@ -439,7 +440,27 @@ class SomnPreferencesRepository @Inject constructor(
         .map { it[PreferencesKeys.HEALTH_CONNECT_ENABLED] ?: false }
 
     suspend fun updateHealthConnectEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[PreferencesKeys.HEALTH_CONNECT_ENABLED] = enabled }
+        context.dataStore.edit {
+            it[PreferencesKeys.HEALTH_CONNECT_ENABLED] = enabled
+            // PR 2: turning sync on starts a fresh window — nights recorded while it was
+            // off (and anything older) are never pushed to Health Connect.
+            if (enabled) {
+                it[PreferencesKeys.HEALTH_CONNECT_SYNC_SINCE_MILLIS] = System.currentTimeMillis()
+            }
+        }
+    }
+
+    /**
+     * PR 2: earliest session end (epoch millis) Health Connect sync may export. Null until
+     * first set — by [updateHealthConnectEnabled] on toggle-on, or by the first foreground
+     * sync pass on upgraded installs that already had the toggle on.
+     */
+    val healthConnectSyncSinceMillis: Flow<Long?> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { it[PreferencesKeys.HEALTH_CONNECT_SYNC_SINCE_MILLIS] }
+
+    suspend fun setHealthConnectSyncSinceMillis(millis: Long) {
+        context.dataStore.edit { it[PreferencesKeys.HEALTH_CONNECT_SYNC_SINCE_MILLIS] = millis }
     }
 
     /**

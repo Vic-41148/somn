@@ -22,6 +22,7 @@ import dev.vic41148.somn.core.audio.SonarCollector
 import dev.vic41148.somn.core.audio.YamnetAudioClassifier
 import dev.vic41148.somn.core.data.model.YamnetModelRepository
 import dev.vic41148.somn.core.data.repository.AlarmRepository
+import dev.vic41148.somn.core.data.repository.HealthConnectSync
 import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.domain.model.SleepEpoch
@@ -62,6 +63,7 @@ import javax.inject.Inject
 class SleepTrackingService : Service() {
 
     @Inject lateinit var sleepRepository: SleepRepository
+    @Inject lateinit var healthConnectSync: HealthConnectSync
     @Inject lateinit var alarmRepository: AlarmRepository
     @Inject lateinit var smartAlarmUseCase: SmartAlarmUseCase
     @Inject lateinit var preferencesRepository: SomnPreferencesRepository
@@ -827,6 +829,15 @@ class SleepTrackingService : Service() {
 
         val score = dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase()(completedSession)
         sleepRepository.completeSession(completedSession.copy(sleepScore = score.totalScore))
+
+        // PR 2: notification-stop nights take the same single sync path as the ViewModel
+        // stop (this path previously never reached Health Connect at all). A background
+        // stop may be unable to read Health Connect; the foreground pass retries then.
+        try {
+            healthConnectSync.syncSession(completedSession.id)
+        } catch (e: Exception) {
+            android.util.Log.e("SleepTrackingService", "Failed to sync to Health Connect", e)
+        }
 
         try {
             val request = androidx.work.OneTimeWorkRequestBuilder<dev.vic41148.somn.core.data.backup.NasSyncWorker>()

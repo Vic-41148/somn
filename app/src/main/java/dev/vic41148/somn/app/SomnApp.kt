@@ -1,6 +1,8 @@
 package dev.vic41148.somn.app
 
+import android.app.Activity
 import android.app.Application
+import android.os.Bundle
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -40,6 +42,9 @@ class SomnApp : Application(), Configuration.Provider {
 
     @Inject
     lateinit var alarmScheduler: dev.vic41148.somn.core.domain.repository.AlarmScheduler
+
+    @Inject
+    lateinit var healthConnectSync: dev.vic41148.somn.core.data.repository.HealthConnectSync
 
     override fun onCreate() {
         super.onCreate()
@@ -94,6 +99,32 @@ class SomnApp : Application(), Configuration.Provider {
         // Channel-scoped integrations (in-app updater scheduling on standalone builds, no-op on
         // store). Called after the base scheduling so we stay independent of app startup order.
         updateIntegrations.forEach { it.onAppCreated(this) }
+        // PR 2: the database is the Health Connect queue, so every return to the foreground
+        // retries whatever earlier completions could not reach (background stops, failed
+        // writes). The sync mutex serializes passes; with nothing pending it is one query.
+        registerActivityLifecycleCallbacks(ForegroundSyncCallbacks())
+    }
+
+    private inner class ForegroundSyncCallbacks : ActivityLifecycleCallbacks {
+        private var startedActivities = 0
+
+        override fun onActivityStarted(activity: Activity) {
+            if (++startedActivities == 1) {
+                CoroutineScope(Dispatchers.IO).launch {
+                    runCatching { healthConnectSync.syncPending() }
+                }
+            }
+        }
+
+        override fun onActivityStopped(activity: Activity) {
+            startedActivities--
+        }
+
+        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+        override fun onActivityResumed(activity: Activity) = Unit
+        override fun onActivityPaused(activity: Activity) = Unit
+        override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+        override fun onActivityDestroyed(activity: Activity) = Unit
     }
 
     override val workManagerConfiguration: Configuration

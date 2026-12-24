@@ -3,6 +3,7 @@ package dev.vic41148.somn.feature.tracking
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.vic41148.somn.core.data.repository.HealthConnectRepository
+import dev.vic41148.somn.core.data.repository.HealthConnectSync
 import dev.vic41148.somn.core.data.repository.AlarmRepository
 import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
@@ -53,6 +54,7 @@ class SleepTrackingViewModel @Inject constructor(
     private val userProfileRepository: UserProfileRepository,
     private val preferencesRepository: SomnPreferencesRepository,
     private val healthConnectRepository: HealthConnectRepository,
+    private val healthConnectSync: HealthConnectSync,
     private val alarmRepository: AlarmRepository,
     private val calculateScore: CalculateSleepScoreUseCase,
     private val classifyStage: ClassifySleepStageUseCase,
@@ -278,6 +280,9 @@ class SleepTrackingViewModel @Inject constructor(
 
         val score = calculateScore(partialSession)
         sleepRepository.completeSession(partialSession.copy(sleepScore = score.totalScore))
+        // PR 2: stale-recovered nights take the same single sync path as every other
+        // completion (this path previously never reached Health Connect at all).
+        syncToHealthConnect(partialSession)
     }
 
     private fun loadLastSession() {
@@ -396,7 +401,7 @@ class SleepTrackingViewModel @Inject constructor(
         _lastScore.value = score
 
         notifyMorningAlerts(scoredSession)
-        syncToHealthConnect(scoredSession, epochs)
+        syncToHealthConnect(scoredSession)
 
         // Trigger NAS sync (silent backup + NAS upload + prune)
         try {
@@ -444,26 +449,15 @@ class SleepTrackingViewModel @Inject constructor(
     }
 
     /**
-     * HEALTH-01/02: it mirrors the NAS sync pattern in [stopTracking]. It stays best-effort and
-     * opt-in. It never breaks session completion if Health Connect is unavailable/unauthorized
-     * or the write otherwise fails (both repository methods already no-op on !AUTHORIZED, this
-     * catch only guards against unexpected platform exceptions).
+     * HEALTH-01/02 through the single sync path ([HealthConnectSync], PR 2): the database
+     * is the queue, so this syncs the just-completed session and the next foreground pass
+     * retries anything it could not reach. Best-effort and opt-in (sync checks the toggle);
+     * it never breaks session completion — sync isolates its own failures per session, this
+     * catch only guards against the unexpected.
      */
-    private suspend fun syncToHealthConnect(session: SleepSession, epochs: List<SleepEpoch>) {
-        if (!preferencesRepository.healthConnectEnabled.first()) {
-            android.util.Log.w(
-                "SleepTrackingViewModel",
-                "Not syncing session ${session.id} to Health Connect: sync toggle is off",
-            )
-            return
-        }
+    private suspend fun syncToHealthConnect(session: SleepSession) {
         try {
-            healthConnectRepository.syncVitalsForSession(
-                sessionId = session.id,
-                start = java.time.Instant.ofEpochMilli(session.startTimeMillis),
-                end = java.time.Instant.ofEpochMilli(session.endTimeMillis)
-            )
-            healthConnectRepository.writeSleepSession(session, epochs)
+            healthConnectSync.syncSession(session.id)
         } catch (e: Exception) {
             android.util.Log.e("SleepTrackingViewModel", "Failed to sync to Health Connect", e)
         }
@@ -491,17 +485,17 @@ class SleepTrackingViewModel @Inject constructor(
         }
     }
 
+    // Column-only updates (PR 2): a full-row write from a stale copy could clobber a
+    // Health Connect record ID saved mid-edit, and vice versa.
     fun updateMood(sessionId: Long, mood: Int) {
         viewModelScope.launch {
-            val session = sleepRepository.getSession(sessionId) ?: return@launch
-            sleepRepository.updateSession(session.copy(moodRating = mood))
+            sleepRepository.updateMood(sessionId, mood)
         }
     }
 
     fun updateNotes(sessionId: Long, notes: String) {
         viewModelScope.launch {
-            val session = sleepRepository.getSession(sessionId) ?: return@launch
-            sleepRepository.updateSession(session.copy(notes = notes))
+            sleepRepository.updateNotes(sessionId, notes)
         }
     }
 

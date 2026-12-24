@@ -7,6 +7,7 @@ the tag — keep section headers unique and tag-containing (for example
 
 ## Unreleased
 
+- **Health Connect sync heals itself.** Every finished night now goes through one sync path, whichever way tracking ended — including notification-stop and recovered interrupted nights, which previously never exported. Nights that could not reach Health Connect retry automatically the next time the app opens, and re-running sync never duplicates a night. (#114)
 - **Translation pull requests land gradually.** CI exempts translated string files from the changelog rule, and partly translated locales now warn in lint instead of failing, so Weblate contributions can merge before they are complete. Extra keys and broken format strings still fail. (#168)
 - **Translation files tidied for Weblate.** Korean and Russian onboarding strings moved into the files Weblate maps by name, so translators see them as translated instead of missing; a CI check now guards the layout and format arguments. (#168)
 - **Sleep exports survive pickups.** A lift or big movement mid-night no longer invalidates the whole Health Connect record. Accidental sessions under 10 minutes stay unexported. Skipped exports now log the reason. (#114)
