@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_copy_adhd_and_autism_have_distinct_measurable_effects_on_sleep_enable_these_modes_to_adjust_how_we_score_and_interpret_your_data_your_patterns_are_valid_not_problems_to_fix">СДВГ и аутизм заметно влияют на сон. Включите подходящие режимы — настроим оценку и подсказки под вас. Ваш сон не проблема, которую нужно исправлять.</string>
+    <string name="onboarding_copy_delayed_chronotype_is_neurological_not_behavioral_we_will_not_penalize_a_consistent_1_am_bedtime">Поздний хронотип — особенность нервной системы, а не привычка. Не будем снижать оценку за стабильный отход ко сну в час ночи.</string>
+    <string name="onboarding_copy_each_stage_has_unique_hormonal_effects_on_sleep_we_will_adjust_your_scores_to_show_what_is_healthy_for_your_body_right_now">Каждый этап по-своему влияет на сон через гормоны. Мы скорректируем показатели, чтобы они отражали норму для вашего организма сейчас.</string>
+    <string name="onboarding_copy_sensory_differences_can_affect_sleep_onset_we_provide_gentler_alarms_and_scoring_that_does_not_penalize_you">При сенсорных особенностях засыпать бывает сложнее. Предложим более мягкие будильники и оценку без штрафов.</string>
+    <string name="onboarding_copy_this_enables_hormonal_context_for_your_sleep_for_example_menstrual_cycles_directly_alter_sleep_architecture_so_we_can_adjust_your_scores_accordingly">Это позволяет учитывать гормональные факторы сна. Например, менструальный цикл напрямую влияет на структуру сна, поэтому мы можем точнее рассчитывать показатели.</string>
+    <string name="onboarding_copy_your_age_sets_the_healthy_sleep_duration_and_the_deep_sleep_targets_a_65_year_old_needs_different_sleep_than_a_25_year_old_we_calibrate_for_that">Возраст определяет здоровую длительность сна и цель для глубокого сна. Потребности в 65 и в 25 лет различаются, поэтому мы учитываем это.</string>
+</resources>
