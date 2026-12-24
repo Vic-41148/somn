@@ -142,6 +142,7 @@ class SomnPreferencesRepository @Inject constructor(
          */
         val CLIP_RETENTION_DAYS = intPreferencesKey("clip_retention_days")
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
+        val DOCK_BUBBLE_ON_PRESS = booleanPreferencesKey("dock_bubble_on_press")
         val HAPTICS_INTENSITY = stringPreferencesKey("haptics_intensity")
         // ── In-app self-updater ───────────────────────────────────────
         val UPDATE_AUTO_CHECK = booleanPreferencesKey("update_auto_check")
@@ -274,6 +275,15 @@ class SomnPreferencesRepository @Inject constructor(
 
     suspend fun updateWakeVerificationEnabled(enabled: Boolean) {
         context.dataStore.edit { it[PreferencesKeys.WAKE_VERIFICATION_ENABLED] = enabled }
+    }
+
+    /** Dock bubble pops on touch and glides while dragging, instead of waiting for a press-and-hold. On by default; hold-only (#149) remains the opt-out. */
+    val dockBubbleOnPress: Flow<Boolean> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { it[PreferencesKeys.DOCK_BUBBLE_ON_PRESS] ?: true }
+
+    suspend fun updateDockBubbleOnPress(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.DOCK_BUBBLE_ON_PRESS] = enabled }
     }
 
     /** WAKE-01: seconds the user has to confirm they're awake before WAKE-02's re-ring fires. */

@@ -88,6 +88,7 @@ fun SomnBottomBar(
     screens: List<Screen>,
     selectedIndex: Int,
     onSelect: (Screen) -> Unit,
+    bubbleOnPress: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -184,13 +185,20 @@ fun SomnBottomBar(
                 .shadow(elevation = 3.dp, shape = pillShape, clip = false)
                 .background(pillColor, pillShape)
                 .onSizeChanged { barWidthPx = it.width.toFloat() }
-                .pointerInput(count) {
+                .pointerInput(count, bubbleOnPress) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         down.consume()
                         var idx = indexAt(down.position.x)
                         val downPosition = down.position
                         var longPressActive = false
+                        if (bubbleOnPress) {
+                            // Instant bubble (the pre-#149 feel, setting-controlled): pop on
+                            // touch and glide with the drag below. Commit still
+                            // happens on release only, so nothing navigates under
+                            // the finger; a quick tap just flashes the bubble.
+                            pressedIndex = idx
+                        }
 
                         // Hold detection. A normal tap must not flash the bubble or
                         // start navigation while the finger is still down, which is
@@ -243,7 +251,7 @@ fun SomnBottomBar(
                                     val newIdx = indexAt(change.position.x)
                                     if (newIdx != idx) {
                                         idx = newIdx
-                                        if (longPressActive) {
+                                        if (longPressActive || bubbleOnPress) {
                                             // Bubble previews the tab; commit on release.
                                             pressedIndex = idx
                                             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)

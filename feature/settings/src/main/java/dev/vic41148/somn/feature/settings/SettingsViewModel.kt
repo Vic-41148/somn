@@ -152,6 +152,9 @@ class SettingsViewModel @Inject constructor(
         collectInto(preferencesRepository.wakeVerificationWindowSeconds) { state, seconds ->
             state.copy(wakeVerificationWindowSeconds = seconds)
         }
+        collectInto(preferencesRepository.dockBubbleOnPress) { state, enabled ->
+            state.copy(dockBubbleOnPress = enabled)
+        }
         collectInto(preferencesRepository.useDynamicColor) { state, enabled ->
             state.copy(useDynamicColor = enabled)
         }
@@ -217,6 +220,8 @@ class SettingsViewModel @Inject constructor(
         val oversleepThresholdMinutes: Int = 60,
         val wakeVerificationEnabled: Boolean = true,
         val wakeVerificationWindowSeconds: Int = 15,
+        /** Dock bubble pops on touch instead of only after a press-and-hold. */
+        val dockBubbleOnPress: Boolean = true,
         /** THEME-01: whether Material You tints the app from the wallpaper on Android 12+. */
         val useDynamicColor: Boolean = true,
         /** R1: whether the Morning Ready verdict + Today outlook cards show on Home. */
@@ -412,6 +417,10 @@ class SettingsViewModel @Inject constructor(
 
     fun updateWakeVerificationWindowSeconds(seconds: Int) {
         viewModelScope.launch { preferencesRepository.updateWakeVerificationWindowSeconds(seconds) }
+    }
+
+    fun updateDockBubbleOnPress(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateDockBubbleOnPress(enabled) }
     }
 
 

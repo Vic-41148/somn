@@ -213,7 +213,7 @@ fun SettingsScreen(
     val showCycle = settingMatches("Cycle & hormones", "cycle", "hormone", "menopause", "period", "check-in", "symptom")
     val showHaptics = settingMatches("Haptics", "haptic", "vibration", "vibrate", "feedback", "intensity", "tap")
     val showAbout = settingMatches("About", "about", "app lock", "lock", "biometric", "PIN", "license", "open source", "version")
-    val showAppearance = settingMatches("Appearance", "appearance", "theme", "dark", "light", "wallpaper", "dynamic color", "morning ready", "language", "english", "russian", "русский", "time format", "time", "clock", "format", "12-hour", "24-hour", "12h", "24h", "время", "формат")
+    val showAppearance = settingMatches("Appearance", "appearance", "theme", "dark", "light", "wallpaper", "dynamic color", "morning ready", "language", "english", "russian", "русский", "dock", "bubble", "navigation", "nav bar", "glide", "док", "пузырь", "навигация", "time format", "time", "clock", "format", "12-hour", "24-hour", "12h", "24h", "время", "формат")
     val showWakeVerify = settingMatches("Wake-Up Verification", "wake", "verification", "awake", "confirm", "alarm")
     val showSnore = settingMatches("Anti-Snore Nudge", "snore", "snoring", "nudge", "vibrate")
     val showSleepTalk = settingMatches("Sleep-Talk Recordings", "sleep talk", "recording", "microphone", "audio", "clip", "retention", "delete")
@@ -811,6 +811,16 @@ fun SettingsScreen(
                         title = "Morning Ready Card",
                         checked = settings.showReadinessCard,
                         onCheckedChange = { viewModel.updateShowReadinessCard(it) }
+                    )
+                    SettingToggle(
+                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.dock_bubble_on_press),
+                        checked = settings.dockBubbleOnPress,
+                        onCheckedChange = { viewModel.updateDockBubbleOnPress(it) }
+                    )
+                    Text(
+                        text = stringResource(dev.vic41148.somn.feature.settings.R.string.dock_bubble_on_press_description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
