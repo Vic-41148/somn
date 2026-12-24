@@ -55,9 +55,9 @@ profile, and keeps every byte of data on your device.
 | | |
 |---|---|
 | <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1-home.png" width="180" alt="Home and tracking screen"> | ### Phone on the bed, stages by morning<br>The built-in accelerometer watches movement in 30-second epochs all night. Wake, light, deep, and REM land on your home screen by morning. No wearable, no pairing. |
-| <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6-Detail.png" width="180" alt="Session detail with score ring"> | ### Morning review, night in full<br>Dismiss the alarm and get the score ring plus the stage breakdown. History keeps every night as a hypnogram you can reopen and inspect. |
-| <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4-Alarms.png" width="180" alt="Smart alarms"> | ### Wake in light sleep, not mid-REM<br>The smart alarm eases the volume up inside your wake window. Set the window to zero and it rings at the set time only. |
-| <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2-Habits.png" width="180" alt="Habit logging"> | ### Habits against your sleep<br>Log caffeine, alcohol, exercise, and stress in seconds. Somn lines them up against your nights and your running sleep debt. |
+| <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6-Detail.png" width="180" alt="Session detail with score ring"> | ### A score calibrated to your biology<br>Age, cycle phase, pregnancy, and ADHD or ASD modes adjust the scoring and the targets. The morning review shows the ring, the stages, and the data behind the number. |
+| <img src="docs/readme/alarm-editor.png" width="180" alt="Smart alarm editor"> | ### Wake in light sleep, not mid-REM<br>The smart alarm eases the volume up inside your wake window. Set the window to zero and it rings at the set time only. |
+| <img src="docs/readme/profile-settings.png" width="180" alt="Profile settings"> | ### Your profile, your switches<br>Date of birth, biological sex, life stage, and the ADHD and ASD modes stay editable in Settings. Everything lives on this device, and data leaves only through your own encrypted NAS backup. |
 
 <p align="center">
   <strong><a href="#download">Download</a> · <a href="#first-night">First night</a> · <a href="#features">Features</a> · <a href="#privacy">Privacy</a> · <a href="#faq">FAQ</a> · <a href="#build--run">Build &amp; run</a></strong>
