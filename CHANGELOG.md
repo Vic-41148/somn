@@ -8,6 +8,7 @@ the tag — keep section headers unique and tag-containing (for example
 ## Unreleased
 
 - **Translation pull requests land gradually.** CI exempts translated string files from the changelog rule, and partly translated locales now warn in lint instead of failing, so Weblate contributions can merge before they are complete. Extra keys and broken format strings still fail. (#168)
+- **Translation files tidied for Weblate.** Korean and Russian onboarding strings moved into the files Weblate maps by name, so translators see them as translated instead of missing; a CI check now guards the layout and format arguments. (#168)
 - **Sleep exports survive pickups.** A lift or big movement mid-night no longer invalidates the whole Health Connect record. Accidental sessions under 10 minutes stay unexported. Skipped exports now log the reason. (#114)
 - **Edit your profile in Settings.** Date of birth, biological sex, life stage, and the ADHD and ASD modes are now editable after onboarding, without resetting your data. (#115)
 - **Bottom dock slides in again.** The menu bar now slides up when it appears — app start, after onboarding, and returning from a detail screen — and slides away when a screen hides it, instead of popping in place.

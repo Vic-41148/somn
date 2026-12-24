@@ -53,4 +53,12 @@
     <string name="start_tracking">추적 시작</string>
     <string name="welcome_privacy">사용자에게 맞게 앱을 설정하기 위해 몇 가지 질문을 드립니다. 데이터는 항상 기기에만 저장됩니다.</string>
     <string name="welcome_tagline">잠드는 시간과 몸의 특성을 함께 살피는\\n수면 앱입니다.</string>
+    <string name="language_korean">한국어</string>
+    <string name="language_english">English</string>
+    <string name="language_russian">Русский</string>
+    <string name="language_title">언어를 선택하세요</string>
+    <string name="time_format_title">시간 형식</string>
+    <string name="time_format_system">시스템 기본값</string>
+    <string name="time_format_12h">12시간제</string>
+    <string name="time_format_24h">24시간제</string>
 </resources>

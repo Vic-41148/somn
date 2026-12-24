@@ -384,3 +384,18 @@ jobs:
             exit 1
           fi
           echo "OK: no emoji in tracked source or docs."
+
+  translation-layout:
+    name: Translation layout
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+
+    steps:
+      # Weblate maps translated files by name: a key sitting in a differently
+      # named values-<locale> file shows up as missing there and then as a
+      # duplicate. The script also checks format arguments against English.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Translated strings live in same-named files
+        run: scripts/check-translation-layout.sh

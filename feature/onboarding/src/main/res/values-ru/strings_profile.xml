@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_biologicalsex_female">Женский</string>
+    <string name="onboarding_biologicalsex_male">Мужской</string>
+    <string name="onboarding_biologicalsex_not_specified">Не указывать</string>
+    <string name="onboarding_birth_date_prompt">Выберите дату рождения</string>
+    <string name="onboarding_chronotype_definite_evening">Определённо сова</string>
+    <string name="onboarding_chronotype_definite_morning">Определённо жаворонок</string>
+    <string name="onboarding_chronotype_moderate_evening">Умеренная сова</string>
+    <string name="onboarding_chronotype_moderate_morning">Умеренный жаворонок</string>
+    <string name="onboarding_chronotype_unknown">Не определён</string>
+    <string name="onboarding_life_stage_description_cycling">Отслеживание цикла с оценкой по фазам</string>
+    <string name="onboarding_life_stage_description_default">Стандартное отслеживание сна</string>
+    <string name="onboarding_life_stage_description_menopause">Отслеживание скачков температуры и скорректированная оценка</string>
+    <string name="onboarding_life_stage_description_perimenopause">Выявление приливов и предупреждения о нарушениях БДГ</string>
+    <string name="onboarding_life_stage_description_post_menopause">Оценка с учётом возраста и гормонального фона</string>
+    <string name="onboarding_life_stage_description_postpartum">Контроль фрагментации сна и риска послеродовой депрессии</string>
+    <string name="onboarding_life_stage_description_pregnant">Оценка с учётом триместра и безопасные рекомендации</string>
+    <string name="onboarding_lifestage_cycling">Менструальный цикл</string>
+    <string name="onboarding_lifestage_default">По умолчанию</string>
+    <string name="onboarding_lifestage_menopause">Менопауза</string>
+    <string name="onboarding_lifestage_perimenopause">Перименопауза</string>
+    <string name="onboarding_lifestage_post_menopause">Постменопауза</string>
+    <string name="onboarding_lifestage_postpartum">Послеродовой период</string>
+    <string name="onboarding_lifestage_pregnant">Беременность</string>
+    <string name="onboarding_period_date_prompt">Когда началась последняя менструация?</string>
+</resources>
