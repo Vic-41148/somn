@@ -9,6 +9,15 @@
 </p>
 
 <p align="center">
+  <strong>Free · Open source · No ads · No account · No wearable needed</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Vic-41148/somn/releases/latest"><img src="https://img.shields.io/badge/Download_for_Android-4F6B92?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android"></a>
+  <a href="https://f-droid.org/packages/dev.vic41148.somn/"><img src="https://img.shields.io/badge/Get_it_on_F--Droid-1976D2?style=for-the-badge&logo=f-droid&logoColor=white" alt="Get it on F-Droid"></a>
+</p>
+
+<p align="center">
   <a href="https://github.com/Vic-41148/somn/actions/workflows/ci.yml"><img src="https://github.com/Vic-41148/somn/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPL v3"></a>
   <a href="https://github.com/Vic-41148/somn/releases"><img src="https://img.shields.io/github/v/release/Vic-41148/somn" alt="Latest release"></a>
@@ -39,15 +48,28 @@ profile, and keeps every byte of data on your device.
 
 ---
 
+## Highlights
+
+| | |
+|---|---|
+| <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1-home.png" width="180" alt="Home and tracking screen"> | ### Phone on the bed, stages by morning<br>The built-in accelerometer watches movement in 30-second epochs all night. Wake, light, deep, and REM land on your home screen by morning. No wearable, no pairing. |
+| <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6-Detail.png" width="180" alt="Session detail with score ring"> | ### Morning review, night in full<br>Dismiss the alarm and get the score ring plus the stage breakdown. History keeps every night as a hypnogram you can reopen and inspect. |
+| <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4-Alarms.png" width="180" alt="Smart alarms"> | ### Wake in light sleep, not mid-REM<br>The smart alarm eases the volume up inside your wake window. Set the window to zero and it rings at the set time only. |
+| <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2-Habits.png" width="180" alt="Habit logging"> | ### Habits against your sleep<br>Log caffeine, alcohol, exercise, and stress in seconds. Somn lines them up against your nights and your running sleep debt. |
+
+<p align="center">
+  <strong><a href="#download">Download</a> · <a href="#first-night">First night</a> · <a href="#features">Features</a> · <a href="#privacy">Privacy</a> · <a href="#faq">FAQ</a> · <a href="#build--run">Build &amp; run</a></strong>
+</p>
+
+---
+
 ## Download
 
-[![GitHub Releases](https://img.shields.io/github/v/release/Vic-41148/somn?label=Download&color=success)](https://github.com/Vic-41148/somn/releases)
-<!-- TODO: Obtainium badge once the app is submitted there. -->
-<!-- TODO: F-Droid badge once published (issue #8). -->
+1. Open the [latest release](https://github.com/Vic-41148/somn/releases/latest) or [F-Droid](https://f-droid.org/packages/dev.vic41148.somn/). Download the APK. Through F-Droid, the app installs and updates itself.
+2. Open the file. Allow installs from unknown sources if asked.
+3. Open Somn. Pick a language and a time format, then follow the short onboarding. Every step can be skipped.
 
-Get the latest APK from the
-[releases page](https://github.com/Vic-41148/somn/releases) and open it on your device
-(Android 8.0 / API 26+). Allow "install unknown apps" when asked.
+<!-- TODO: Obtainium badge once the app is submitted there. -->
 
 > **Do not install v0.1.0.** It is deprecated and its release was removed. Tapping the
 > Sleep button (and in some cases Settings) can close the app on Android 14+. Use v0.2.0
@@ -68,6 +90,18 @@ cosign verify-blob --bundle SHA256SUMS.txt.cosign.bundle \
 ```
 
 </details>
+
+---
+
+## First night
+
+| Want to | Do this |
+|---|---|
+| Track tonight | Home tab, tap the moon before bed. Leave the phone on the bed. |
+| Wake gently | Alarms tab, tap +, set the time and the smart wake window. Zero means the alarm rings at the set time only. |
+| Read your night | Dismiss the alarm for the morning review. Open History for trends and the hypnogram. |
+| Edit your profile | Settings, Profile: date of birth, biological sex, life stage, ADHD and ASD modes. |
+| Take your data out | Settings, Data: export CSV or JSON, or set up encrypted NAS backup. |
 
 ---
 
@@ -107,6 +141,25 @@ The complete inventory lives in [FEATURES.md](FEATURES.md).
 
 Full details — every stored field, every permission, how to delete anything — are in
 [PRIVACY.md](PRIVACY.md).
+
+---
+
+## FAQ
+
+**Do I need a wearable or an account?**  
+No. The phone accelerometer does the tracking, and Somn has no account system. Everything stays on this device unless you set up NAS backup yourself.
+
+**Does tracking need internet?**  
+No. Tracking, scoring, and alarms work offline. The network serves only optional features: encrypted NAS backup, the opt-in YAMNet model download, and update checks in standalone builds.
+
+**Tracking stopped overnight. Why?**  
+Battery optimization often kills overnight tracking. Somn warns you on the Home screen. Set Somn battery use to unrestricted in system settings.
+
+**Which Android versions work?**  
+Android 8.0 (API 26) and newer.
+
+**Is there an iOS version?**  
+No. Somn is Android only.
 
 ---
 
