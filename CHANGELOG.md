@@ -5,6 +5,10 @@ Release for every `v*` tag using the section of this file whose header contains
 the tag — keep section headers unique and tag-containing (for example
 `## Somn v0.2.3 — ...`).
 
+## Unreleased
+
+- **NAS sync no longer deletes your clips.** Uploading a recording to your server used to remove the copy on your phone, and the app cannot download it back, so the recording could no longer be played. Uploads are now backup copies only; clips are deleted only by the retention setting, as before. Clips already removed by earlier versions are not restored.
+
 ## Somn v0.2.4 — bugfix release
 
 - **Downgrade button removed from Updates.** Version history offered a downgrade that downloaded the older release, then asked you to uninstall — but the uninstall also deletes the backup the flow had just made (it lived in app-private storage), so anyone without NAS sync or a manual export could lose their data. Older releases in the list are now informational only.

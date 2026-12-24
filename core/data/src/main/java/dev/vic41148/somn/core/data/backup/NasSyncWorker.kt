@@ -19,8 +19,11 @@ import java.io.File
 /**
  * WorkManager worker that:
  *  1. Runs local SAF backup (DB + prefs)
- *  2. Uploads un-synced audio clips to NAS (encrypted)
- *  3. Prunes local clips after successful upload
+ *  2. Uploads un-synced audio clips to NAS (encrypted) as a backup copy
+ *  3. Uploads an encrypted DB snapshot
+ *
+ * Local clips are never deleted here: there is no download path back, so the on-device
+ * copy stays the only playable one and clip retention remains the only local deleter.
  */
 @HiltWorker
 class NasSyncWorker @AssistedInject constructor(
@@ -119,11 +122,11 @@ class NasSyncWorker @AssistedInject constructor(
 
                 if (uploaded) {
                     audioEventDao.markSynced(event.id)
-                    // Prune local clip after successful upload
-                    clipFile.delete()
-                    audioEventDao.clearClipPath(event.id)
+                    // Keep the local clip: NAS upload is a backup copy, not offloading. There
+                    // is no download path back to the phone, so deleting here would destroy
+                    // the only playable copy. Clip retention (age setting) owns local deletion.
                     successCount++
-                    Log.d(TAG, "Synced + pruned: ${clipFile.name}")
+                    Log.d(TAG, "Synced: ${clipFile.name}")
                 } else {
                     Log.e(TAG, "Clip upload rejected: ${clipFile.name}")
                     hadFailure = true
