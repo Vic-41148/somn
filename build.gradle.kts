@@ -11,7 +11,7 @@ buildscript {
                 "com.fasterxml.jackson.dataformat:jackson-dataformat-xml:2.23.0",
                 "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.23.1",
                 "com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.23.1",
-                "com.fasterxml.jackson.datatype:jackson-datatype-jdk8:2.23.0",
+                "com.fasterxml.jackson.datatype:jackson-datatype-jdk8:2.23.1",
                 // Build/plugin classpath variant of the guava pin below; it resolves the -jre
                 // artifact, so it needs its own entry.
                 "com.google.guava:guava:33.8.0-jre",
