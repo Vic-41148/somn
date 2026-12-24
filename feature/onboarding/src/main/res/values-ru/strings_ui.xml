@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_autism_sensory_sensitive_mode">Сенсорный режим</string>
+    <string name="onboarding_biological_sex">Биологический пол</string>
+    <string name="onboarding_cycle_details">Сведения о цикле</string>
+    <string name="onboarding_neurodivergent_sleep">Сон при нейроотличиях</string>
+    <string name="onboarding_per_night">за ночь</string>
+    <string name="onboarding_skip">Пропустить</string>
+    <string name="onboarding_when_were_you_born">Когда вы родились?</string>
+    <string name="onboarding_which_trimester">Какой триместр?</string>
+    <string name="onboarding_your_chronotype">Ваш хронотип</string>
+</resources>
