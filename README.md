@@ -25,7 +25,7 @@
   <a href="https://github.com/Vic-41148/somn"><img src="https://img.shields.io/github/languages/top/Vic-41148/somn" alt="Kotlin"></a>
 </p>
 
-> *"somn"* — from Latin *somnus*, meaning sleep.
+<p align="center"><em>"somn" — from Latin somnus, meaning sleep.</em></p>
 
 Somn uses the built-in accelerometer to track sleep stages overnight. You do not need a
 wearable. It scores sleep with age-calibrated algorithms, adjusts for your biological
@@ -36,12 +36,14 @@ profile, and keeps every byte of data on your device.
 ## Screenshots
 
 <p align="center">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1-home.png" width="170" alt="Home and tracking screen">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6-Detail.png" width="170" alt="Session detail with score ring">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3-History.png" width="170" alt="Sleep history and trends">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2-Habits.png" width="170" alt="Habit logging">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4-Alarms.png" width="170" alt="Smart alarms">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5-Settings.png" width="170" alt="Settings">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1-home.png" width="220" alt="Home and tracking screen">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6-Detail.png" width="220" alt="Session detail with score ring">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3-History.png" width="220" alt="Sleep history and trends">
+</p>
+<p align="center">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2-Habits.png" width="220" alt="Habit logging">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4-Alarms.png" width="220" alt="Smart alarms">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5-Settings.png" width="220" alt="Settings">
 </p>
 
 <!-- Same files double as the F-Droid store listing (see phoneScreenshots/README.txt). -->
