@@ -33,7 +33,6 @@ class UpdatesViewModel @Inject constructor(
         data object Idle : Phase
         data object BackingUp : Phase
         data object Downloading : Phase
-        data object DowngradePreparing : Phase
         data class Error(val message: String) : Phase
     }
 
@@ -69,9 +68,6 @@ class UpdatesViewModel @Inject constructor(
 
     private val _historyError = MutableStateFlow<String?>(null)
     val historyError: StateFlow<String?> = _historyError.asStateFlow()
-
-    private val _downgradeCandidate = MutableStateFlow<ReleaseInfo?>(null)
-    val downgradeCandidate: StateFlow<ReleaseInfo?> = _downgradeCandidate.asStateFlow()
 
     private var pendingRelease: StagedRelease? = null
 
@@ -181,47 +177,6 @@ class UpdatesViewModel @Inject constructor(
         }
     }
 
-    fun requestDowngrade(release: ReleaseInfo) {
-        if (!canTriggerPhaseWork()) return
-        _downgradeCandidate.value = release
-    }
-
-    fun cancelDowngrade() {
-        _downgradeCandidate.value = null
-    }
-
-    fun confirmDowngrade(release: ReleaseInfo) {
-        _downgradeCandidate.value = null
-        _phase.value = Phase.DowngradePreparing
-        viewModelScope.launch {
-            val backup = updateFlow.createBackup()
-            if (backup.isFailure) {
-                _phase.value = Phase.Error(
-                    "Backup failed - downgrade aborted. ${backup.exceptionOrNull()?.message}"
-                )
-                hapticsManager.reject()
-                return@launch
-            }
-            when (val outcome = updateFlow.scheduleDowngrade(release.apkUrl)) {
-                is UpdateFlow.Outcome.NotInstalled -> {
-                    _phase.value = Phase.Idle
-                    _statusMessage.value =
-                        "Backup saved (${backup.getOrNull()}). Install ${release.versionName} " +
-                            "from the opened page, then restore your data on the next launch."
-                    hapticsManager.backgroundComplete()
-                }
-                is UpdateFlow.Outcome.NoApk -> {
-                    _phase.value = Phase.Error("This release has no APK attached.")
-                }
-                is UpdateFlow.Outcome.Failure -> {
-                    _phase.value = Phase.Error(outcome.message)
-                    hapticsManager.reject()
-                }
-                is UpdateFlow.Outcome.Installing -> Unit
-            }
-        }
-    }
-
     private fun runUpdate(release: StagedRelease) {
         _phase.value = Phase.BackingUp
         viewModelScope.launch {
@@ -260,7 +215,6 @@ class UpdatesViewModel @Inject constructor(
                     _progress.value = null
                     hapticsManager.reject()
                 }
-                is UpdateFlow.Outcome.NotInstalled -> Unit
             }
         }
     }

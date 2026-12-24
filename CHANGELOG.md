@@ -7,6 +7,7 @@ the tag — keep section headers unique and tag-containing (for example
 
 ## Unreleased
 
+- **Downgrade button removed from Updates.** Version history offered a downgrade that downloaded the older release, then asked you to uninstall — but the uninstall also deletes the backup the flow had just made (it lived in app-private storage), so anyone without NAS sync or a manual export could lose their data. Older releases in the list are now informational only.
 - **Health Connect sync heals itself.** Every finished night now goes through one sync path, whichever way tracking ended — including notification-stop and recovered interrupted nights, which previously never exported. Nights that could not reach Health Connect retry automatically the next time the app opens, and re-running sync never duplicates a night. (#114)
 - **Translation pull requests land gradually.** CI exempts translated string files from the changelog rule, and partly translated locales now warn in lint instead of failing, so Weblate contributions can merge before they are complete. Extra keys and broken format strings still fail. (#168)
 - **Translation files tidied for Weblate.** Korean and Russian onboarding strings moved into the files Weblate maps by name, so translators see them as translated instead of missing; a CI check now guards the layout and format arguments. (#168)

@@ -3,7 +3,6 @@ package dev.vic41148.somn.core.data.update
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import androidx.core.content.FileProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.vic41148.somn.core.data.backup.CreateExportZipUseCase
@@ -35,7 +34,6 @@ class UpdateFlow @Inject constructor(
         data class Installing(val apk: File) : Outcome()
         data class Failure(val message: String) : Outcome()
         data object NoApk : Outcome()
-        data object NotInstalled : Outcome()
     }
 
     /**
@@ -99,36 +97,5 @@ class UpdateFlow @Inject constructor(
         } catch (e: Exception) {
             e.message ?: "Could not open the installer."
         }
-    }
-
-    /**
-     * Downgrade path. Android refuses in-place versionCode downgrades, so the honest flow is:
-     * mandatory backup first, open the browser at the older release's APK, then ask the system to
-     * uninstall this build. After the fresh install the [UpdateBackupStore] copy powers the
-     * "Restore from backup made on [date]?" prompt on first launch.
-     */
-    fun scheduleDowngrade(apkUrl: String?): Outcome {
-        if (apkUrl.isNullOrBlank()) return Outcome.NoApk
-        if (!updateRepository.isAllowedHost(apkUrl)) return Outcome.NoApk
-        val startedBrowser = try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
-            true
-        } catch (e: Exception) {
-            false
-        }
-        if (!startedBrowser) return Outcome.Failure("Could not open the release download page.")
-        val uninstallLaunched = try {
-            val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:${context.packageName}")).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
-            true
-        } catch (e: Exception) {
-            false
-        }
-        return if (uninstallLaunched) Outcome.NotInstalled else Outcome.Failure("Could not start uninstall.")
     }
 }

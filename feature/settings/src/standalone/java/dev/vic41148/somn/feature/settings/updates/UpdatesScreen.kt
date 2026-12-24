@@ -15,7 +15,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -37,9 +36,10 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import dev.vic41148.somn.core.domain.model.ReleaseInfo
 
 /**
- * Full-screen release history. Lists every published release newest-first, highlights the installed
- * version, and offers a guarded downgrade for older releases: backup first, browser download, then
- * uninstall, with the next-launch restore prompt picking up where the downgrade leaves off.
+ * Full-screen release history. Lists every published release newest-first and highlights the
+ * installed version. Older releases are informational only: there is deliberately no downgrade
+ * action here, because downgrading requires uninstalling, which would delete the app-private
+ * backup the flow relied on (see UpdateBackupStore).
  */
 @Composable
 fun UpdatesScreen(
@@ -53,7 +53,6 @@ fun UpdatesScreen(
     val staged by viewModel.staged.collectAsState()
     val phase by viewModel.phase.collectAsState()
     val progress by viewModel.progress.collectAsState()
-    val downgradeCandidate by viewModel.downgradeCandidate.collectAsState()
 
     LaunchedEffect(Unit) { viewModel.loadHistory() }
 
@@ -145,46 +144,20 @@ fun UpdatesScreen(
                     ReleaseHistoryRow(
                         release = release,
                         isCurrent = release.versionName == currentVersionName,
-                        isStaged = release.tag == staged.tag,
-                        isDisabled = phase is UpdatesViewModel.Phase.DowngradePreparing,
-                        onDowngrade = { viewModel.requestDowngrade(release) }
+                        isStaged = release.tag == staged.tag
                     )
                 }
             }
         }
     }
 
-    downgradeCandidate?.let { release ->
-        AlertDialog(
-            onDismissRequest = { viewModel.cancelDowngrade() },
-            title = { Text("Downgrade to Somn ${release.versionName}?") },
-            text = {
-                Text(
-                    "Android won't install an older version over a newer one. You'll download " +
-                        "${release.versionName}, remove this install, then reinstall from the " +
-                        "downloaded file. Your data is backed up first, and we'll offer to restore " +
-                        "it on the next launch."
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { viewModel.confirmDowngrade(release) }) {
-                    Text("Download & Remove")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { viewModel.cancelDowngrade() }) { Text("Cancel") }
-            }
-        )
-    }
 }
 
 @Composable
 private fun ReleaseHistoryRow(
     release: ReleaseInfo,
     isCurrent: Boolean,
-    isStaged: Boolean,
-    isDisabled: Boolean,
-    onDowngrade: () -> Unit
+    isStaged: Boolean
 ) {
     OutlinedCard {
         Row(
@@ -208,14 +181,6 @@ private fun ReleaseHistoryRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-            if (!isCurrent && (release.apkUrl != null)) {
-                TextButton(
-                    onClick = onDowngrade,
-                    enabled = !isDisabled
-                ) {
-                    Text("Downgrade")
-                }
             }
         }
     }
