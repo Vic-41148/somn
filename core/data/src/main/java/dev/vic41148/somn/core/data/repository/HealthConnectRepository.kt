@@ -144,12 +144,23 @@ class HealthConnectRepository @Inject constructor(
         val hasOverlap = existingRecords.any { it.startTime < end && it.endTime > start }
         if (hasOverlap) return
 
-        val epochDurationMillis = 30_000L
-        val stages = epochs.map { epoch ->
+        // Clamp epochs into valid windows first: a lift inserts an awake epoch
+        // mid-window or past the end, and Health Connect rejects the whole
+        // record for overlapping or out-of-bounds stages. Short accidental
+        // sessions and forgotten-Wake-Up marathons never export.
+        val exportable = dev.vic41148.somn.core.domain.usecase.exportableSleepStages(session, epochs)
+        if (exportable is dev.vic41148.somn.core.domain.usecase.ExportableSleepStages.Skipped) {
+            android.util.Log.w(
+                "HealthConnectRepository",
+                "Not exporting session ${session.id} to Health Connect: ${exportable.reason}",
+            )
+            return
+        }
+        val stages = (exportable as dev.vic41148.somn.core.domain.usecase.ExportableSleepStages.Ready).stages.map { window ->
             SleepSessionRecord.Stage(
-                startTime = Instant.ofEpochMilli(epoch.timestampMillis),
-                endTime = Instant.ofEpochMilli(epoch.timestampMillis + epochDurationMillis),
-                stage = epoch.stage.toHealthConnectStageType()
+                startTime = Instant.ofEpochMilli(window.startMillis),
+                endTime = Instant.ofEpochMilli(window.endMillis),
+                stage = window.stage.toHealthConnectStageType()
             )
         }
 
