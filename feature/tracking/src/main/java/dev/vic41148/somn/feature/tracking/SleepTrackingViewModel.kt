@@ -450,7 +450,13 @@ class SleepTrackingViewModel @Inject constructor(
      * catch only guards against unexpected platform exceptions).
      */
     private suspend fun syncToHealthConnect(session: SleepSession, epochs: List<SleepEpoch>) {
-        if (!preferencesRepository.healthConnectEnabled.first()) return
+        if (!preferencesRepository.healthConnectEnabled.first()) {
+            android.util.Log.w(
+                "SleepTrackingViewModel",
+                "Not syncing session ${session.id} to Health Connect: sync toggle is off",
+            )
+            return
+        }
         try {
             healthConnectRepository.syncVitalsForSession(
                 sessionId = session.id,

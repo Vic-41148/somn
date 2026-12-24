@@ -7,6 +7,7 @@ the tag — keep section headers unique and tag-containing (for example
 
 ## Unreleased
 
+- **Sleep exports survive pickups.** A lift or big movement mid-night no longer invalidates the whole Health Connect record. Accidental sessions under 10 minutes stay unexported. Skipped exports now log the reason. (#114)
 - **Edit your profile in Settings.** Date of birth, biological sex, life stage, and the ADHD and ASD modes are now editable after onboarding, without resetting your data. (#115)
 - **Bottom dock slides in again.** The menu bar now slides up when it appears — app start, after onboarding, and returning from a detail screen — and slides away when a screen hides it, instead of popping in place.
 - **Dock bubble glide is back.** The bubble pops up on touch and glides while you drag across the dock, instead of waiting for a press-and-hold; Settings → Appearance → “Dock bubble on press” turns it off for the hold-only behavior. Tab commits still happen on release either way.

@@ -129,9 +129,27 @@ class HealthConnectRepository @Inject constructor(
      * Somn's own on top would create two overlapping sleep blobs in the user's aggregated timeline.
      */
     suspend fun writeSleepSession(session: SleepSession, epochs: List<SleepEpoch>) {
-        if (session.healthConnectRecordId != null) return
-        if (getStatus() != HealthConnectStatus.AUTHORIZED) return
-        if (epochs.isEmpty()) return
+        if (session.healthConnectRecordId != null) {
+            android.util.Log.w(
+                "HealthConnectRepository",
+                "Not exporting session ${session.id} to Health Connect: already exported (record ID already set)",
+            )
+            return
+        }
+        if (getStatus() != HealthConnectStatus.AUTHORIZED) {
+            android.util.Log.w(
+                "HealthConnectRepository",
+                "Not exporting session ${session.id} to Health Connect: Health Connect not authorized",
+            )
+            return
+        }
+        if (epochs.isEmpty()) {
+            android.util.Log.w(
+                "HealthConnectRepository",
+                "Not exporting session ${session.id} to Health Connect: no epochs recorded",
+            )
+            return
+        }
 
         val start = Instant.ofEpochMilli(session.startTimeMillis)
         val end = Instant.ofEpochMilli(session.endTimeMillis)
@@ -141,15 +159,32 @@ class HealthConnectRepository @Inject constructor(
         val startZoneOffset = zoneId.rules.getOffset(start)
         val endZoneOffset = zoneId.rules.getOffset(end)
         val existingRecords = healthConnectManager.readRecords(SleepSessionRecord::class, start, end)
-        val hasOverlap = existingRecords.any { it.startTime < end && it.endTime > start }
-        if (hasOverlap) return
+        val overlapping = existingRecords.firstOrNull { it.startTime < end && it.endTime > start }
+        if (overlapping != null) {
+            android.util.Log.w(
+                "HealthConnectRepository",
+                "Not exporting session ${session.id} to Health Connect: overlapping record from ${overlapping.metadata.dataOrigin.packageName}",
+            )
+            return
+        }
 
-        val epochDurationMillis = 30_000L
-        val stages = epochs.map { epoch ->
+        // Clamp epochs into valid windows first: a lift inserts an awake epoch
+        // mid-window or past the end, and Health Connect rejects the whole
+        // record for overlapping or out-of-bounds stages. Short accidental
+        // sessions and forgotten-Wake-Up marathons never export.
+        val exportable = dev.vic41148.somn.core.domain.usecase.exportableSleepStages(session, epochs)
+        if (exportable is dev.vic41148.somn.core.domain.usecase.ExportableSleepStages.Skipped) {
+            android.util.Log.w(
+                "HealthConnectRepository",
+                "Not exporting session ${session.id} to Health Connect: ${exportable.reason}",
+            )
+            return
+        }
+        val stages = (exportable as dev.vic41148.somn.core.domain.usecase.ExportableSleepStages.Ready).stages.map { window ->
             SleepSessionRecord.Stage(
-                startTime = Instant.ofEpochMilli(epoch.timestampMillis),
-                endTime = Instant.ofEpochMilli(epoch.timestampMillis + epochDurationMillis),
-                stage = epoch.stage.toHealthConnectStageType()
+                startTime = Instant.ofEpochMilli(window.startMillis),
+                endTime = Instant.ofEpochMilli(window.endMillis),
+                stage = window.stage.toHealthConnectStageType()
             )
         }
 
@@ -163,7 +198,14 @@ class HealthConnectRepository @Inject constructor(
             metadata = Metadata()
         )
 
-        val recordId = healthConnectManager.insertRecords(listOf(record)).firstOrNull() ?: return
+        val recordId = healthConnectManager.insertRecords(listOf(record)).firstOrNull()
+        if (recordId == null) {
+            android.util.Log.w(
+                "HealthConnectRepository",
+                "Not exporting session ${session.id} to Health Connect: insert returned no record ID",
+            )
+            return
+        }
         sleepRepository.updateSession(session.copy(healthConnectRecordId = recordId))
     }
 
