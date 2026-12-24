@@ -5,11 +5,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.vic41148.somn.core.data.repository.HealthConnectRepository
 import dev.vic41148.somn.core.data.repository.SleepRepository
+import dev.vic41148.somn.core.domain.model.BiologicalSex
 import dev.vic41148.somn.core.domain.model.HealthConnectStatus
 import dev.vic41148.somn.core.domain.model.HemisphereOverride
+import dev.vic41148.somn.core.domain.model.LifeStage
 import dev.vic41148.somn.core.domain.model.ThemeMode
 import dev.vic41148.somn.core.domain.model.TimeFormatPreference
 import dev.vic41148.somn.core.domain.model.TrackingMode
+import dev.vic41148.somn.core.domain.model.UserProfile
 import dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase
 import dev.vic41148.somn.core.domain.usecase.ExportCsvUseCase
 import dev.vic41148.somn.core.domain.usecase.ExportJsonUseCase
@@ -32,6 +35,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.time.LocalDate
 import javax.inject.Inject
 
 import dev.vic41148.somn.core.data.repository.BackupRepository
@@ -87,7 +91,17 @@ class SettingsViewModel @Inject constructor(
         // silently discarded any change the user made, score calculation, oversleep detection, and
         // sleep debt targets all read profile.targetSleepHours directly and never saw the edit.
         collectInto(userProfileRepository.observeProfile()) { state, profile ->
-            state.copy(targetSleepHours = profile?.targetSleepHours ?: 8.0f)
+            state.copy(
+                targetSleepHours = profile?.targetSleepHours ?: 8.0f,
+                dateOfBirth = profile?.dateOfBirth,
+                biologicalSex = profile?.biologicalSex ?: BiologicalSex.NOT_SPECIFIED,
+                lifeStage = profile?.lifeStage ?: LifeStage.DEFAULT,
+                adhdMode = profile?.neurodivergentProfile?.adhdMode ?: false,
+                asdMode = profile?.neurodivergentProfile?.asdMode ?: false,
+                cycleLength = profile?.cycleLength ?: 28,
+                lastPeriodStartDate = profile?.lastPeriodStartDate,
+                pregnancyTrimester = profile?.pregnancyTrimester,
+            )
         }
         collectInto(preferencesRepository.backupPassphraseSet) { state, isSet ->
             state.copy(backupPassphraseSet = isSet)
@@ -216,6 +230,15 @@ class SettingsViewModel @Inject constructor(
     // Settings state
     data class SettingsState(
         val targetSleepHours: Float = 8.0f,
+        /** Personal profile mirrors for the Profile settings section (#115). */
+        val dateOfBirth: LocalDate? = null,
+        val biologicalSex: BiologicalSex = BiologicalSex.NOT_SPECIFIED,
+        val lifeStage: LifeStage = LifeStage.DEFAULT,
+        val adhdMode: Boolean = false,
+        val asdMode: Boolean = false,
+        val cycleLength: Int = 28,
+        val lastPeriodStartDate: LocalDate? = null,
+        val pregnancyTrimester: Int? = null,
         val sensorMode: String = "Accelerometer",
         val oversleepThresholdMinutes: Int = 60,
         val wakeVerificationEnabled: Boolean = true,
@@ -405,6 +428,53 @@ class SettingsViewModel @Inject constructor(
             val profile = userProfileRepository.getProfile() ?: return@launch
             userProfileRepository.saveProfile(profile.copy(targetSleepHours = hours))
         }
+    }
+
+    private fun saveProfileTransform(transform: (UserProfile) -> UserProfile) {
+        viewModelScope.launch {
+            val profile = userProfileRepository.getProfile() ?: return@launch
+            userProfileRepository.saveProfile(transform(profile))
+        }
+    }
+
+    fun updateDateOfBirth(date: LocalDate?) {
+        _settings.value = _settings.value.copy(dateOfBirth = date)
+        saveProfileTransform { it.copy(dateOfBirth = date) }
+    }
+
+    fun updateBiologicalSex(sex: BiologicalSex) {
+        _settings.value = _settings.value.copy(biologicalSex = sex)
+        saveProfileTransform { it.copy(biologicalSex = sex) }
+    }
+
+    fun updateLifeStage(stage: LifeStage) {
+        _settings.value = _settings.value.copy(lifeStage = stage)
+        saveProfileTransform { it.copy(lifeStage = stage) }
+    }
+
+    fun updateAdhdMode(enabled: Boolean) {
+        _settings.value = _settings.value.copy(adhdMode = enabled)
+        saveProfileTransform { it.copy(neurodivergentProfile = it.neurodivergentProfile.copy(adhdMode = enabled)) }
+    }
+
+    fun updateAsdMode(enabled: Boolean) {
+        _settings.value = _settings.value.copy(asdMode = enabled)
+        saveProfileTransform { it.copy(neurodivergentProfile = it.neurodivergentProfile.copy(asdMode = enabled)) }
+    }
+
+    fun updateCycleLength(days: Int) {
+        _settings.value = _settings.value.copy(cycleLength = days)
+        saveProfileTransform { it.copy(cycleLength = days) }
+    }
+
+    fun updateLastPeriodStart(date: LocalDate?) {
+        _settings.value = _settings.value.copy(lastPeriodStartDate = date)
+        saveProfileTransform { it.copy(lastPeriodStartDate = date) }
+    }
+
+    fun updatePregnancyTrimester(trimester: Int?) {
+        _settings.value = _settings.value.copy(pregnancyTrimester = trimester)
+        saveProfileTransform { it.copy(pregnancyTrimester = trimester) }
     }
 
     fun updateOversleepThresholdMinutes(minutes: Int) {
