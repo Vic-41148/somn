@@ -62,6 +62,8 @@ class MainActivity : AppCompatActivity() {
                 .collectAsState(initial = true)
             val themeMode by preferencesRepository.themeMode
                 .collectAsState(initial = ThemeMode.SYSTEM)
+            val dockBubbleOnPress by preferencesRepository.dockBubbleOnPress
+                .collectAsState(initial = true)
             val darkTheme = when (themeMode) {
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
@@ -101,7 +103,8 @@ class MainActivity : AppCompatActivity() {
                                 AppLockGate(preferencesRepository = preferencesRepository) {
                                     SleepNavGraph(
                                         isOnboardingCompleted = isOnboardingCompleted ?: false,
-                                        updateIntegrations = updateIntegrations
+                                        updateIntegrations = updateIntegrations,
+                                        dockBubbleOnPress = dockBubbleOnPress
                                     )
                                 }
                                 updateIntegrations.forEach { it.RestorePrompt() }
