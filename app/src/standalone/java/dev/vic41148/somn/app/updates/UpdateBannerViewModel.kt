@@ -128,7 +128,6 @@ class UpdateBannerViewModel @Inject constructor(
                     _error.value = outcome.message
                     hapticsManager.reject()
                 }
-                is UpdateFlow.Outcome.NotInstalled -> Unit
             }
         }
     }

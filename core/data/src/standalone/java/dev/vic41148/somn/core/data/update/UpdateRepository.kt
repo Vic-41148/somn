@@ -56,7 +56,7 @@ class UpdateRepository @Inject constructor(
         }
     }
 
-    /** Fetches release history (including prereleases) for the version list / downgrade screen. */
+    /** Fetches release history (including prereleases) for the version list screen. */
     suspend fun fetchReleaseHistory(): List<ReleaseInfo> = withContext(Dispatchers.IO) {
         try {
             val body = httpGet("${UpdateConfig.apiBase}/releases")
