@@ -365,6 +365,8 @@ jobs:
       contents: read
 
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
       # CONTRIBUTING.md's "no emoji in source or user-facing text" is a promise to users exactly
       # like the privacy claims above: cheap to assert, expensive to notice breaking, because a
       # doc rewrite or a copy-paste can reintroduce emoji in a heading or a string with no
