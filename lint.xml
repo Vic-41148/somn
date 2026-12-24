@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- Translations land gradually (Weblate): a locale that is only partly
+         translated yet must not fail lint. Missing keys fall back to English.
+         Extra keys (no English source) and format mismatches stay errors. -->
+    <issue id="MissingTranslation" severity="warning" />
+    <issue id="ExtraTranslation" severity="error" />
+</lint>
