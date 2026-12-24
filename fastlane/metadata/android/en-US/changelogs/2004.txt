@@ -1,0 +1,10 @@
+What's new in v0.2.4:
+
+- Sleep exports survive pickups mid-night; skipped exports log the reason
+- Health Connect sync retries automatically and never duplicates a night
+- Downgrade button removed from Updates (it could delete your data)
+- Edit your profile anytime in Settings
+- Clock format is your choice: System, 12-hour, or 24-hour everywhere
+- Alarms ring more reliably and can skip the early smart wake window
+- Dock slides in and out; press bubble is a setting again
+- Russian localization and Korean onboarding
