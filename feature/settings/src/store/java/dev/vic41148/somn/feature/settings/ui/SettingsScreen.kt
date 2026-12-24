@@ -1,6 +1,7 @@
 package dev.vic41148.somn.feature.settings.ui
 
 import android.Manifest
+import android.app.DatePickerDialog
 import android.content.pm.PackageManager
 import android.provider.Settings
 import android.util.Log
@@ -18,6 +19,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -78,6 +80,9 @@ import dev.vic41148.somn.core.domain.model.ThemeMode
 import dev.vic41148.somn.core.domain.model.TrackingMode
 import dev.vic41148.somn.core.ui.haptic.LocalHaptics
 import dev.vic41148.somn.feature.settings.SettingsViewModel
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -208,6 +213,7 @@ fun SettingsScreen(
         it.contains(searchTrimmed, ignoreCase = true) ||
             russianSettingsText(it).contains(searchTrimmed, ignoreCase = true)
     }
+    val showProfile = settingMatches("Profile", "personal profile", "profile", "date of birth", "birth date", "age", "biological sex", "sex", "life stage", "pregnant", "pregnancy", "menopause", "cycle", "ADHD", "ASD", "autism", "neurodivergent", "профиль", "дата рождения", "пол", "возраст", "стадия жизни", "беременность", "менопауза", "цикл", "СДВГ", "аутизм")
     val showSleepTarget = settingMatches("Sleep Target", "target", "goal", "hours", "bedtime")
     val showRecovery = settingMatches("Recovery", "rest mode", "sick", "injured", "streak", "baseline")
     val showCycle = settingMatches("Cycle & hormones", "cycle", "hormone", "menopause", "period", "check-in", "symptom")
@@ -233,7 +239,7 @@ fun SettingsScreen(
     // content instead of any cycle profile. The broader gate left an empty
     // "Cycle & hormones" card for cycling/pregnant profiles (K4/F7).
     val showCycleSection = showCycle && profile?.showMenopauseFeatures == true
-    val anySectionVisible = showSleepTarget || showRecovery || showCycleSection ||
+    val anySectionVisible = showProfile || showSleepTarget || showRecovery || showCycleSection ||
         showHaptics || showAbout || showAppearance || showWakeVerify || showSnore ||
         showSleepTalk || showDeleteData || showSensor || showOversleep ||
         showSeasonal || showCaptcha || showExport || showNas || showHealth ||
@@ -276,6 +282,196 @@ fun SettingsScreen(
                 keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() })
             )
         }
+        // Profile (#115): personal details collected at onboarding, editable any time.
+        if (showProfile) item {
+            val profileContext = LocalContext.current
+            SettingCategory(
+                title = stringResource(dev.vic41148.somn.feature.settings.R.string.profile_category),
+                forceExpand = searchQuery.isNotBlank()
+            ) {
+            SettingSection(title = stringResource(dev.vic41148.somn.feature.settings.R.string.profile_section)) {
+                    Text(
+                        text = stringResource(dev.vic41148.somn.feature.settings.R.string.profile_date_of_birth),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            val initial = settings.dateOfBirth ?: LocalDate.now().minusYears(25)
+                            DatePickerDialog(
+                                profileContext,
+                                { _, year, month, day ->
+                                    viewModel.updateDateOfBirth(LocalDate.of(year, month + 1, day))
+                                },
+                                initial.year,
+                                initial.monthValue - 1,
+                                initial.dayOfMonth
+                            ).show()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = settings.dateOfBirth?.format(
+                                DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG)
+                            ) ?: stringResource(dev.vic41148.somn.feature.settings.R.string.profile_birth_date_prompt)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = stringResource(dev.vic41148.somn.feature.settings.R.string.profile_biological_sex),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    dev.vic41148.somn.core.domain.model.BiologicalSex.entries.forEach { sex ->
+                        ProfileOptionCard(
+                            title = stringResource(
+                                when (sex) {
+                                    dev.vic41148.somn.core.domain.model.BiologicalSex.MALE ->
+                                        dev.vic41148.somn.feature.settings.R.string.profile_sex_male
+                                    dev.vic41148.somn.core.domain.model.BiologicalSex.FEMALE ->
+                                        dev.vic41148.somn.feature.settings.R.string.profile_sex_female
+                                    dev.vic41148.somn.core.domain.model.BiologicalSex.NOT_SPECIFIED ->
+                                        dev.vic41148.somn.feature.settings.R.string.profile_sex_not_specified
+                                }
+                            ),
+                            selected = settings.biologicalSex == sex,
+                            onClick = { viewModel.updateBiologicalSex(sex) }
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = stringResource(dev.vic41148.somn.feature.settings.R.string.profile_life_stage),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val lifeStageOptions = listOf(
+                        Triple(dev.vic41148.somn.core.domain.model.LifeStage.DEFAULT, dev.vic41148.somn.feature.settings.R.string.profile_life_stage_default, dev.vic41148.somn.feature.settings.R.string.profile_life_stage_description_default),
+                        Triple(dev.vic41148.somn.core.domain.model.LifeStage.CYCLING, dev.vic41148.somn.feature.settings.R.string.profile_life_stage_cycling, dev.vic41148.somn.feature.settings.R.string.profile_life_stage_description_cycling),
+                        Triple(dev.vic41148.somn.core.domain.model.LifeStage.PREGNANT, dev.vic41148.somn.feature.settings.R.string.profile_life_stage_pregnant, dev.vic41148.somn.feature.settings.R.string.profile_life_stage_description_pregnant),
+                        Triple(dev.vic41148.somn.core.domain.model.LifeStage.POSTPARTUM, dev.vic41148.somn.feature.settings.R.string.profile_life_stage_postpartum, dev.vic41148.somn.feature.settings.R.string.profile_life_stage_description_postpartum),
+                        Triple(dev.vic41148.somn.core.domain.model.LifeStage.PERIMENOPAUSE, dev.vic41148.somn.feature.settings.R.string.profile_life_stage_perimenopause, dev.vic41148.somn.feature.settings.R.string.profile_life_stage_description_perimenopause),
+                        Triple(dev.vic41148.somn.core.domain.model.LifeStage.MENOPAUSE, dev.vic41148.somn.feature.settings.R.string.profile_life_stage_menopause, dev.vic41148.somn.feature.settings.R.string.profile_life_stage_description_menopause),
+                        Triple(dev.vic41148.somn.core.domain.model.LifeStage.POST_MENOPAUSE, dev.vic41148.somn.feature.settings.R.string.profile_life_stage_post_menopause, dev.vic41148.somn.feature.settings.R.string.profile_life_stage_description_post_menopause),
+                    )
+                    lifeStageOptions.forEach { (stage, labelRes, descriptionRes) ->
+                        ProfileOptionCard(
+                            title = stringResource(labelRes),
+                            description = stringResource(descriptionRes),
+                            selected = settings.lifeStage == stage,
+                            onClick = { viewModel.updateLifeStage(stage) }
+                        )
+                    }
+                    if (settings.lifeStage == dev.vic41148.somn.core.domain.model.LifeStage.CYCLING) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = stringResource(dev.vic41148.somn.feature.settings.R.string.profile_cycle_details),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        SliderWithValueLabel(
+                            value = settings.cycleLength.toFloat(),
+                            onValueChange = { viewModel.updateCycleLength(it.roundToInt()) },
+                            valueRange = 21f..35f,
+                            steps = 13,
+                            valueLabel = stringResource(dev.vic41148.somn.feature.settings.R.string.profile_cycle_length, settings.cycleLength),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedButton(
+                            onClick = {
+                                val initial = settings.lastPeriodStartDate ?: LocalDate.now()
+                                DatePickerDialog(
+                                    profileContext,
+                                    { _, year, month, day ->
+                                        viewModel.updateLastPeriodStart(LocalDate.of(year, month + 1, day))
+                                    },
+                                    initial.year,
+                                    initial.monthValue - 1,
+                                    initial.dayOfMonth
+                                ).show()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = settings.lastPeriodStartDate?.format(
+                                    DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG)
+                                ) ?: stringResource(dev.vic41148.somn.feature.settings.R.string.profile_period_date_prompt)
+                            )
+                        }
+                    }
+                    if (settings.lifeStage == dev.vic41148.somn.core.domain.model.LifeStage.PREGNANT) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = stringResource(dev.vic41148.somn.feature.settings.R.string.profile_trimester_question),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            (1..3).forEach { trimester ->
+                                val isActive = settings.pregnancyTrimester == trimester
+                                OutlinedCard(
+                                    onClick = { viewModel.updatePregnancyTrimester(trimester) },
+                                    modifier = Modifier.weight(1f),
+                                    border = BorderStroke(
+                                        width = if (isActive) 2.dp else 1.dp,
+                                        color = if (isActive) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.outlineVariant
+                                    )
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text(
+                                            text = stringResource(
+                                                when (trimester) {
+                                                    1 -> dev.vic41148.somn.feature.settings.R.string.profile_trimester_1
+                                                    2 -> dev.vic41148.somn.feature.settings.R.string.profile_trimester_2
+                                                    else -> dev.vic41148.somn.feature.settings.R.string.profile_trimester_3
+                                                }
+                                            ),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                    SettingToggle(
+                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.profile_adhd_mode),
+                        checked = settings.adhdMode,
+                        onCheckedChange = { viewModel.updateAdhdMode(it) }
+                    )
+                    Text(
+                        text = stringResource(dev.vic41148.somn.feature.settings.R.string.profile_adhd_description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    SettingToggle(
+                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.profile_asd_mode),
+                        checked = settings.asdMode,
+                        onCheckedChange = { viewModel.updateAsdMode(it) }
+                    )
+                    Text(
+                        text = stringResource(dev.vic41148.somn.feature.settings.R.string.profile_asd_description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
         // Sleep
         if (showSleepTarget || showOversleep || showSeasonal || showWindDown) item {
             SettingCategory(title = "Sleep", forceExpand = searchQuery.isNotBlank()) {
@@ -1766,6 +1962,48 @@ private fun SliderWithValueLabel(
                 inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
             )
         )
+    }
+}
+
+@Composable
+private fun ProfileOptionCard(
+    title: String,
+    description: String? = null,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    OutlinedCard(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        border = BorderStroke(
+            width = if (selected) 2.dp else 1.dp,
+            color = if (selected) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.outlineVariant
+        ),
+        colors = CardDefaults.outlinedCardColors(
+            containerColor = if (selected)
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
+            else MaterialTheme.colorScheme.surface
+        )
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                color = if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurface
+            )
+            if (description != null) {
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
 }
 
