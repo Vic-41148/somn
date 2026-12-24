@@ -490,7 +490,12 @@ class AlarmService : Service() {
         _wakeConfirmDeadlineMillis.value = null
         stopAlarm()
         stopForeground(STOP_FOREGROUND_REMOVE)
-        backupRepository.performSilentBackup()
+        // A backup failure at dismiss must never crash the alarm flow (F-B8): the alarm
+        // is already stopped, so log it and finish. Workers surface their own retries.
+        runCatching { backupRepository.performSilentBackup() }
+            .onFailure { e ->
+                android.util.Log.e("AlarmService", "Backup after alarm dismiss failed", e)
+            }
         stopSelf()
     }
 

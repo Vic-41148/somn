@@ -12,6 +12,7 @@ import dev.vic41148.somn.core.data.database.ALL_MIGRATIONS
 import dev.vic41148.somn.core.data.database.DatabaseKeyManager
 import dev.vic41148.somn.core.data.database.SleepDatabase
 import dev.vic41148.somn.core.data.database.entity.SleepSessionEntity
+import dev.vic41148.somn.core.data.database.entity.UserProfileEntity
 import dev.vic41148.somn.core.data.repository.BackupRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import kotlinx.coroutines.runBlocking
@@ -238,6 +239,42 @@ class BackupRestoreInstrumentedTest {
         assertThat(result)
             .isInstanceOf(BackupRepository.RestoreResult.SuccessRestartRequired::class.java)
         assertThat(markerRowsIn(repository.databaseFile())).isEqualTo(1)
+    }
+
+    // ---- Empty-database guard and key verification (F-R1) ----
+
+    @Test
+    fun hasUserDataIsFalseForAnEmptyDatabaseEvenWithAnOnboardingProfileRow() = runBlocking {
+        // A fresh install has no history, but onboarding has already written the
+        // user_profile row. Counting that row would defeat the empty-database skip
+        // and let a fresh install back up over an old folder's history.
+        assertThat(repository.hasUserData()).isFalse()
+
+        database.userProfileDao().upsert(UserProfileEntity(onboardingCompleted = true))
+        assertThat(repository.hasUserData()).isFalse()
+
+        insertMarkerSession()
+        assertThat(repository.hasUserData()).isTrue()
+    }
+
+    @Test
+    fun verifyPassphraseAgainstBackupAcceptsOnlyTheKeyThatOpensTheBackup() = runBlocking {
+        insertMarkerSession()
+        val envelope = File(context.cacheDir, "backup-test-verify.enc")
+        repository.writeEncryptedDatabaseSnapshot(
+            envelope,
+            portableCrypto.deriveKek(passphrase.toCharArray())
+        )
+
+        assertThat(repository.verifyPassphraseAgainstBackup(Uri.fromFile(envelope), passphrase)).isTrue()
+        assertThat(
+            repository.verifyPassphraseAgainstBackup(Uri.fromFile(envelope), "NOT-THE-PASSPHRASE")
+        ).isFalse()
+
+        // A plaintext backup cannot verify any key: it was never encrypted with one.
+        val plain = File(context.cacheDir, "backup-test-verify-plain.db")
+        keyManager.exportDecryptedCopy(database.openHelper.writableDatabase, plain)
+        assertThat(repository.verifyPassphraseAgainstBackup(Uri.fromFile(plain), passphrase)).isFalse()
     }
 
     // ---- Helpers ----

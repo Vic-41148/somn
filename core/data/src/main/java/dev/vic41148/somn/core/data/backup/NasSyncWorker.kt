@@ -59,6 +59,8 @@ class NasSyncWorker @AssistedInject constructor(
                     Log.d(TAG, "Local backup complete")
                 is BackupRepository.BackupResult.NoTarget ->
                     Log.d(TAG, "No local backup folder configured, skipping local backup")
+                is BackupRepository.BackupResult.SkippedEmpty ->
+                    Log.d(TAG, "No user data yet, skipping local backup")
                 is BackupRepository.BackupResult.Failure ->
                     Log.e(TAG, "Local backup failed: ${result.message}")
             }

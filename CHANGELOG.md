@@ -8,6 +8,8 @@ the tag — keep section headers unique and tag-containing (for example
 ## Unreleased
 
 - **NAS sync no longer deletes your clips.** Uploading a recording to your server used to remove the copy on your phone, and the app cannot download it back, so the recording could no longer be played. Uploads are now backup copies only; clips are deleted only by the retention setting, as before. Clips already removed by earlier versions are not restored.
+- **Backups no longer overwrite older backups.** Every backup now writes a new dated file stamped with this install, instead of replacing one shared file, so a fresh install pointed at an old backup folder can no longer erase the history in it. Files from before this change stay untouched (an old unencrypted copy in the folder now comes with a warning to move or delete it yourself), and only this install's own backups rotate — the newest per day for seven days. A device with no recorded data yet backs up nothing rather than writing an empty database over a folder's history.
+- **Restoring keeps the same recovery key.** After restoring an encrypted backup you can adopt the key you just used for future backups, and an existing key can be re-entered directly — it is verified against a backup you choose before it is saved. A backup problem right after dismissing an alarm also no longer crashes the alarm flow.
 
 ## Somn v0.2.4 — bugfix release
 

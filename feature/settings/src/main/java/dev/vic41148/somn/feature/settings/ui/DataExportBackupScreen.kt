@@ -137,6 +137,18 @@ fun DataExportBackupScreen(
                         modifier = Modifier.padding(top = 4.dp)
                     )
                 }
+                // Legacy plaintext file (F-R1): current code never writes or deletes it,
+                // so the user is warned and left to move or delete it themselves.
+                if (settings.legacyPlaintextBackupPresent) {
+                    Text(
+                        text = "This folder still holds an older unencrypted backup " +
+                            "(sleep_tracker.db). Somn keeps that file untouched and will " +
+                            "not delete it. Move or delete it yourself if you do not need it.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
                 if (settings.backupUri != null) {
                     Text(
                         text = "Auto-backup runs on alarm dismiss",
@@ -186,6 +198,65 @@ fun DataExportBackupScreen(
                     colors = ButtonDefaults.outlinedButtonColors()
                 ) {
                     Text(if (settings.backupPassphraseSet) "Replace Recovery Key" else "Generate Recovery Key")
+                }
+
+                // Re-enter an existing key (F-R1) instead of generating a new one that
+                // would orphan the encrypted backups written under the old key. The key
+                // is only saved after it opens a backup the user picks to verify against.
+                if (!settings.backupPassphraseSet) {
+                    var showExistingKeyDialog by remember { mutableStateOf(false) }
+                    var existingKeyInput by remember { mutableStateOf("") }
+                    val verifyBackupLauncher = rememberLauncherForActivityResult(
+                        ActivityResultContracts.OpenDocument()
+                    ) { uri ->
+                        if (uri != null) {
+                            viewModel.adoptExistingRecoveryKey(uri, existingKeyInput)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Button(
+                        onClick = { showExistingKeyDialog = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.outlinedButtonColors()
+                    ) {
+                        Text("I already have a recovery key")
+                    }
+                    if (showExistingKeyDialog) {
+                        AlertDialog(
+                            onDismissRequest = { showExistingKeyDialog = false },
+                            title = { Text("I already have a recovery key") },
+                            text = {
+                                Column {
+                                    Text(
+                                        "Enter your existing recovery key, then choose an " +
+                                            "encrypted backup to verify it against. Future " +
+                                            "backups in your folder will be encrypted with " +
+                                            "this key."
+                                    )
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    OutlinedTextField(
+                                        value = existingKeyInput,
+                                        onValueChange = { existingKeyInput = it },
+                                        label = { Text("Recovery key") },
+                                        singleLine = true,
+                                        visualTransformation = PasswordVisualTransformation()
+                                    )
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(
+                                    onClick = {
+                                        showExistingKeyDialog = false
+                                        verifyBackupLauncher.launch(arrayOf("*/*"))
+                                    },
+                                    enabled = existingKeyInput.isNotBlank()
+                                ) { Text("Choose a backup to verify…") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showExistingKeyDialog = false }) { Text("Cancel") }
+                            }
+                        )
+                    }
                 }
 
                 if (confirmReplaceKey) {
@@ -254,10 +325,10 @@ fun DataExportBackupScreen(
                 ) { uri -> if (uri != null) pendingRestoreUri = uri }
 
                 Text(
-                    text = "Replace everything on this device with the contents of a backup file. " +
-                        "Sessions recorded after that backup are discarded, so a copy of the " +
-                        "current data is saved first. The app re-arms the restored alarms " +
-                        "automatically on the next app start.",
+                    text = "Replace the sleep data on this device with the contents of a backup file. " +
+                        "Settings are not restored. Sessions recorded after that backup are " +
+                        "discarded, so a copy of the current data is saved first. The app " +
+                        "re-arms the restored alarms automatically on the next app start.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 4.dp)
@@ -301,6 +372,34 @@ fun DataExportBackupScreen(
                         },
                         dismissButton = {
                             TextButton(onClick = { pendingRestoreUri = null }) { Text("Cancel") }
+                        }
+                    )
+                }
+
+                // Adopt-key offer (F-R4): the backup just opened with a key this install
+                // does not hold yet. Adopting it keeps future backups encrypted under
+                // the same key instead of falling back to plaintext.
+                val adoptRestoreKey by viewModel.adoptRestoreKeyOffer.collectAsState()
+                if (adoptRestoreKey != null) {
+                    AlertDialog(
+                        onDismissRequest = { viewModel.dismissAdoptRestoreKey() },
+                        title = { Text("Use this recovery key?") },
+                        text = {
+                            Text(
+                                "This backup opened with a recovery key. Use the same key " +
+                                    "for future backups, so they stay encrypted with the key " +
+                                    "you already hold?"
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { viewModel.confirmAdoptRestoreKey() }) {
+                                Text("Use this key")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { viewModel.dismissAdoptRestoreKey() }) {
+                                Text("Not now")
+                            }
                         }
                     )
                 }

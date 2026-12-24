@@ -7,12 +7,15 @@ import android.provider.OpenableColumns
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.vic41148.somn.core.data.backup.BackupNaming
 import dev.vic41148.somn.core.data.backup.BoundedInputStream
 import dev.vic41148.somn.core.data.backup.PortableCrypto
 import dev.vic41148.somn.core.data.database.SleepDatabase
 import dev.vic41148.somn.core.data.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
@@ -53,29 +56,75 @@ class BackupRepository @Inject constructor(
         /**
          * DB replaced on disk. The process must restart before Room is reopened.
          * [preRestoreSnapshot] names where the automatic safety copy of the old data went
-         * (a backup-folder file name or an app-cache path). Restore aborts with [Failure]
-         * instead of replacing anything when that safety copy cannot be written.
+         * (a backup-folder file name, or null when there was no data worth copying).
+         * Restore aborts with [Failure] instead of replacing anything when that safety
+         * copy cannot be written. [usedPassphrase] is true when an encrypted backup was
+         * opened with a key the user supplied, so the UI can offer to adopt it.
          */
-        data class SuccessRestartRequired(val preRestoreSnapshot: String? = null) : RestoreResult
+        data class SuccessRestartRequired(
+            val preRestoreSnapshot: String? = null,
+            val usedPassphrase: Boolean = false
+        ) : RestoreResult
         data class Failure(val message: String) : RestoreResult
     }
 
     sealed interface BackupResult {
         data object Success : BackupResult
         data object NoTarget : BackupResult
+        /** No user data yet, so nothing was written and nothing may be pruned. */
+        data object SkippedEmpty : BackupResult
         data class Failure(val message: String) : BackupResult
     }
 
+    /** Serializes backup writes: alarm dismiss, daily worker, manual and NAS runs race otherwise. */
+    private val backupMutex = Mutex()
+
     suspend fun performSilentBackup(): BackupResult = withContext(Dispatchers.IO) {
-        // Every early return now reports *why* nothing was written. The old version returned
+        // Every failure is a Failure result, never an exception (F-B8): callers include the
+        // alarm-dismiss path, where a throw crashes the app right after the alarm stops.
+        try {
+            backupMutex.withLock { performSilentBackupLocked() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Backup failed (${e.javaClass.simpleName})", e)
+            BackupResult.Failure(text(R.string.backup_not_written))
+        }
+    }
+
+    /**
+     * Writes one new, install-stamped backup file into the chosen folder.
+     *
+     * The file name is fresh on every run ([BackupNaming]) and is verified after writing;
+     * nothing is overwritten in place. Legacy names (`sleep_tracker.db[.enc]`) and other
+     * installs' files are never written or deleted — only this install's files rotate,
+     * newest per day (see [BackupNaming.selectPrunable]). An empty database writes
+     * nothing and prunes nothing: a fresh install pointed at an old backup folder must
+     * not be able to destroy the history it holds.
+     */
+    private suspend fun performSilentBackupLocked(): BackupResult {
+        // Every early return reports *why* nothing was written. The old version returned
         // Unit, so a missing folder / revoked grant / failed write still produced a green
         // "Backup successful!" and the newest night silently went missing (K9/F14).
+        if (!databaseFile().exists()) {
+            // Room creates the file lazily; before first open there is nothing to back up.
+            // A missing file alongside user data is only possible after the first open.
+            if (hasUserData()) {
+                Log.w(TAG, "Database file missing at ${databaseFile().path}. Nothing to back up")
+                return BackupResult.Failure(text(R.string.backup_database_missing))
+            }
+        }
+        if (!hasUserData()) {
+            Log.i(TAG, "No user data yet; skipping backup write and rotation")
+            return BackupResult.SkippedEmpty
+        }
+
         val backupUriStr = preferencesRepository.backupUri.first()
-            ?: return@withContext BackupResult.NoTarget
+            ?: return BackupResult.NoTarget
         val uri = Uri.parse(backupUriStr)
         val documentTree = DocumentFile.fromTreeUri(context, uri)
         if (documentTree == null || !documentTree.canWrite()) {
-            return@withContext BackupResult.Failure(text(R.string.backup_folder_not_writable))
+            return BackupResult.Failure(text(R.string.backup_folder_not_writable))
         }
 
         // Fold the write-ahead log into the main DB file first. Without this the copy below is a
@@ -83,53 +132,44 @@ class BackupRepository @Inject constructor(
         // recent night.
         checkpointWal()
 
-        val dbFile = databaseFile()
-        if (!dbFile.exists()) {
-            Log.w(TAG, "Database file missing at ${dbFile.path}. Nothing to back up")
-            return@withContext BackupResult.Failure(text(R.string.backup_database_missing))
-        }
-
         val passphrase = preferencesRepository.getBackupPassphrase()
-        if (passphrase != null) {
-            val kek = portableCrypto.deriveKek(passphrase.toCharArray())
-            // Envelope a plaintext export, never the live ciphertext file: the envelope
-            // must restore on installs holding a different database key.
-            val plain = File.createTempFile("backup-plain", ".db", context.cacheDir)
-            try {
-                exportDecryptedDatabase(plain)
-                val written = writeToDocumentTree(documentTree, DB_BACKUP_NAME_ENCRYPTED) { output ->
-                    plain.inputStream().use { portableCrypto.encrypt(it, output, kek) }
+        val encrypted = passphrase != null
+        val installId = preferencesRepository.getOrCreateBackupInstallId()
+        val name = BackupNaming.localName(installId, java.time.Instant.now(), encrypted)
+
+        // Envelope a plaintext export, never the live ciphertext file: the envelope must
+        // restore on installs holding a different database key. Without a passphrase the
+        // plaintext export is what restore's blank-key path expects.
+        val plain = File.createTempFile("backup-plain", ".db", context.cacheDir)
+        try {
+            exportDecryptedDatabase(plain)
+            val written = writeToDocumentTree(documentTree, name) { output ->
+                plain.inputStream().use { input ->
+                    if (encrypted) {
+                        portableCrypto.encrypt(
+                            input, output,
+                            portableCrypto.deriveKek(passphrase.toCharArray())
+                        )
+                    } else {
+                        input.copyTo(output)
+                    }
                 }
-                if (!written || !documentStartsWithMagic(documentTree, DB_BACKUP_NAME_ENCRYPTED)) {
-                    return@withContext BackupResult.Failure(text(R.string.backup_encrypted_not_written))
-                }
-            } finally {
-                plain.delete()
             }
-            // Drop any plaintext copy left by a pre-passphrase backup so the two do not diverge.
-            documentTree.findFile(DB_BACKUP_NAME)?.delete()
-        } else {
-            // No passphrase yet: write a decrypted plaintext export, never the live file. The
-            // live DB is SQLCipher ciphertext under this install's Keystore key, so copying it
-            // would produce a "backup" that no reinstall could ever restore. A plaintext export
-            // is what restore's blank-key path expects. Off-site sync stays disabled (NAS worker
-            // still requires a passphrase).
-            val plain = File.createTempFile("backup-plain", ".db", context.cacheDir)
-            try {
-                exportDecryptedDatabase(plain)
-                val written = writeToDocumentTree(documentTree, DB_BACKUP_NAME) { output ->
-                    plain.inputStream().use { it.copyTo(output) }
+            val verified = written && documentLength(documentTree, name) > 0L &&
+                if (encrypted) {
+                    documentStartsWithMagic(documentTree, name)
+                } else {
+                    documentStartsWithSqliteHeader(documentTree, name)
                 }
-                if (!written || documentLength(documentTree, DB_BACKUP_NAME) <= 0L ||
-                    !documentStartsWithSqliteHeader(documentTree, DB_BACKUP_NAME)
-                ) {
-                    return@withContext BackupResult.Failure(text(R.string.backup_not_written))
+            if (!verified) {
+                return if (encrypted) {
+                    BackupResult.Failure(text(R.string.backup_encrypted_not_written))
+                } else {
+                    BackupResult.Failure(text(R.string.backup_not_written))
                 }
-            } finally {
-                plain.delete()
             }
-            // Drop any encrypted copy left from a previous passphrase so the two do not diverge.
-            documentTree.findFile(DB_BACKUP_NAME_ENCRYPTED)?.delete()
+        } finally {
+            plain.delete()
         }
 
         val prefsFile = File(context.filesDir, PREFS_RELATIVE_PATH)
@@ -138,12 +178,120 @@ class BackupRepository @Inject constructor(
                 prefsFile.inputStream().use { it.copyTo(output) }
             }
             if (!prefsWritten) {
-                return@withContext BackupResult.Failure(text(R.string.backup_preferences_not_written))
+                return BackupResult.Failure(text(R.string.backup_preferences_not_written))
             }
         }
 
-        BackupResult.Success
+        pruneOwnBackups(documentTree, installId)
+        return BackupResult.Success
     }
+
+    /**
+     * True when any history-bearing table holds a row. A fresh install (or a wiped
+     * database) has none, and backing that up would overwrite history with an empty
+     * database. `user_profile` does not count: onboarding writes that row on every
+     * fresh install, so counting it would make this check never fire after onboarding.
+     * When the check itself fails, assume there is data: skipping a real backup is worse.
+     */
+    internal suspend fun hasUserData(): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val db = database.openHelper.writableDatabase
+            keyManager.knownTables
+                .filter { it != "user_profile" }
+                .any { table ->
+                    try {
+                        db.query("SELECT EXISTS(SELECT 1 FROM \"$table\")").use { cursor ->
+                            cursor.moveToFirst() && cursor.getInt(0) == 1
+                        }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "hasUserData probe failed for $table", e)
+                        false
+                    }
+                }
+        } catch (e: Exception) {
+            Log.w(TAG, "hasUserData failed; assuming data exists", e)
+            true
+        }
+    }
+
+    /** Deletes only this install's rotated-out files; a prune failure never fails the backup. */
+    private fun pruneOwnBackups(tree: DocumentFile, installId: String) {
+        try {
+            val names = tree.listFiles().mapNotNull { it.name }
+            val prunable = BackupNaming.selectPrunable(names, installId, java.time.LocalDate.now())
+            prunable.forEach { name ->
+                if (tree.findFile(name)?.delete() == true) {
+                    Log.i(TAG, "Pruned rotated-out backup $name")
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Backup rotation failed (${e.javaClass.simpleName})")
+        }
+    }
+
+    /**
+     * True when the chosen folder still holds the legacy plaintext database file from
+     * before per-install naming. Current code never deletes it; the UI warns instead.
+     */
+    suspend fun legacyPlaintextPresent(): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val uriStr = preferencesRepository.backupUri.first() ?: return@withContext false
+            val tree = DocumentFile.fromTreeUri(context, Uri.parse(uriStr)) ?: return@withContext false
+            tree.findFile(DB_BACKUP_NAME) != null
+        } catch (e: Exception) {
+            Log.w(TAG, "Legacy backup check failed (${e.javaClass.simpleName})")
+            false
+        }
+    }
+
+    /**
+     * True when [passphrase] opens the encrypted backup at [backupUri] and the payload
+     * is a valid Somn database. Used to verify an existing recovery key the user typed
+     * (F-R1) before adopting it, so a typo cannot silently become the active key and
+     * lock every future backup behind a key nobody holds. Nothing is changed on disk.
+     */
+    suspend fun verifyPassphraseAgainstBackup(backupUri: Uri, passphrase: String): Boolean =
+        withContext(Dispatchers.IO) {
+            if (passphrase.isBlank()) return@withContext false
+            val staging = File(context.cacheDir, "verify-${System.currentTimeMillis()}.db")
+            try {
+                val resolver = context.contentResolver
+                val declaredSize = resolver.query(backupUri, arrayOf(OpenableColumns.SIZE), null, null, null)
+                    ?.use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else -1L } ?: -1L
+                if (declaredSize > MAX_RESTORE_BYTES) return@withContext false
+
+                val prefix = resolver.openInputStream(backupUri)?.use { input ->
+                    ByteArray(8).also { buffer ->
+                        var offset = 0
+                        while (offset < buffer.size) {
+                            val read = input.read(buffer, offset, buffer.size - offset)
+                            if (read == -1) break
+                            offset += read
+                        }
+                    }
+                } ?: return@withContext false
+                if (!portableCrypto.isPortableEnvelope(prefix)) return@withContext false
+
+                resolver.openInputStream(backupUri)?.use { input ->
+                    staging.outputStream().use { output ->
+                        portableCrypto.decrypt(
+                            BoundedInputStream(input, MAX_RESTORE_BYTES),
+                            output,
+                            passphrase.toCharArray()
+                        )
+                    }
+                } ?: return@withContext false
+
+                looksLikeSqlite(staging) && keyManager.passesIntegrityCheck(staging, null)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Recovery key verification failed (${e.javaClass.simpleName})")
+                false
+            } finally {
+                staging.delete()
+            }
+        }
 
     /**
      * Restores the sleep database from a previously written backup file.
@@ -250,7 +398,10 @@ class BackupRepository @Inject constructor(
             }
 
             Log.i(TAG, "Database restored (pre-restore snapshot: ${preRestoreSnapshot ?: "none"})")
-            RestoreResult.SuccessRestartRequired(preRestoreSnapshot)
+            RestoreResult.SuccessRestartRequired(
+                preRestoreSnapshot,
+                usedPassphrase = encrypted && !passphrase.isNullOrBlank()
+            )
         } catch (e: Exception) {
             Log.e(TAG, "Restore failed (${e.javaClass.simpleName})")
             RestoreResult.Failure(text(R.string.restore_failed))

@@ -209,8 +209,8 @@ internal fun russianSettingsText(text: String): String {
     "I saved it" -> "Я сохранил ключ"
     "Save to file…" -> "Сохранить в файл…"
     "Restore" -> "Восстановление"
-    "Replace everything on this device with the contents of a backup file. Sessions recorded after that backup are discarded, so a copy of the current data is saved first. The app re-arms the restored alarms automatically on the next app start." ->
-        "Заменить все данные на устройстве содержимым резервной копии. Сеансы после этой копии будут потеряны, поэтому сначала сохранится копия текущих данных. При следующем запуске приложение автоматически восстановит будильники."
+    // The restore intro wording changed with F-R5 (settings are not restored); its
+    // Russian translation is pending, so the new English text shows until it lands.
     "Restore From Backup File" -> "Восстановить из файла резервной копии"
     "Restore database?" -> "Восстановить базу данных?"
     "This replaces all sleep data on this device. Sessions recorded after this backup will be lost. A portable copy of your current data is saved automatically first. Enter your recovery key if the backup is encrypted; leave it blank for a plaintext backup." ->

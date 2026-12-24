@@ -16,5 +16,8 @@ internal fun localBackupOutcome(result: BackupRepository.BackupResult): WorkerOu
     when (result) {
         is BackupRepository.BackupResult.Success -> WorkerOutcome.SUCCESS
         is BackupRepository.BackupResult.NoTarget -> WorkerOutcome.SUCCESS
+        // Nothing to back up yet: retrying cannot create data, and success keeps the
+        // periodic schedule instead of burning retries on a fresh install.
+        is BackupRepository.BackupResult.SkippedEmpty -> WorkerOutcome.SUCCESS
         is BackupRepository.BackupResult.Failure -> WorkerOutcome.RETRY
     }

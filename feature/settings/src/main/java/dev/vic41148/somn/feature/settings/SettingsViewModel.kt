@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -48,6 +49,17 @@ import dev.vic41148.somn.core.domain.model.NasConfig
 import dev.vic41148.somn.core.domain.model.NasProtocol
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+
+/**
+ * F-R4: after an encrypted restore, offer to adopt the key the user just proved they
+ * hold when it differs from the stored recovery key, so the next (plaintext, keyless)
+ * backup does not silently replace an encrypted history the new install cannot read.
+ */
+internal fun shouldOfferAdoptedRestoreKey(
+    usedPassphrase: Boolean,
+    entered: String?,
+    stored: String?
+): Boolean = usedPassphrase && !entered.isNullOrBlank() && entered != stored
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
@@ -78,6 +90,14 @@ class SettingsViewModel @Inject constructor(
     /** Set once a restore replaced the database and the process needs restarting. */
     private val _restartRequired = MutableStateFlow(false)
     val restartRequired: StateFlow<Boolean> = _restartRequired.asStateFlow()
+
+    /**
+     * The passphrase an encrypted restore was opened with, held in memory only until the
+     * user accepts or declines adopting it as the recovery key (F-R4). Never persisted
+     * before [confirmAdoptRestoreKey].
+     */
+    private val _adoptRestoreKeyOffer = MutableStateFlow<String?>(null)
+    val adoptRestoreKeyOffer: StateFlow<String?> = _adoptRestoreKeyOffer.asStateFlow()
 
     // Declared before the init block on purpose: init launches ~30 collectors that write
     // this, and on a cold entry (main thread busy verifying classes) a fast resume can
@@ -129,6 +149,19 @@ class SettingsViewModel @Inject constructor(
         }
         collectInto(preferencesRepository.backupUri) { state, uri ->
             state.copy(backupUri = uri)
+        }
+        // Legacy plaintext warning (F-R1): the check touches the document tree, so it
+        // runs on its own guarded collector instead of inside the synchronous state fold above.
+        viewModelScope.launch {
+            guardedCollect(
+                preferencesRepository.backupUri.map { uri ->
+                    uri != null && backupRepository.legacyPlaintextPresent()
+                },
+                onEmit = { legacy ->
+                    _settings.value = _settings.value.copy(legacyPlaintextBackupPresent = legacy)
+                },
+                onFailure = { e -> android.util.Log.e("SettingsViewModel", "Legacy backup check failed", e) }
+            )
         }
         collectInto(preferencesRepository.trackingMode) { state, mode ->
             state.copy(trackingMode = mode)
@@ -281,6 +314,8 @@ class SettingsViewModel @Inject constructor(
          * device-bound Keystore key would be unreadable exactly when it is needed.
          */
         val backupPassphraseSet: Boolean = false,
+        /** The folder still holds the pre-naming plaintext `sleep_tracker.db`; warn, never delete. */
+        val legacyPlaintextBackupPresent: Boolean = false,
         // NAS
         val nasEnabled: Boolean = false,
         val nasHost: String = "",
@@ -686,6 +721,38 @@ class SettingsViewModel @Inject constructor(
         _newRecoveryKey.value = null
     }
 
+    /** Adopts the restore key as the recovery passphrase (F-R4); only now is it persisted. */
+    fun confirmAdoptRestoreKey() {
+        val key = _adoptRestoreKeyOffer.value ?: return
+        _adoptRestoreKeyOffer.value = null
+        viewModelScope.launch {
+            preferencesRepository.updateBackupPassphrase(key)
+            _exportStatus.value = "Recovery key saved"
+        }
+    }
+
+    fun dismissAdoptRestoreKey() {
+        _adoptRestoreKeyOffer.value = null
+    }
+
+    /**
+     * Adopts a recovery key the user already holds (F-R1), but only after it proves
+     * itself against a backup they choose: a mistyped key must never become the active
+     * passphrase, or every future backup would be encrypted behind a key nobody holds.
+     */
+    fun adoptExistingRecoveryKey(backupUri: android.net.Uri, passphrase: String) {
+        viewModelScope.launch {
+            _exportStatus.value = "Verifying recovery key..."
+            val verified = backupRepository.verifyPassphraseAgainstBackup(backupUri, passphrase)
+            if (verified) {
+                preferencesRepository.updateBackupPassphrase(passphrase)
+                _exportStatus.value = "Recovery key saved"
+            } else {
+                _exportStatus.value = "That key does not open the selected backup"
+            }
+        }
+    }
+
     /**
      * Writes the just-shown recovery key to a user-picked file. The key is the only way to
      * open encrypted backups; until now it existed only on screen (K/F10).
@@ -726,6 +793,14 @@ class SettingsViewModel @Inject constructor(
             _exportStatus.value = "Restoring..."
             when (val result = backupRepository.restoreDatabase(uri, passphrase)) {
                 is BackupRepository.RestoreResult.SuccessRestartRequired -> {
+                    if (shouldOfferAdoptedRestoreKey(
+                            result.usedPassphrase,
+                            passphrase,
+                            preferencesRepository.getBackupPassphrase()
+                        )
+                    ) {
+                        _adoptRestoreKeyOffer.value = passphrase
+                    }
                     _exportStatus.value = buildString {
                         append("Restore complete. Restart Somn to load it.")
                         result.preRestoreSnapshot?.let {
@@ -749,6 +824,7 @@ class SettingsViewModel @Inject constructor(
                 _exportStatus.value = when (val result = backupRepository.performSilentBackup()) {
                     is BackupRepository.BackupResult.Success -> "Backup successful!"
                     is BackupRepository.BackupResult.NoTarget -> "Backup failed: no backup folder selected"
+                    is BackupRepository.BackupResult.SkippedEmpty -> "No data to back up yet"
                     is BackupRepository.BackupResult.Failure ->
                         "Backup failed: ${result.message}"
                 }
