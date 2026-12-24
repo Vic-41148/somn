@@ -141,6 +141,80 @@ class NasSyncWorkerInstrumentedTest {
         assertThat(dao.clearClipPathCalls).isEqualTo(0)
     }
 
+    @Test
+    fun dbSnapshotUsesAnInstallAndDateNameNotTheLegacyName() = runBlocking {
+        val nas = FakeNasClient()
+        val installId = preferencesRepository.getOrCreateBackupInstallId()
+
+        val result = worker(FakeAudioEventDao(emptyList()), nas).doWork()
+
+        assertThat(result).isInstanceOf(ListenableWorker.Result.Success::class.java)
+        assertThat(nas.uploads).doesNotContain("db/sleep_tracker.db.enc")
+        val today = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"))
+        assertThat(nas.uploads).contains("db/somn-backup-$installId-$today.db.enc")
+    }
+
+    @Test
+    fun twoInstallsSyncingToOneServerLeaveBothHistories() = runBlocking {
+        val nas = FakeNasClient()
+        val dao = FakeAudioEventDao(emptyList())
+
+        val firstInstallId = preferencesRepository.getOrCreateBackupInstallId()
+        assertThat(worker(dao, nas).doWork())
+            .isInstanceOf(ListenableWorker.Result.Success::class.java)
+
+        // A reinstall is a new install: prefs (including the install ID) are gone,
+        // the user configures the same server again, and syncs the same history.
+        preferencesRepository.clearAll()
+        preferencesRepository.updateNasEnabled(true)
+        preferencesRepository.updateNasHost("nas.example")
+        preferencesRepository.updateBackupPassphrase(passphrase)
+        val secondInstallId = preferencesRepository.getOrCreateBackupInstallId()
+        assertThat(secondInstallId).isNotEqualTo(firstInstallId)
+
+        assertThat(worker(dao, nas).doWork())
+            .isInstanceOf(ListenableWorker.Result.Success::class.java)
+
+        val today = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"))
+        assertThat(nas.uploads).contains("db/somn-backup-$firstInstallId-$today.db.enc")
+        assertThat(nas.uploads).contains("db/somn-backup-$secondInstallId-$today.db.enc")
+    }
+
+    @Test
+    fun emptyDatabaseSkipsTheDbSnapshotUpload() = runBlocking {
+        database.clearAllTables()
+        val nas = FakeNasClient()
+
+        val result = worker(FakeAudioEventDao(emptyList()), nas).doWork()
+
+        // Nothing to send must not fail the run, and must not replace a server
+        // snapshot with an empty database.
+        assertThat(result).isInstanceOf(ListenableWorker.Result.Success::class.java)
+        assertThat(nas.uploads.filter { it.startsWith("db/") }).isEmpty()
+    }
+
+    private fun worker(dao: FakeAudioEventDao, nas: FakeNasClient): NasSyncWorker {
+        val factory = object : WorkerFactory() {
+            override fun createWorker(
+                appContext: Context,
+                workerClassName: String,
+                workerParameters: WorkerParameters
+            ): ListenableWorker = NasSyncWorker(
+                appContext,
+                workerParameters,
+                dao,
+                nas,
+                portableCrypto,
+                repository,
+                preferencesRepository,
+                AudioClipStore(context, EncryptionUtils())
+            )
+        }
+        return TestListenableWorkerBuilder.from(context, NasSyncWorker::class.java)
+            .setWorkerFactory(factory)
+            .build()
+    }
+
     private fun deleteDatabaseFiles() {
         val base = context.getDatabasePath(SleepDatabase.DATABASE_NAME)
         listOf(base, File("${base.path}-wal"), File("${base.path}-shm")).forEach { it.delete() }

@@ -41,7 +41,6 @@ class NasSyncWorker @AssistedInject constructor(
         const val TAG = "NasSyncWorker"
         const val WORK_NAME = "nas_sync"
         private const val CLIP_AGE_HOURS = 24L
-        private const val REMOTE_DB_PATH = "db/sleep_tracker.db.enc"
     }
 
     override suspend fun doWork(): Result {
@@ -139,32 +138,45 @@ class NasSyncWorker @AssistedInject constructor(
             }
         }
 
-        // 4. Upload encrypted DB snapshot
-        val staging = File.createTempFile("nas-db-snapshot", ".enc", applicationContext.cacheDir)
+        // 4. Upload encrypted DB snapshot. The remote name carries this install's ID and
+        // the day (F-B2): a fixed name meant a fresh install's first sync replaced the only
+        // remote snapshot with its empty database. No remote deletion is attempted — server
+        // growth is safer than deleting the wrong object. An empty database uploads nothing.
         try {
-            val dbFile = backupRepository.databaseFile()
-            if (dbFile.exists()) {
-                // Portable snapshot: a plaintext export enveloped under the recovery key, so it
-                // restores on a fresh install instead of requiring this device's Keystore key.
-                backupRepository.writeEncryptedDatabaseSnapshot(staging, kek)
-                val uploaded = staging.inputStream().use { encryptedStream ->
-                    nasClient.upload(config, REMOTE_DB_PATH, encryptedStream, staging.length())
-                }
-                if (uploaded) {
-                    Log.d(TAG, "DB snapshot uploaded")
-                } else {
-                    Log.e(TAG, "DB snapshot upload rejected")
-                    hadFailure = true
-                }
+            if (!backupRepository.hasUserData()) {
+                Log.d(TAG, "No user data yet, skipping DB snapshot upload")
             } else {
-                Log.e(TAG, "Database missing at ${dbFile.path}. No snapshot uploaded.")
-                hadFailure = true
+                val dbFile = backupRepository.databaseFile()
+                if (!dbFile.exists()) {
+                    Log.e(TAG, "Database missing at ${dbFile.path}. No snapshot uploaded.")
+                    hadFailure = true
+                } else {
+                    val staging = File.createTempFile("nas-db-snapshot", ".enc", applicationContext.cacheDir)
+                    try {
+                        // Portable snapshot: a plaintext export enveloped under the recovery key, so it
+                        // restores on a fresh install instead of requiring this device's Keystore key.
+                        backupRepository.writeEncryptedDatabaseSnapshot(staging, kek)
+                        val installId = preferencesRepository.getOrCreateBackupInstallId()
+                        val remoteName = "db/" + BackupNaming.nasSnapshotName(
+                            installId, java.time.LocalDate.now()
+                        )
+                        val uploaded = staging.inputStream().use { encryptedStream ->
+                            nasClient.upload(config, remoteName, encryptedStream, staging.length())
+                        }
+                        if (uploaded) {
+                            Log.d(TAG, "DB snapshot uploaded to $remoteName")
+                        } else {
+                            Log.e(TAG, "DB snapshot upload rejected")
+                            hadFailure = true
+                        }
+                    } finally {
+                        staging.delete()
+                    }
+                }
             }
         } catch (e: Exception) {
             Log.e(TAG, "DB upload failed (${e.javaClass.simpleName})")
             hadFailure = true
-        } finally {
-            staging.delete()
         }
 
         return if (hadFailure) {
