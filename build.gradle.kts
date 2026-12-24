@@ -15,6 +15,9 @@ buildscript {
                 // Build/plugin classpath variant of the guava pin below; it resolves the -jre
                 // artifact, so it needs its own entry.
                 "com.google.guava:guava:33.8.0-jre",
+                // Kover's coverage reporter drags freemarker 2.3.32 onto the build classpath.
+                // GHSA template path traversal covers <= 2.3.34 and is fixed in 2.3.35.
+                "org.freemarker:freemarker:2.3.35",
             )
         }
     }
@@ -26,7 +29,15 @@ buildscript {
 // asks for guava directly, and a force keeps the whole graph on one version.
 subprojects {
     configurations.configureEach {
-        resolutionStrategy.force("com.google.guava:guava:33.8.0-android")
+        resolutionStrategy.force(
+            "com.google.guava:guava:33.8.0-android",
+            // AGP's lint tool drags bouncycastle 1.80.2 into every module's androidLintTool
+            // configuration. GHSA RSA verification covers < 1.85; 1.87 matches the
+            // buildscript-classpath pin above.
+            "org.bouncycastle:bcprov-jdk18on:1.87",
+            "org.bouncycastle:bcpkix-jdk18on:1.87",
+            "org.bouncycastle:bcutil-jdk18on:1.87",
+        )
     }
 }
 
