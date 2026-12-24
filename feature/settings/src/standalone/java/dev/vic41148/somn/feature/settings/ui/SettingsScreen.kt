@@ -1129,7 +1129,7 @@ fun SettingsScreen(
                             }
                         }
 
-                        // HEALTH-04: writeSleepSession() silently skips a session whenever another source
+                        // HEALTH-04: HealthConnectSync skips a session whenever another source
                         // already wrote overlapping sleep data (dedup), and that skip is permanent - the
                         // session's healthConnectRecordId stays null forever, so it would otherwise never be
                         // surfaced anywhere. This count also includes sessions simply not synced yet, so

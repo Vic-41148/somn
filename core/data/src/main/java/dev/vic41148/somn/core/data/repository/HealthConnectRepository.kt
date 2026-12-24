@@ -4,13 +4,8 @@ import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
 import androidx.health.connect.client.records.OxygenSaturationRecord
 import androidx.health.connect.client.records.SkinTemperatureRecord
-import androidx.health.connect.client.records.SleepSessionRecord
-import androidx.health.connect.client.records.metadata.Metadata
 import dev.vic41148.somn.core.domain.model.ExternalVitalsSnapshot
 import dev.vic41148.somn.core.domain.model.HealthConnectStatus
-import dev.vic41148.somn.core.domain.model.SleepEpoch
-import dev.vic41148.somn.core.domain.model.SleepSession
-import dev.vic41148.somn.core.domain.model.SleepStage
 import dev.vic41148.somn.core.domain.usecase.ActivityDeviation
 import dev.vic41148.somn.core.health.HealthConnectManager
 import java.time.Instant
@@ -21,8 +16,9 @@ import javax.inject.Singleton
 /**
  * Maps between Health Connect's platform record types and Somn's own domain models.
  * `core:health`'s [HealthConnectManager] stays a pure SDK adapter, all Somn-specific
- * aggregation/dedup logic (HEALTH-01/02/04) lives here, one layer up, per the
- * "core:health is a pure adapter" architecture decision.
+ * aggregation logic (HEALTH-01) lives here, one layer up, per the
+ * "core:health is a pure adapter" architecture decision. Write-side sync policy
+ * (HEALTH-02/04) lives in [HealthConnectSync], reached through [HealthConnectGatewayImpl].
  */
 @Singleton
 class HealthConnectRepository @Inject constructor(
@@ -119,101 +115,4 @@ class HealthConnectRepository @Inject constructor(
         }
     }
 
-    /**
-     * HEALTH-02: writes a completed session as a [SleepSessionRecord] with per-epoch stages.
-     * HEALTH-04: skips outright if [SleepSession.healthConnectRecordId] is already set, a
-     * session is written to Health Connect at most once, regardless of how many times sync runs.
-     * Also skips if another source (a wearable's own app, e.g. Fitbit/Samsung Health) already
-     * wrote a sleep record overlapping this window, since [SleepSession.healthConnectRecordId]
-     * is null here, any existing record in range can only have come from elsewhere, and writing
-     * Somn's own on top would create two overlapping sleep blobs in the user's aggregated timeline.
-     */
-    suspend fun writeSleepSession(session: SleepSession, epochs: List<SleepEpoch>) {
-        if (session.healthConnectRecordId != null) {
-            android.util.Log.w(
-                "HealthConnectRepository",
-                "Not exporting session ${session.id} to Health Connect: already exported (record ID already set)",
-            )
-            return
-        }
-        if (getStatus() != HealthConnectStatus.AUTHORIZED) {
-            android.util.Log.w(
-                "HealthConnectRepository",
-                "Not exporting session ${session.id} to Health Connect: Health Connect not authorized",
-            )
-            return
-        }
-        if (epochs.isEmpty()) {
-            android.util.Log.w(
-                "HealthConnectRepository",
-                "Not exporting session ${session.id} to Health Connect: no epochs recorded",
-            )
-            return
-        }
-
-        val start = Instant.ofEpochMilli(session.startTimeMillis)
-        val end = Instant.ofEpochMilli(session.endTimeMillis)
-        // The session's actual timezone, not UTC, matches every other session.timezoneId
-        // consumer in the codebase. Falls back to UTC only if the stored id is invalid.
-        val zoneId = runCatching { ZoneId.of(session.timezoneId) }.getOrDefault(ZoneId.of("UTC"))
-        val startZoneOffset = zoneId.rules.getOffset(start)
-        val endZoneOffset = zoneId.rules.getOffset(end)
-        val existingRecords = healthConnectManager.readRecords(SleepSessionRecord::class, start, end)
-        val overlapping = existingRecords.firstOrNull { it.startTime < end && it.endTime > start }
-        if (overlapping != null) {
-            android.util.Log.w(
-                "HealthConnectRepository",
-                "Not exporting session ${session.id} to Health Connect: overlapping record from ${overlapping.metadata.dataOrigin.packageName}",
-            )
-            return
-        }
-
-        // Clamp epochs into valid windows first: a lift inserts an awake epoch
-        // mid-window or past the end, and Health Connect rejects the whole
-        // record for overlapping or out-of-bounds stages. Short accidental
-        // sessions and forgotten-Wake-Up marathons never export.
-        val exportable = dev.vic41148.somn.core.domain.usecase.exportableSleepStages(session, epochs)
-        if (exportable is dev.vic41148.somn.core.domain.usecase.ExportableSleepStages.Skipped) {
-            android.util.Log.w(
-                "HealthConnectRepository",
-                "Not exporting session ${session.id} to Health Connect: ${exportable.reason}",
-            )
-            return
-        }
-        val stages = (exportable as dev.vic41148.somn.core.domain.usecase.ExportableSleepStages.Ready).stages.map { window ->
-            SleepSessionRecord.Stage(
-                startTime = Instant.ofEpochMilli(window.startMillis),
-                endTime = Instant.ofEpochMilli(window.endMillis),
-                stage = window.stage.toHealthConnectStageType()
-            )
-        }
-
-        val record = SleepSessionRecord(
-            startTime = start,
-            startZoneOffset = startZoneOffset,
-            endTime = end,
-            endZoneOffset = endZoneOffset,
-            title = "Somn Sleep Session",
-            stages = stages,
-            metadata = Metadata()
-        )
-
-        val recordId = healthConnectManager.insertRecords(listOf(record)).firstOrNull()
-        if (recordId == null) {
-            android.util.Log.w(
-                "HealthConnectRepository",
-                "Not exporting session ${session.id} to Health Connect: insert returned no record ID",
-            )
-            return
-        }
-        sleepRepository.updateSession(session.copy(healthConnectRecordId = recordId))
-    }
-
-    private fun SleepStage.toHealthConnectStageType(): Int = when (this) {
-        SleepStage.AWAKE -> SleepSessionRecord.STAGE_TYPE_AWAKE
-        SleepStage.LIGHT -> SleepSessionRecord.STAGE_TYPE_LIGHT
-        SleepStage.DEEP -> SleepSessionRecord.STAGE_TYPE_DEEP
-        SleepStage.REM -> SleepSessionRecord.STAGE_TYPE_REM
-        SleepStage.UNKNOWN -> SleepSessionRecord.STAGE_TYPE_UNKNOWN
-    }
 }

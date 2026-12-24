@@ -77,7 +77,25 @@ interface SleepSessionDao {
     @Query("SELECT COUNT(*) FROM sleep_sessions WHERE isCompleted = 1")
     suspend fun getTotalCompletedCount(): Int
 
-    /** HEALTH-04: completed sessions that never reached Health Connect, either not yet synced, or silently skipped by the cross-source dedup check in HealthConnectRepository.writeSleepSession. */
-    @Query("SELECT COUNT(*) FROM sleep_sessions WHERE isCompleted = 1 AND healthConnectRecordId IS NULL")
+    /** HEALTH-04: completed sessions that never reached Health Connect, either not yet synced, or silently skipped by the cross-source dedup check in HealthConnectSync. Sessions under 10 minutes never export (accidental starts, see exportableSleepStages), so they stay out of the count or it could never reach zero. */
+    @Query("SELECT COUNT(*) FROM sleep_sessions WHERE isCompleted = 1 AND healthConnectRecordId IS NULL AND (endTimeMillis - startTimeMillis) >= 600000")
     fun observeUnsyncedToHealthConnectCount(): Flow<Int>
+
+    /** PR 2 sync queue: the database is the queue, no separate table. Completed, unexported, ended at/after the cutoff, oldest first. */
+    @Query("SELECT * FROM sleep_sessions WHERE isCompleted = 1 AND healthConnectRecordId IS NULL AND endTimeMillis >= :endedAfterMillis ORDER BY endTimeMillis ASC")
+    suspend fun getUnsyncedCompletedSessions(endedAfterMillis: Long): List<SleepSessionEntity>
+
+    /** Vitals re-read window: every completed session ended at/after the cutoff, exported or not. */
+    @Query("SELECT * FROM sleep_sessions WHERE isCompleted = 1 AND endTimeMillis >= :endedAfterMillis ORDER BY endTimeMillis DESC")
+    suspend fun getCompletedSessionsEndedSince(endedAfterMillis: Long): List<SleepSessionEntity>
+
+    /** Column-only on purpose: a full-row update from a stale copy would clobber notes/mood edited while sync was in flight. */
+    @Query("UPDATE sleep_sessions SET healthConnectRecordId = :recordId WHERE id = :sessionId")
+    suspend fun updateHealthConnectRecordId(sessionId: Long, recordId: String)
+
+    @Query("UPDATE sleep_sessions SET notes = :notes WHERE id = :sessionId")
+    suspend fun updateNotes(sessionId: Long, notes: String)
+
+    @Query("UPDATE sleep_sessions SET moodRating = :mood WHERE id = :sessionId")
+    suspend fun updateMood(sessionId: Long, mood: Int)
 }

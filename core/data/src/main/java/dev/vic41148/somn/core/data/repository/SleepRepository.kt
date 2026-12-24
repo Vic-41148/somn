@@ -171,6 +171,29 @@ class SleepRepository @Inject constructor(
         return sessionDao.observeUnsyncedToHealthConnectCount()
     }
 
+    /** PR 2: the sync queue itself — completed, unexported sessions ended at/after [endedAfterMillis], oldest first. */
+    suspend fun getUnsyncedCompletedSessions(endedAfterMillis: Long): List<SleepSession> {
+        return sessionDao.getUnsyncedCompletedSessions(endedAfterMillis).map { it.toDomain() }
+    }
+
+    /** PR 2: completed sessions ended at/after [endedAfterMillis], for the 48h vitals re-read. */
+    suspend fun getCompletedSessionsEndedSince(endedAfterMillis: Long): List<SleepSession> {
+        return sessionDao.getCompletedSessionsEndedSince(endedAfterMillis).map { it.toDomain() }
+    }
+
+    /** Column-only: writing a whole stale session row here would clobber notes/mood saved mid-sync. */
+    suspend fun updateHealthConnectRecordId(sessionId: Long, recordId: String) {
+        sessionDao.updateHealthConnectRecordId(sessionId, recordId)
+    }
+
+    suspend fun updateNotes(sessionId: Long, notes: String) {
+        sessionDao.updateNotes(sessionId, notes)
+    }
+
+    suspend fun updateMood(sessionId: Long, mood: Int) {
+        sessionDao.updateMood(sessionId, mood)
+    }
+
     // --- Epochs ---
 
     suspend fun insertEpoch(epoch: SleepEpoch) {
