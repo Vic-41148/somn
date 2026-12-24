@@ -319,11 +319,15 @@ jobs:
       # open it, so a source-touching commit silently ships without a changelog entry until a
       # release note is missing. Guard now: the latest commit may only touch app/feature/core code
       # when CHANGELOG.md changed with it (docs-only pushes sail through — that is the point).
+      # Translated string files are exempt: Weblate PRs touch only values-<locale>/*.xml and
+      # must not be forced to carry a changelog entry (any .xml there is a string file, e.g.
+      # app_ui_strings.xml, home_strings.xml — not just strings*.xml).
       - name: Source changes must carry a CHANGELOG entry
         run: |
           set -euo pipefail
           CHANGED=$(git diff --name-only HEAD~1 HEAD || true)
           CODE=$(printf '%s\n' "$CHANGED" | grep -E '^(app|feature|core|build-logic)/' || true)
+          CODE=$(printf '%s\n' "$CODE" | grep -vE '/res/values-([a-z]{2,3}(-r[A-Z]{2})?|b\+[a-zA-Z]{2,3}(-[A-Z]{2})?)/[^/]+\.xml$' || true)
           if [ -n "$CODE" ] && ! printf '%s\n' "$CHANGED" | grep -q '^CHANGELOG.md$'; then
             echo "::error::Source changed without a CHANGELOG.md entry:"
             echo "$CODE"
