@@ -16,8 +16,46 @@ concurrency:
 permissions: {}
 
 jobs:
+  # Docs-only diffs (README, fdroid/, fastlane/, docs/) skip the heavy Gradle
+  # jobs and report them as skipped, which still satisfies the required
+  # checks. The cheap guard jobs below always run. Anything under a code,
+  # build, or workflow path counts as code, so workflow changes run full CI.
+  changes:
+    name: Detect code changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          token: ${{ github.token }}
+          filters: |
+            code:
+              - 'app/**'
+              - 'core/**'
+              - 'feature/**'
+              - 'gradle/**'
+              - 'build.gradle.kts'
+              - 'settings.gradle.kts'
+              - 'gradle.properties'
+              - 'version.properties'
+              - '.github/**'
+              - 'scripts/**'
+              - 'maestro/**'
+              - '**/*.kt'
+              - '**/*.kts'
+              - '**/*.toml'
+              - '**/*.yml'
+
   build:
     name: Build, test & lint
+    needs: changes
+    if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -169,6 +207,8 @@ jobs:
 
   privacy-guardrails:
     name: Privacy guardrails
+    needs: changes
+    if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
