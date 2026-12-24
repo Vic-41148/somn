@@ -1,9 +1,9 @@
 [versions]
 agp = "9.5.3"
 kotlin = "2.3.21"
-ksp = "2.3.15"
+ksp = "2.3.16"
 compose-bom = "2026.03.00"
-hilt = "2.60.1"
+hilt = "2.61"
 room = "2.8.5"
 navigation = "2.8.5"
 lifecycle = "2.8.7"
@@ -49,7 +49,7 @@ graphics-shapes = { group = "androidx.graphics", name = "graphics-shapes", versi
 # Activity & Core
 activity-compose = { group = "androidx.activity", name = "activity-compose", version = "1.9.3" }
 core-ktx = { group = "androidx.core", name = "core-ktx", version = "1.15.0" }
-appcompat = { group = "androidx.appcompat", name = "appcompat", version = "1.7.0" }
+appcompat = { group = "androidx.appcompat", name = "appcompat", version = "1.8.0" }
 
 # Lifecycle
 lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycle" }
