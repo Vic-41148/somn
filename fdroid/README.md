@@ -34,7 +34,7 @@ GitHub-release install (and vice versa).
    The first build verifies Gradle 9.9.0 resolution and AGP's SDK download for
    `compileSdk 36`; both are known-good on the current buildserver.
 4. Open a new MR with the repository's app-inclusion template. Do not reopen
-   !56893. The recipe targets v0.2.2 with tag-based update checks and no `scanignore`
+   !56893. That recipe targeted v0.2.2 with tag-based update checks and no `scanignore`
    (see below).
 
 ## Releasing a new version
