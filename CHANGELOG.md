@@ -5,7 +5,7 @@ Release for every `v*` tag using the section of this file whose header contains
 the tag — keep section headers unique and tag-containing (for example
 `## Somn v0.2.3 — ...`).
 
-## Unreleased
+## Somn v0.2.4 — bugfix release
 
 - **Downgrade button removed from Updates.** Version history offered a downgrade that downloaded the older release, then asked you to uninstall — but the uninstall also deletes the backup the flow had just made (it lived in app-private storage), so anyone without NAS sync or a manual export could lose their data. Older releases in the list are now informational only.
 - **Health Connect sync heals itself.** Every finished night now goes through one sync path, whichever way tracking ended — including notification-stop and recovered interrupted nights, which previously never exported. Nights that could not reach Health Connect retry automatically the next time the app opens, and re-running sync never duplicates a night. (#114)
@@ -27,7 +27,6 @@ the tag — keep section headers unique and tag-containing (for example
 - **Language picker on first launch.** Onboarding now starts with a language choice (English, Русский, 한국어), and Settings keeps the same selector. The choice applies immediately and is stored by AppCompat.
 - **Consistent copy.** Section headers and labels follow one sentence-case style, with unified session terminology and SpO2/REM naming instead of mixed English/Russian labels.
 - **Home tab returns from Alarms.** The "Set an alarm" card switches tabs instead of stacking Alarms over Home, so tapping Home always returns to Home.
-- **Dock bubble only on hold.** Short tab taps commit on release with no bubble flash; the bubble appears after a 350 ms hold and previews the tab.
 
 ## Somn v0.2.3 — bugfix release
 
