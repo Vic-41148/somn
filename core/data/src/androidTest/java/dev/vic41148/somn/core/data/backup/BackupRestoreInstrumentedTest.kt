@@ -669,6 +669,31 @@ class BackupRestoreInstrumentedTest {
         Unit
     }
 
+    @Test
+    fun wipeCancelsEveryStoredAlarm() = runBlocking {
+        // F-X5: a full wipe must cancel every alarm the current database has armed,
+        // while the rows (and therefore the ids) still exist.
+        val enabledId = database.alarmDao().insert(
+            AlarmEntity(hour = 7, minute = 0, label = "enabled", isEnabled = true)
+        )
+        val disabledId = database.alarmDao().insert(
+            AlarmEntity(hour = 8, minute = 30, label = "disabled", isEnabled = false)
+        )
+        val sleepRepository = SleepRepository(
+            database,
+            database.sleepSessionDao(),
+            database.sleepEpochDao(),
+            database.audioEventDao(),
+            database.externalVitalsDao()
+        )
+
+        sleepRepository.cancelAllAlarms(alarmScheduler)
+
+        assertThat(alarmScheduler.cancelledIds)
+            .containsExactly(enabledId, disabledId)
+        Unit
+    }
+
     private fun schemaFixture(name: String, version: Int, withRequiredTables: Boolean): File {
         val fixture = File(context.cacheDir, name)
         if (fixture.exists()) fixture.delete()

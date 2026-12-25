@@ -20,6 +20,7 @@ the tag — keep section headers unique and tag-containing (for example
 - **"Delete everything" actually deletes everything on this device.** It used to delete your recordings first and then fail before clearing any data, leaving rows pointing at missing files. Alarms are now switched off first so none stay armed, the tables are cleared, and only then are recordings — including ones no longer referenced by any session — and backup copies held in app storage (the pre-update snapshot, staging files) removed. Copies you keep outside the app, in your chosen backup folder or on your server, are untouched.
 - **Releases now run the tests before signing anything.** A tagged release first runs the full unit-test suites and the backup/restore emulator suite; building, signing, and publishing only start when they pass.
 - **Internal lint cleanup** in the sleep-stage chart summary (no user-facing change), so the full lintDebug run is green again.
+- **Internal only:** extracted the app-lock first gate check and the wipe alarm cancellation into testable helpers, with tests for the lock gate and the release workflow gate (no user-facing change).
 
 ## Somn v0.2.4 — bugfix release
 

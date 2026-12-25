@@ -720,9 +720,7 @@ class SettingsViewModel @Inject constructor(
             _clipDeletionStatus.value = try {
                 // Cancel armed alarms while their rows still exist (F-X5): AlarmManager
                 // PendingIntents are OS-held and survive a tables-only wipe.
-                sleepRepository.allAlarmIds().forEach { id ->
-                    runCatching { alarmScheduler.cancel(id) }
-                }
+                sleepRepository.cancelAllAlarms(alarmScheduler)
                 windDownScheduler.cancel()
                 // Tables first, files last (F-X1/X4): deleteAllData hops to IO itself,
                 // and the app-storage sweep runs only once the wipe has succeeded.

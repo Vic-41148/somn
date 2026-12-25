@@ -31,6 +31,19 @@ import androidx.fragment.app.FragmentActivity
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 
 /**
+ * First gate check (F-H5): gated content may show immediately when the lock is off,
+ * the user already unlocked this process, or there is no activity to authenticate
+ * against. When locked, content (and anything composed inside it, such as the
+ * update restore prompt) stays hidden until the fail-open credential check below
+ * and successful authentication pass.
+ */
+internal fun appLockInitiallyOpen(
+    lockEnabled: Boolean,
+    unlocked: Boolean,
+    hasActivity: Boolean
+): Boolean = !lockEnabled || unlocked || !hasActivity
+
+/**
  * Opt-in cold-start gate: when the user enabled app lock, the UI stays behind biometrics
  * or the device credential until unlocked. Process-scoped ([rememberSaveable] survives
  * rotation, not process death), so background tracking, alarms, and workers are never
@@ -52,13 +65,18 @@ fun AppLockGate(
     val lockEnabled by preferencesRepository.appLockEnabled.collectAsState(initial = false)
     var unlocked by rememberSaveable { mutableStateOf(false) }
 
-    if (!lockEnabled || unlocked || activity == null) {
+    // Local non-null binding keeps the smart cast for everything below the gate.
+    val fragmentActivity = activity
+    if (
+        fragmentActivity == null ||
+        appLockInitiallyOpen(lockEnabled, unlocked, hasActivity = true)
+    ) {
         content()
         return
     }
 
-    val canAuthenticate = remember(activity) {
-        BiometricManager.from(activity).canAuthenticate(
+    val canAuthenticate = remember(fragmentActivity) {
+        BiometricManager.from(fragmentActivity).canAuthenticate(
             BiometricManager.Authenticators.BIOMETRIC_STRONG or
                 BiometricManager.Authenticators.DEVICE_CREDENTIAL
         )
@@ -71,10 +89,10 @@ fun AppLockGate(
     }
 
     var error by remember { mutableStateOf<String?>(null) }
-    val executor = remember(activity) { ContextCompat.getMainExecutor(activity) }
-    val prompt = remember(activity) {
+    val executor = remember(fragmentActivity) { ContextCompat.getMainExecutor(fragmentActivity) }
+    val prompt = remember(fragmentActivity) {
         BiometricPrompt(
-            activity,
+            fragmentActivity,
             executor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(
@@ -91,8 +109,8 @@ fun AppLockGate(
     }
     val promptInfo = remember {
         BiometricPrompt.PromptInfo.Builder()
-            .setTitle(activity.getString(R.string.lock_prompt))
-            .setSubtitle(activity.getString(R.string.lock_subtitle))
+            .setTitle(fragmentActivity.getString(R.string.lock_prompt))
+            .setSubtitle(fragmentActivity.getString(R.string.lock_subtitle))
             .setAllowedAuthenticators(
                 BiometricManager.Authenticators.BIOMETRIC_STRONG or
                     BiometricManager.Authenticators.DEVICE_CREDENTIAL
