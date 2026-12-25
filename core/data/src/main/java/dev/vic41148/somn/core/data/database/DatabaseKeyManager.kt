@@ -451,10 +451,17 @@ class DatabaseKeyManager @Inject constructor(
             .forEach { Log.w(TAG, "Skipping non-data object during copy: ${it.first} ${it.second}") }
         // sqlite_sequence and friends are internal bookkeeping recreated on demand, replaying
         // their CREATE fails, and sequences restart correctly from the copied rows anyway.
-        val tables = schema.filter { it.first == "table" && !it.second.startsWith("sqlite_") }
+        // android_metadata is framework bookkeeping too: a DB built by a restore import
+        // carries it, and the framework destination creates its own on open, so replaying
+        // its CREATE fails the whole export (backups broke after any restore).
+        val tables = schema.filter {
+            it.first == "table" && !it.second.startsWith("sqlite_") && it.second != "android_metadata"
+        }
         (tables.map { it.third } + schema.filter { it.first == "index" }.map { it.third })
             .forEach { execDest(it) }
-        schema.filter { it.first == "table" && !it.second.startsWith("sqlite_") }
+        schema.filter {
+            it.first == "table" && !it.second.startsWith("sqlite_") && it.second != "android_metadata"
+        }
             .map { it.second }.forEach { table ->
             var offset = 0
             while (true) {

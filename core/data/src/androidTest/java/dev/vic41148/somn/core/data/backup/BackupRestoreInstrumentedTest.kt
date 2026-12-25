@@ -564,6 +564,45 @@ class BackupRestoreInstrumentedTest {
     }
 
     @Test
+    fun snapshotExportWorksAfterARestoreBuiltTheLiveDatabase() = runBlocking {
+        // Regression: after a restore, the live DB was built by importPlaintextCopy,
+        // whose schema includes framework system tables. Exporting it again for the
+        // next backup must not fail replaying them into the new export file.
+        insertMarkerSession()
+        repository.checkpointWal()
+        val plain = File(context.cacheDir, "backup-test-restore-then-export.db")
+        keyManager.exportDecryptedCopy(database.openHelper.writableDatabase, plain)
+        database.clearAllTables()
+        repository.checkpointWal()
+
+        val restored = repository.restoreDatabase(Uri.fromFile(plain), passphrase = null)
+        assertThat(restored)
+            .isInstanceOf(BackupRepository.RestoreResult.SuccessRestartRequired::class.java)
+
+        // Reopen like the restarted app would, then export again.
+        val reopened = openDatabase()
+        try {
+            val second = BackupRepository(
+                context,
+                SomnPreferencesRepository(context, EncryptionUtils()),
+                reopened,
+                portableCrypto,
+                keyManager,
+                alarmScheduler
+            )
+            val dest2 = File(context.cacheDir, "backup-test-after-restore-snapshot.db")
+            if (dest2.exists()) dest2.delete()
+            File("${dest2.path}.writing").delete()
+            assertThat(second.writePreUpdateSnapshot(dest2)).isTrue()
+            assertThat(header(dest2))
+                .isEqualTo("SQLite format 3".toByteArray(Charsets.US_ASCII) + 0x00.toByte())
+        } finally {
+            runCatching { reopened.close() }
+        }
+        Unit
+    }
+
+    @Test
     fun preUpdateSnapshotWritesNothingForAnEmptyDatabase() = runBlocking {
         val dest = File(context.cacheDir, "backup-test-preupdate-empty.db")
         if (dest.exists()) dest.delete()
