@@ -1,40 +1,84 @@
 package dev.vic41148.somn.app.updates
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dev.vic41148.somn.core.data.backup.MAX_CSV_IMPORT_BYTES
-import dev.vic41148.somn.core.data.backup.readBoundedText
+import dev.vic41148.somn.core.data.backup.PreUpdateBackupFiles
+import dev.vic41148.somn.core.data.repository.BackupRepository
 import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.data.update.UpdateBackupStore
 import dev.vic41148.somn.core.domain.haptic.HapticsManager
-import dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase
-import dev.vic41148.somn.core.domain.usecase.ImportSleepAsAndroidUseCase
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.zip.ZipFile
 import javax.inject.Inject
 
 /**
- * The post-update/reinstall "we found a backup from before" prompt. After a version change or a
- * downgrade the database is empty, this VM checks for the pre-update backup the UpdateBackupStore
- * mirrored to user-visible storage, and offers to replay it through the standard Sleep-as-Android
- * CSV import. Shown once per install (Prefs flag), answering revokes the offer forever.
+ * What a restore-prompt outcome does to the backup file and the prompt-shown flag
+ * (F-U2/F-U3). Only a verified successful restore deletes the file and marks the
+ * prompt shown. Declining ("Not now", outside tap, Back) and every failure keep
+ * both, so the offer returns next launch instead of stranding the only backup.
+ * NeedsSafetyCopyDestination changed nothing on disk, so it also keeps both.
+ */
+internal data class UpdateRestoreOutcome(
+    val deleteOfferFile: Boolean,
+    val markPromptShown: Boolean,
+    val clearOffer: Boolean,
+    val restartRequired: Boolean
+)
+
+internal fun updateRestoreOutcomeFor(
+    result: BackupRepository.RestoreResult
+): UpdateRestoreOutcome = when (result) {
+    is BackupRepository.RestoreResult.SuccessRestartRequired ->
+        UpdateRestoreOutcome(
+            deleteOfferFile = true,
+            markPromptShown = true,
+            clearOffer = true,
+            restartRequired = true
+        )
+    BackupRepository.RestoreResult.NeedsSafetyCopyDestination ->
+        UpdateRestoreOutcome(
+            deleteOfferFile = false,
+            markPromptShown = false,
+            clearOffer = true,
+            restartRequired = false
+        )
+    is BackupRepository.RestoreResult.Failure ->
+        UpdateRestoreOutcome(
+            deleteOfferFile = false,
+            markPromptShown = false,
+            clearOffer = true,
+            restartRequired = result.databaseClosed
+        )
+}
+
+internal fun declineUpdateRestoreOutcome(): UpdateRestoreOutcome = UpdateRestoreOutcome(
+    deleteOfferFile = false,
+    markPromptShown = false,
+    clearOffer = true,
+    restartRequired = false
+)
+
+/**
+ * The post-update/reinstall "we found a backup from before" prompt. The pre-update
+ * backup is a real portable database snapshot, restored through the standard
+ * database restore (F-U1). The backup file is deleted only after a verified
+ * successful restore: declining ("Not now", dismiss, Back) or a failed restore
+ * keeps it for the next launch (F-U2/F-U3). The prompt-shown flag is set only on
+ * success, so answers are never recorded over a still-needed backup.
  */
 @HiltViewModel
 class UpdateRestoreViewModel @Inject constructor(
     private val preferencesRepository: SomnPreferencesRepository,
     private val updateBackupStore: UpdateBackupStore,
     private val sleepRepository: SleepRepository,
-    private val importSleepAsAndroid: ImportSleepAsAndroidUseCase,
-    private val calculateScore: CalculateSleepScoreUseCase,
+    private val backupRepository: BackupRepository,
     private val hapticsManager: HapticsManager
 ) : ViewModel() {
 
@@ -49,6 +93,14 @@ class UpdateRestoreViewModel @Inject constructor(
     private val _resultMessage = MutableStateFlow<String?>(null)
     val resultMessage: StateFlow<String?> = _resultMessage.asStateFlow()
 
+    /** True when the offered backup is encrypted and no stored key can open it yet. */
+    private val _needsPassphrase = MutableStateFlow(false)
+    val needsPassphrase: StateFlow<Boolean> = _needsPassphrase.asStateFlow()
+
+    /** True after a swap (or a failure past the close) that requires a process restart. */
+    private val _restartRequired = MutableStateFlow(false)
+    val restartRequired: StateFlow<Boolean> = _restartRequired.asStateFlow()
+
     private var started = false
 
     fun checkForBackup() {
@@ -56,77 +108,114 @@ class UpdateRestoreViewModel @Inject constructor(
         started = true
         viewModelScope.launch {
             if (preferencesRepository.updateRestorePromptShown.first()) return@launch
-            val nowHasData = sleepRepository.getRecentSessions(1).isNotEmpty()
+            // Any user data — not just sessions — suppresses the offer: this prompt
+            // has no safety-copy destination picker, so restoring over alarms/tags
+            // would dead-end in NeedsSafetyCopyDestination. A failed probe counts
+            // as "has data" (never offer over a database we could not inspect).
+            val nowHasData = runCatching { backupRepository.hasUserData() }
+                .getOrDefault(true)
             if (nowHasData) return@launch
             val backup = updateBackupStore.findLatestPreUpdateBackup() ?: return@launch
             _offer.value = RestoreOffer(backup.name, backup.file)
         }
     }
 
-    fun restore(offer: RestoreOffer) {
+    fun restore(offer: RestoreOffer, enteredPassphrase: String? = null) {
         if (_restoring.value) return
         _restoring.value = true
         viewModelScope.launch {
-            val result = runCatching { doRestore(offer) }
-            _restoring.value = false
-            _resultMessage.value = result.fold(
-                onSuccess = { imported ->
-                    hapticsManager.backgroundComplete()
-                    if (imported == 1) "Restored 1 session from ${offer.name}."
-                    else "Restored $imported sessions from ${offer.name}."
-                },
-                onFailure = {
-                    hapticsManager.reject()
-                    "Restore failed: ${it.message}"
-                }
+            val encrypted = offer.file.name.endsWith(".enc", ignoreCase = true)
+            val effectivePassphrase = enteredPassphrase?.takeIf { it.isNotBlank() }
+                ?: preferencesRepository.getBackupPassphrase()?.takeIf { it.isNotBlank() }
+            if (encrypted && effectivePassphrase.isNullOrBlank()) {
+                _needsPassphrase.value = true
+                _restoring.value = false
+                return@launch
+            }
+            _needsPassphrase.value = false
+            val result = backupRepository.restoreDatabase(
+                Uri.fromFile(offer.file),
+                if (encrypted) effectivePassphrase else null
             )
-            preferencesRepository.updateUpdateRestorePromptShown(true)
-            _offer.value = null
-            offer.file.delete()
+            _restoring.value = false
+            val outcome = updateRestoreOutcomeFor(result)
+            when (result) {
+                is BackupRepository.RestoreResult.SuccessRestartRequired -> {
+                    hapticsManager.backgroundComplete()
+                    // RV-M5: adopt a key the user entered for this restore (when it
+                    // differs from the stored one) BEFORE showing the result, so the
+                    // restart it demands can never strand future backups in plaintext.
+                    if (encrypted && result.usedPassphrase &&
+                        !enteredPassphrase.isNullOrBlank() &&
+                        enteredPassphrase != preferencesRepository.getBackupPassphrase()
+                    ) {
+                        preferencesRepository.updateBackupPassphrase(enteredPassphrase)
+                    }
+                    // RV-M3: the offer file may be deleted only after a verified
+                    // successful restore — never on failure or decline.
+                    if (outcome.deleteOfferFile &&
+                        PreUpdateBackupFiles.shouldDeleteAfterRestore(
+                            result is BackupRepository.RestoreResult.SuccessRestartRequired
+                        )
+                    ) {
+                        offer.file.delete()
+                    }
+                    if (outcome.markPromptShown) {
+                        preferencesRepository.updateUpdateRestorePromptShown(true)
+                    }
+                    _offer.value = if (outcome.clearOffer) null else _offer.value
+                    _restartRequired.value = outcome.restartRequired
+                    _resultMessage.value =
+                        "Restored from ${offer.name}. Restart Somn to load the restored data."
+                }
+                BackupRepository.RestoreResult.NeedsSafetyCopyDestination -> {
+                    hapticsManager.reject()
+                    _offer.value = if (outcome.clearOffer) null else _offer.value
+                    _resultMessage.value =
+                        "Nothing was restored: Somn needs somewhere to save a safety " +
+                            "copy of the current data first. Your backup is kept."
+                }
+                is BackupRepository.RestoreResult.Failure -> {
+                    hapticsManager.reject()
+                    _restartRequired.value = outcome.restartRequired
+                    _offer.value = if (outcome.clearOffer) null else _offer.value
+                    _resultMessage.value = buildString {
+                        append("Restore failed: ${result.message}")
+                        append(
+                            if (result.databaseClosed) {
+                                " Somn must restart before your data loads safely."
+                            } else {
+                                " Nothing was restored; the backup is kept."
+                            }
+                        )
+                    }
+                }
+            }
         }
     }
 
+    /** "Not now", dismiss, and Back all defer: the file is kept and the prompt may return. */
     fun decline() {
-        // Capture before nulling: reading _offer inside the coroutine after clearing it
-        // always saw null, so the declined backup file was never deleted.
+        val outcome = declineUpdateRestoreOutcome()
         val declinedFile = _offer.value?.file
-        _offer.value = null
-        viewModelScope.launch {
-            preferencesRepository.updateUpdateRestorePromptShown(true)
+        if (outcome.deleteOfferFile && PreUpdateBackupFiles.shouldDeleteAfterRestore(false)) {
             declinedFile?.delete()
         }
+        if (outcome.markPromptShown) {
+            viewModelScope.launch {
+                preferencesRepository.updateUpdateRestorePromptShown(true)
+            }
+        }
+        _offer.value = if (outcome.clearOffer) null else _offer.value
+        _needsPassphrase.value = false
     }
 
     fun dismissResult() {
+        // RV-H1: when a restart is required the result stays on screen — the only
+        // way out is the Restart button, which relaunches the process so Room
+        // reopens the restored database and its alarms are re-armed. Dismissing
+        // here would strand the app on a closed database with unarmed alarms.
+        if (_restartRequired.value) return
         _resultMessage.value = null
-    }
-
-    private suspend fun doRestore(offer: RestoreOffer): Int = withContext(Dispatchers.IO) {
-        val csv = when {
-            offer.file.name.endsWith(".zip", ignoreCase = true) -> {
-                ZipFile(offer.file).use { zip ->
-                    val entry = zip.getEntry("somn_export.csv") ?: error("Backup contains no somn_export.csv")
-                    zip.getInputStream(entry).readBoundedText(MAX_CSV_IMPORT_BYTES, Charsets.UTF_8)
-                }
-            }
-            else -> offer.file.inputStream().readBoundedText(MAX_CSV_IMPORT_BYTES, Charsets.UTF_8)
-        }
-        val result = importSleepAsAndroid(csv)
-        val scored = result.sessions.map { session ->
-            session.copy(sleepScore = calculateScore(session).totalScore)
-        }
-        var count = 0
-        sleepRepository.inTransaction {
-            for (session in scored) {
-                val newId = sleepRepository.createSession(
-                    session.startTimeMillis,
-                    session.timezoneId,
-                    session.sessionType
-                )
-                sleepRepository.completeSession(session.copy(id = newId))
-                count++
-            }
-        }
-        count
     }
 }

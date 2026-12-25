@@ -62,12 +62,18 @@ class DatabaseKeyManager @Inject constructor(
         migratePlaintextIfNeeded(key)
         val db = dbFile()
         if (db.exists() && !isPlaintextSQLite(db) && !isEncryptedSQLite(db, key)) {
-            // Encrypted DB whose key is lost (e.g. data restored without the key file):
-            // unrecoverable by definition. Quarantine it and start fresh rather than
-            // crash-looping on open.
-            db.renameTo(File(db.parent, "${db.name}.unreadable-${System.currentTimeMillis()}"))
-            keyFile().delete()
-            return getOrCreatePassphrase()
+            // The probe failed to open the database with the stored key. That says
+            // nothing about which side is wrong — the error could be a lost key, a
+            // corrupt file, disk I/O, or a transient native failure — so neither the
+            // database nor the key file is touched (F-D1). Room's open surfaces the
+            // real error with both files intact for recovery, instead of silently
+            // quarantining the data under an unreachable name, deleting a possibly
+            // correct key, and starting over with a fresh empty database.
+            Log.e(
+                TAG,
+                "Database could not be opened with the stored key; " +
+                    "database and key left untouched."
+            )
         }
         return key
     }
@@ -92,6 +98,55 @@ class DatabaseKeyManager @Inject constructor(
     val knownTables: Set<String> = setOf(
         "alarm_events", "alarms", "audio_events", "external_vitals", "habit_logs",
         "session_tags", "sleep_epochs", "sleep_sessions", "tags", "user_profile"
+    )
+
+    /**
+     * Column names per entity table at [SleepDatabase.SCHEMA_VERSION] (RV-M1).
+     * Keep in sync with the exported schema JSON whenever the schema bumps; the
+     * restore gate compares a Room-opened staged copy against this after migration.
+     */
+    val currentTableColumns: Map<String, Set<String>> = mapOf(
+        "sleep_sessions" to setOf(
+            "id", "startTimeMillis", "endTimeMillis", "sleepDurationMinutes", "timeInBedMinutes",
+            "sleepEfficiency", "sleepOnsetMinutes", "wakeEvents", "deepSleepPercent",
+            "lightSleepPercent", "remSleepPercent", "sleepScore", "moodRating", "notes",
+            "isCompleted", "timezoneId", "isHomeSleep", "alarmUsed", "avgBreathingRateBrpm",
+            "coughEventCount", "isPartial", "sessionType", "isOversleep", "healthConnectRecordId"
+        ),
+        "sleep_epochs" to setOf(
+            "id", "sessionId", "timestampMillis", "stage", "movementMagnitude", "movementVariability"
+        ),
+        "alarms" to setOf(
+            "id", "hour", "minute", "label", "isEnabled", "repeatDays", "wakeWindowMinutes",
+            "snoozeDurationMinutes", "maxSnoozeCount", "soundUri", "vibrationEnabled",
+            "gradualVolumeSeconds", "captchaType"
+        ),
+        "tags" to setOf("id", "name", "category", "color", "icon", "isArchived"),
+        "session_tags" to setOf("sessionId", "tagId"),
+        "user_profile" to setOf(
+            "id", "dateOfBirth", "biologicalSex", "lifeStage", "chronotype", "chronotypeMeqScore",
+            "adhdMode", "asdMode", "medicationTracking", "targetSleepHours", "pregnancyTrimester",
+            "pregnancyDueDate", "cycleLength", "lastPeriodStartDate", "timezoneId",
+            "onboardingCompleted"
+        ),
+        "habit_logs" to setOf(
+            "id", "date", "entryType", "caffeineMg", "caffeineSource", "alcoholUnits",
+            "exerciseType", "exerciseDurationMinutes", "exerciseIntensity", "stressLevel",
+            "medicationName", "medicationDose", "medicationIsStimulant", "timeOfDayHour",
+            "timeOfDayMinute", "notes"
+        ),
+        "audio_events" to setOf(
+            "id", "sessionId", "timestampMillis", "durationSeconds", "type", "intensityDecibels",
+            "clipPath", "syncedToNas"
+        ),
+        "external_vitals" to setOf(
+            "sessionId", "avgHeartRateBpm", "restingHeartRateBpm", "avgHeartRateVariabilityMs",
+            "avgSpo2Percent", "minSpo2Percent", "avgSkinTemperatureCelsius", "sourceApp"
+        ),
+        "alarm_events" to setOf(
+            "id", "alarmId", "type", "timestampMillis", "label", "hour", "minute",
+            "snoozeCount", "detail"
+        )
     )
 
     private val systemObjects: Set<String> = setOf(
@@ -147,7 +202,12 @@ class DatabaseKeyManager @Inject constructor(
             tmp.delete()
             error("Import produced no readable encrypted database.")
         }
-        tmp.renameTo(target)
+        // A failed rename must not read as success (F-R7): the caller has already closed
+        // Room, so this throws and the restore reports failure with a restart hint.
+        if (!tmp.renameTo(target)) {
+            tmp.delete()
+            error("Import could not move the restored database into place.")
+        }
         listOf("-wal", "-shm", "-journal").forEach { suffix ->
             File(target.parent, "${target.name}$suffix").delete()
         }
@@ -195,6 +255,72 @@ class DatabaseKeyManager @Inject constructor(
     }
 
     /**
+     * `(user_version, table names)` for a restore candidate, or null when it cannot be
+     * opened at all. With [key] null the file must be plaintext; otherwise it is opened
+     * keyed and its original version is captured from the open callbacks (the helper
+     * stamps the current version on open) and restored afterwards, like
+     * [useKeyedDatabase] does.
+     */
+    fun readSchemaInfo(file: File, key: ByteArray?): Pair<Int, Set<String>>? {
+        return try {
+            if (key == null) {
+                val db = android.database.sqlite.SQLiteDatabase.openDatabase(
+                    file.absolutePath, null,
+                    android.database.sqlite.SQLiteDatabase.OPEN_READONLY
+                )
+                try {
+                    val version = db.rawQuery("PRAGMA user_version", null).use {
+                        if (it.moveToFirst()) it.getInt(0) else 0
+                    }
+                    val tables = db.rawQuery(
+                        "SELECT name FROM sqlite_master WHERE type = 'table'", null
+                    ).use { c ->
+                        buildSet { while (c.moveToNext()) add(c.getString(0)) }
+                    }
+                    version to tables
+                } finally {
+                    db.close()
+                }
+            } else {
+                var seenVersion: Int? = null
+                val config = SupportSQLiteOpenHelper.Configuration.builder(context)
+                    .name(file.absolutePath)
+                    .callback(object : SupportSQLiteOpenHelper.Callback(SleepDatabase.SCHEMA_VERSION) {
+                        override fun onCreate(db: SupportSQLiteDatabase) { seenVersion = 0 }
+                        override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                            seenVersion = oldVersion
+                        }
+                        override fun onDowngrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                            seenVersion = oldVersion
+                        }
+                    })
+                    .build()
+                loadNative()
+                SupportOpenHelperFactory(key).create(config).use { helper ->
+                    val db = helper.writableDatabase
+                    try {
+                        val version = seenVersion ?: db.query("PRAGMA user_version").use {
+                            if (it.moveToFirst()) it.getInt(0) else 0
+                        }
+                        val tables = db.query(
+                            "SELECT name FROM sqlite_master WHERE type = 'table'"
+                        ).use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
+                        version to tables
+                    } finally {
+                        seenVersion?.let { original ->
+                            if (original != 0 && original != SleepDatabase.SCHEMA_VERSION) {
+                                runCatching { db.execSQL("PRAGMA user_version = $original") }
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
      * Rejects triggers, views, and unknown tables outright, a restore candidate must be a
      * plain data file matching our schema, never executable SQL objects we did not create.
      * Room-generated indices (`index_<table>_<columns>`) are data-less and always allowed.
@@ -227,10 +353,30 @@ class DatabaseKeyManager @Inject constructor(
             tmp.delete()
             error("Plaintext DB migration produced no encrypted output; original kept.")
         }
-        db.delete()
-        tmp.renameTo(db)
+        installMigrationCopy(tmp, db)
         listOf("-wal", "-shm", "-journal").forEach { suffix ->
             File(db.parent, "${db.name}$suffix").delete()
+        }
+    }
+
+    /**
+     * Swaps a verified migration copy [tmp] into place at [target]. Extracted as a
+     * seam so the rename-failure contract (F-D2) is testable: on failure this must
+     * throw with the original untouched and the tmp copy removed.
+     */
+    internal fun installMigrationCopy(
+        tmp: File,
+        target: File,
+        rename: (File, File) -> Boolean = { from, to -> from.renameTo(to) }
+    ) {
+        // Rename over the original without deleting it first (F-D2): renameTo replaces
+        // an existing file in this directory, and if the rename fails the verified tmp
+        // is removed with the original exactly where it was — never a
+        // deleted-original/failed-rename window that strands the only copy, and never
+        // success reported for a swap that did not happen.
+        if (!rename(tmp, target)) {
+            tmp.delete()
+            error("Plaintext DB migration could not move the encrypted copy into place; original kept.")
         }
     }
 
@@ -354,10 +500,17 @@ class DatabaseKeyManager @Inject constructor(
             .forEach { Log.w(TAG, "Skipping non-data object during copy: ${it.first} ${it.second}") }
         // sqlite_sequence and friends are internal bookkeeping recreated on demand, replaying
         // their CREATE fails, and sequences restart correctly from the copied rows anyway.
-        val tables = schema.filter { it.first == "table" && !it.second.startsWith("sqlite_") }
+        // android_metadata is framework bookkeeping too: a DB built by a restore import
+        // carries it, and the framework destination creates its own on open, so replaying
+        // its CREATE fails the whole export (backups broke after any restore).
+        val tables = schema.filter {
+            it.first == "table" && !it.second.startsWith("sqlite_") && it.second != "android_metadata"
+        }
         (tables.map { it.third } + schema.filter { it.first == "index" }.map { it.third })
             .forEach { execDest(it) }
-        schema.filter { it.first == "table" && !it.second.startsWith("sqlite_") }
+        schema.filter {
+            it.first == "table" && !it.second.startsWith("sqlite_") && it.second != "android_metadata"
+        }
             .map { it.second }.forEach { table ->
             var offset = 0
             while (true) {

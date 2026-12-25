@@ -106,8 +106,10 @@ class MainActivity : AppCompatActivity() {
                                         updateIntegrations = updateIntegrations,
                                         dockBubbleOnPress = dockBubbleOnPress
                                     )
+                                    // Inside the lock gate (F-H5): the restore prompt must
+                                    // not render or accept taps before authentication.
+                                    updateIntegrations.forEach { it.RestorePrompt() }
                                 }
-                                updateIntegrations.forEach { it.RestorePrompt() }
                             }
                         }
                     }

@@ -67,6 +67,14 @@ class AlarmService : Service() {
     private var audioFocusRequest: AudioFocusRequest? = null
     private var vibrator: Vibrator? = null
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+
+    /**
+     * History writes handed off at dismiss live here, never cancelled: onDestroy
+     * cancels [serviceScope], which would drop a record launched just before
+     * stopSelf(). Jobs are single DB writes; this scope is GC'd with the service
+     * instance once they finish.
+     */
+    private val eventRecordScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var volumeJob: Job? = null
     private var wakeConfirmJob: Job? = null
     private var maxSnoozeCount = 3
@@ -85,6 +93,14 @@ class AlarmService : Service() {
     /** Snapshot of the firing alarm for history rows; set when the fire path loads it. */
     @Volatile
     private var currentAlarmSnapshot: dev.vic41148.somn.core.domain.model.Alarm? = null
+
+    /**
+     * S1: incremented every time a new alarm episode starts on this instance.
+     * Async dismiss paths capture the episode when they start and re-check it after
+     * every suspension, so a stale dismiss can never stop a newer alarm that took
+     * over the same service instance while the dismiss was reading preferences.
+     */
+    private var alarmEpisode = 0
 
     /** WAKE-01/02: lifecycle of one alarm-firing episode, including the post-dismiss wake check. */
     enum class AlarmPhase { FIRING, AWAITING_WAKE_CONFIRMATION, DISMISSED }
@@ -162,10 +178,16 @@ class AlarmService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             "DISMISS" -> {
-                serviceScope.launch { performFullDismiss() }
+                val episode = alarmEpisode
+                serviceScope.launch {
+                    if (episode == alarmEpisode) performFullDismiss()
+                }
             }
             "REQUEST_DISMISS" -> {
-                serviceScope.launch { handleRequestDismiss() }
+                // Capture the episode NOW, at intent time (S1): by the time the
+                // launched coroutine runs, a newer alarm may already have started.
+                val episode = alarmEpisode
+                serviceScope.launch { handleRequestDismiss(episode) }
             }
             "CONFIRM_AWAKE" -> {
                 handleConfirmAwake()
@@ -246,6 +268,7 @@ class AlarmService : Service() {
                     AlarmReceiver.EXTRA_WAKE_WINDOW_MINUTES, AlarmReceiver.NO_WAKE_WINDOW
                 ) ?: AlarmReceiver.NO_WAKE_WINDOW
 
+                alarmEpisode++
                 currentAlarmId = alarmId
                 currentAlarmSnapshot = null
                 currentWakeWindowMinutes = wakeWindowMinutes.takeIf { it > 0 }
@@ -416,8 +439,11 @@ class AlarmService : Service() {
     }
 
     /** WAKE-01: stops the ring and either starts a wake-confirmation countdown or dismisses outright. */
-    private suspend fun handleRequestDismiss() {
+    private suspend fun handleRequestDismiss(episode: Int) {
         val enabled = preferencesRepository.wakeVerificationEnabled.first()
+        // S1: a newer alarm started on this instance while suspended — this
+        // dismiss belongs to the previous episode and must not touch it.
+        if (episode != alarmEpisode) return
         if (!enabled || wakeConfirmAttempts >= MAX_WAKE_CONFIRM_ATTEMPTS) {
             performFullDismiss()
             return
@@ -428,6 +454,7 @@ class AlarmService : Service() {
         // window. Alarms fired without one (legacy pending intents) keep the global preference.
         val windowSeconds = currentWakeWindowMinutes?.let { it * 60 }
             ?: preferencesRepository.wakeVerificationWindowSeconds.first()
+        if (episode != alarmEpisode) return
         stopAlarm()
         _phase.value = AlarmPhase.AWAITING_WAKE_CONFIRMATION
         _wakeConfirmDeadlineMillis.value = System.currentTimeMillis() + windowSeconds * 1000L
@@ -451,24 +478,28 @@ class AlarmService : Service() {
         wakeConfirmJob?.cancel()
         wakeConfirmJob = null
         _wakeConfirmDeadlineMillis.value = null
-        serviceScope.launch {
-            recordEvent(AlarmEventType.CONFIRMED_AWAKE)
-            performFullDismiss()
-        }
+        // Both history rows are recorded asynchronously by the dismiss sequence
+        // (F-S1): no suspension before the stops below.
+        performFullDismiss(alsoRecord = AlarmEventType.CONFIRMED_AWAKE)
     }
 
     /** Best-effort history write; a DB hiccup must never block stopping the alarm. */
-    private suspend fun recordEvent(type: AlarmEventType, detail: String = "") {
-        val snapshot = currentAlarmSnapshot ?: return
-        if (snapshot.id == -1L) return
+    private suspend fun recordEvent(
+        type: AlarmEventType,
+        detail: String = "",
+        snapshot: dev.vic41148.somn.core.domain.model.Alarm? = currentAlarmSnapshot,
+        eventSnoozeCount: Int = snoozeCount
+    ) {
+        val alarm = snapshot ?: return
+        if (alarm.id == -1L) return
         runCatching {
             alarmEventRepository.record(
-                alarmId = snapshot.id,
+                alarmId = alarm.id,
                 type = type,
-                label = snapshot.label,
-                hour = snapshot.hour,
-                minute = snapshot.minute,
-                snoozeCount = snoozeCount,
+                label = alarm.label,
+                hour = alarm.hour,
+                minute = alarm.minute,
+                snoozeCount = eventSnoozeCount,
                 detail = detail
             )
         }
@@ -480,18 +511,48 @@ class AlarmService : Service() {
         startAlarm(lastVibrationEnabled, lastGradualSeconds)
     }
 
-    private suspend fun performFullDismiss(type: AlarmEventType = AlarmEventType.DISMISSED) {
-        recordEvent(type)
+    private fun performFullDismiss(
+        type: AlarmEventType = AlarmEventType.DISMISSED,
+        alsoRecord: AlarmEventType? = null
+    ) {
+        // Capture episode state synchronously: the async record runs after the reset
+        // below (and possibly after a next episode started on this instance) (F-S1).
+        val capturedSnapshot = currentAlarmSnapshot
+        val capturedSnoozeCount = snoozeCount
         wakeConfirmJob?.cancel()
         wakeConfirmJob = null
         snoozeCount = 0
         _canSnooze.value = true
         _phase.value = AlarmPhase.DISMISSED
         _wakeConfirmDeadlineMillis.value = null
-        stopAlarm()
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        backupRepository.performSilentBackup()
-        stopSelf()
+        // Stops first, no suspension before them: suspending here risks a stale
+        // stopSelf() killing the next alarm's episode on this service instance.
+        // The backup is enqueued as WorkManager work, and the history record is
+        // handed to eventRecordScope, which outlives this service (onDestroy
+        // cancels serviceScope, which would drop a record launched just before
+        // stopSelf()).
+        AlarmDismissSequence.run(
+            stopAlarm = { stopAlarm() },
+            stopForeground = { stopForeground(STOP_FOREGROUND_REMOVE) },
+            enqueueDismissBackup = { backupRepository.enqueueDismissBackup() },
+            recordEventAsync = {
+                eventRecordScope.launch {
+                    alsoRecord?.let {
+                        recordEvent(
+                            it,
+                            snapshot = capturedSnapshot,
+                            eventSnoozeCount = capturedSnoozeCount
+                        )
+                    }
+                    recordEvent(
+                        type,
+                        snapshot = capturedSnapshot,
+                        eventSnoozeCount = capturedSnoozeCount
+                    )
+                }
+            },
+            stopSelf = { stopSelf() }
+        )
     }
 
     private fun onAudioFocusChange(focusChange: Int) {
@@ -575,5 +636,28 @@ class AlarmService : Service() {
         AlarmReceiver.releaseFireWakeLock()
         serviceScope.cancel()
         super.onDestroy()
+    }
+}
+
+/**
+ * Dismiss stop sequence (F-S1): the alarm stops, the service leaves the foreground,
+ * and the backup is enqueued — all with no suspension — and only then is the history
+ * record handed to an outliving scope, followed by stopSelf(). Recording first (the
+ * old behaviour) let a second alarm starting during the write be stopped by this
+ * dismiss path when it resumed on the same service instance.
+ */
+internal object AlarmDismissSequence {
+    fun run(
+        stopAlarm: () -> Unit,
+        stopForeground: () -> Unit,
+        enqueueDismissBackup: () -> Unit,
+        recordEventAsync: () -> Unit,
+        stopSelf: () -> Unit
+    ) {
+        stopAlarm()
+        stopForeground()
+        enqueueDismissBackup()
+        recordEventAsync()
+        stopSelf()
     }
 }

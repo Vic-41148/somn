@@ -230,4 +230,15 @@ dependencies {
     debugImplementation(libs.leakcanary)
 
     testImplementation(libs.junit)
+
+    // On-device ViewModel tests (update restore prompt) — real Room/SQLCipher/Keystore,
+    // like the core:data backup suite. Standalone flavor only: the updater lives there.
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.truth)
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.room.runtime)
+    androidTestImplementation(libs.room.ktx)
+    androidTestImplementation(libs.sqlcipher)
 }

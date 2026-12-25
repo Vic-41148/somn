@@ -136,6 +136,8 @@ class SomnPreferencesRepository @Inject constructor(
          * readable *off* the device, which is why the user is also shown it once to store elsewhere.
          */
         val BACKUP_PASSPHRASE_ENCRYPTED = stringPreferencesKey("backup_passphrase_encrypted")
+        /** Random per-install ID stamped into backup file names; not a secret, just identity. */
+        val BACKUP_INSTALL_ID = stringPreferencesKey("backup_install_id")
         val SNORE_NUDGE_ENABLED = booleanPreferencesKey("snore_nudge_enabled")
         /**
          * Days to keep sleep-talk recordings on disk. [CLIP_RETENTION_KEEP_FOREVER] disables
@@ -619,6 +621,22 @@ class SomnPreferencesRepository @Inject constructor(
                 encrypted, android.util.Base64.NO_WRAP
             )
         }
+    }
+
+    /**
+     * Stable ID for this install, generated once and persisted. Backup file names carry
+     * it so a fresh install never overwrites or prunes another install's backups in a
+     * shared folder. Cleared by [clearAll], so a wiped app counts as a new install.
+     */
+    suspend fun getOrCreateBackupInstallId(): String {
+        context.dataStore.edit { prefs ->
+            if (prefs[PreferencesKeys.BACKUP_INSTALL_ID] == null) {
+                prefs[PreferencesKeys.BACKUP_INSTALL_ID] =
+                    java.util.UUID.randomUUID().toString().replace("-", "")
+            }
+        }
+        return context.dataStore.data.first()[PreferencesKeys.BACKUP_INSTALL_ID]
+            ?: error("Backup install ID was not persisted")
     }
 
     /** Decrypts the stored recovery passphrase, or null if the user has not set one yet. */

@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
-import dev.vic41148.somn.core.data.backup.CreateExportZipUseCase
+import dev.vic41148.somn.core.data.repository.BackupRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.domain.model.StagedRelease
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +26,7 @@ class UpdateFlow @Inject constructor(
     @ApplicationContext private val context: Context,
     private val updateRepository: UpdateRepository,
     private val updateBackupStore: UpdateBackupStore,
-    private val createExportZipUseCase: CreateExportZipUseCase,
+    private val backupRepository: BackupRepository,
     private val preferencesRepository: SomnPreferencesRepository
 ) {
 
@@ -49,15 +49,24 @@ class UpdateFlow @Inject constructor(
     }
 
     /**
-     * The mandatory pre-update backup: full export ZIP in app-private storage (survives an
-     * in-place update). Returns the backup file name, or the failure that must abort the update.
+     * The mandatory pre-update backup: a real portable database snapshot in
+     * app-private storage (survives an in-place update), restorable through the
+     * standard database restore so the post-update prompt brings back exactly what
+     * was there. Returns the snapshot name, or the failure that must abort the
+     * update. With no user data there is nothing to protect: no snapshot is written
+     * and the update proceeds (empty string). An encrypted visible mirror is
+     * best-effort on top — the private snapshot is the gate.
      */
     suspend fun createBackup(): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
+            if (!backupRepository.hasUserData()) return@runCatching ""
             val dir = File(context.cacheDir, "pre_update").apply { mkdirs() }
-            val target = File(dir, preUpdateBackupFileName())
-            createExportZipUseCase.create(target)
+            val target = File(dir, preUpdateSnapshotFileName())
+            if (!backupRepository.writePreUpdateSnapshot(target)) {
+                error("Pre-update backup could not be written and verified; update aborted.")
+            }
             updateBackupStore.keepPreUpdateBackup(target)
+            runCatching { updateBackupStore.mirrorEncryptedSnapshot() }
             target.name
         }
     }

@@ -81,4 +81,12 @@ dependencies {
     // Tests — guardedCollect flow-failure guard (collectInto's exception-proofing)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
+    // Robolectric wipe/backup-lock tests drive the real SettingsViewModel.
+    testImplementation(libs.truth)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.room.runtime)
+    testImplementation(libs.room.ktx)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(project(":core:health"))
+    testImplementation(libs.work.testing)
 }

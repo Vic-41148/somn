@@ -20,6 +20,14 @@ class BackupWorkerOutcomesTest {
     }
 
     @Test
+    fun `empty database is a no-op success`() {
+        assertEquals(
+            WorkerOutcome.SUCCESS,
+            localBackupOutcome(BackupRepository.BackupResult.SkippedEmpty)
+        )
+    }
+
+    @Test
     fun `unconfigured backup folder is a no-op success, failed backup retries`() {
         assertEquals(
             WorkerOutcome.SUCCESS,

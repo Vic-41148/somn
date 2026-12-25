@@ -97,11 +97,16 @@ class AlarmActivity : AppCompatActivity() {
                     val perAlarmType = AlarmService.currentCaptchaType.first()
                     val globalTaskId = preferencesRepository.selectedCaptchaTaskId.first()
                     val qrValue = preferencesRepository.qrCodeValue.first()
-                    val nfcAvailable = packageManager.hasSystemFeature(
-                        android.content.pm.PackageManager.FEATURE_NFC
-                    )
+                    // FEATURE_NFC alone is not enough: with the NFC radio off no tag
+                    // can be delivered, so the NFC captcha would be unsolvable and
+                    // Dismiss would stay locked. Same for a QR captcha whose camera
+                    // permission was revoked. Both checks fall back to a solvable
+                    // task (math last) so the alarm can always be dismissed.
+                    val nfcAvailable = CaptchaTaskRegistry.isNfcUsable(this@AlarmActivity)
+                    val qrCameraAvailable =
+                        CaptchaTaskRegistry.isQrCameraAvailable(this@AlarmActivity)
                     val task = CaptchaTaskRegistry.resolveTask(
-                        perAlarmType, globalTaskId, qrValue, nfcAvailable
+                        perAlarmType, globalTaskId, qrValue, nfcAvailable, qrCameraAvailable
                     )
                     currentTask = task
                     loadedTask = task
