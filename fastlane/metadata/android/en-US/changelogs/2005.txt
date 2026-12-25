@@ -1,0 +1,7 @@
+What's new in v0.2.5:
+
+- Restoring a backup saves a safety copy of your current data first, or refuses
+- Backups after a restore work again; every backup is a new verified file
+- "Delete everything" actually deletes everything on this device
+- NFC/QR alarm captchas fall back to a simple math question when they can't be solved, even mid-ring
+- The post-update restore restart stays until you tap Restart

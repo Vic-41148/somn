@@ -5,7 +5,7 @@ Release for every `v*` tag using the section of this file whose header contains
 the tag — keep section headers unique and tag-containing (for example
 `## Somn v0.2.3 — ...`).
 
-## Unreleased
+## Somn v0.2.5 — backup safety and alarm fixes — 2026-12-25
 
 - **NAS sync no longer deletes your clips.** Uploading a recording to your server used to remove the copy on your phone, and the app cannot download it back, so the recording could no longer be played. Uploads are now backup copies only; clips are deleted only by the retention setting, as before. Clips already removed by earlier versions are not restored.
 - **Backups no longer overwrite older backups.** Every backup now writes a new dated file stamped with this install, instead of replacing one shared file, so a fresh install pointed at an old backup folder can no longer erase the history in it. Files from before this change stay untouched (an old unencrypted copy in the folder now comes with a warning to move or delete it yourself), and only this install's own backups rotate — the newest per day for seven days. A device with no recorded data yet backs up nothing rather than writing an empty database over a folder's history. Every name is unique per run and never reuses a previous file, the written backup is read back and verified in full before any older backup is rotated out, and the settings copy in the folder is now dated the same way instead of being rewritten in place.
