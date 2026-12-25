@@ -249,6 +249,9 @@ class BackupRepository @Inject constructor(
      * database) has none, and backing that up would overwrite history with an empty
      * database. `user_profile` does not count: onboarding writes that row on every
      * fresh install, so counting it would make this check never fire after onboarding.
+     * Untouched built-in rows in `tags` (seeded automatically by [TagRepository.ensureDefaultTags])
+     * also do not count, while any custom, renamed, edited, archived, or duplicated tag
+     * counts as user data even when `session_tags` is empty (F-07).
      *
      * A failed probe THROWS (never a quiet false/"no data"): every caller turns a
      * throw into a backup/restore failure, whereas a swallowed false would skip a
@@ -257,13 +260,31 @@ class BackupRepository @Inject constructor(
      */
     suspend fun hasUserData(): Boolean = withContext(Dispatchers.IO) {
         val db = database.openHelper.writableDatabase
-        keyManager.knownTables
-            .filter { it != "user_profile" }
+        val hasNonTagData = keyManager.knownTables
+            .filter { it != "user_profile" && it != "tags" }
             .any { table ->
                 db.query("SELECT EXISTS(SELECT 1 FROM \"$table\")").use { cursor ->
                     cursor.moveToFirst() && cursor.getInt(0) == 1
                 }
             }
+        if (hasNonTagData) return@withContext true
+
+        val seenDefaults = HashSet<DefaultTagSpec>()
+        db.query("SELECT name, category, icon, color, isArchived FROM \"tags\"").use { cursor ->
+            while (cursor.moveToNext()) {
+                val spec = DefaultTagSpec(
+                    name = cursor.getString(0),
+                    category = cursor.getString(1),
+                    icon = cursor.getString(2),
+                    color = cursor.getLong(3),
+                    isArchived = cursor.getInt(4) != 0
+                )
+                if (spec !in DEFAULT_TAG_SPECS || !seenDefaults.add(spec)) {
+                    return@withContext true
+                }
+            }
+        }
+        false
     }
 
     /** Deletes older dated prefs copies; the legacy fixed-name file is never touched. */

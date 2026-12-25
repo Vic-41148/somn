@@ -26,9 +26,17 @@ class TagRepository @Inject constructor(
     suspend fun ensureDefaultTags(): Int {
         val existing = tagDao.getAllNames().toSet()
         var inserted = 0
-        DEFAULT_TAGS.forEach { (name, category, icon) ->
-            if (!existing.contains(name)) {
-                tagDao.insert(TagEntity(name = name, category = category, icon = icon))
+        DEFAULT_TAGS.forEach { spec ->
+            if (!existing.contains(spec.name)) {
+                tagDao.insert(
+                    TagEntity(
+                        name = spec.name,
+                        category = spec.category,
+                        color = spec.color,
+                        icon = spec.icon,
+                        isArchived = spec.isArchived
+                    )
+                )
                 inserted++
             }
         }
@@ -68,18 +76,29 @@ class TagRepository @Inject constructor(
     }
 }
 
-/** Name, category, icon, colors stay the default pill tint. */
-private val DEFAULT_TAGS = listOf(
-    Triple("Late meal", "Food & drink", "dinner_dining"),
-    Triple("Alcohol-free day", "Food & drink", "no_drinks"),
-    Triple("Caffeine-free day", "Food & drink", "coffee_off"),
-    Triple("Travel", "Environment", "flight"),
-    Triple("Screen time", "Environment", "smartphone"),
-    Triple("Sauna", "Recovery", "sauna"),
-    Triple("Nap", "Recovery", "bedtime"),
-    Triple("Melatonin", "Recovery", "medication"),
-    Triple("Illness", "Health", "sick"),
-    Triple("Pain", "Health", "healing"),
-    Triple("Stressful day", "Mind", "psychology"),
-    Triple("Wind-down", "Mind", "self_improvement")
+/** Specification for a built-in default tag. Shared with [BackupRepository.hasUserData] (F-07). */
+internal data class DefaultTagSpec(
+    val name: String,
+    val category: String,
+    val icon: String,
+    val color: Long = 0xFF6200EE,
+    val isArchived: Boolean = false
 )
+
+/** Name, category, icon; colors stay the default pill tint and isArchived stays false. */
+internal val DEFAULT_TAGS: List<DefaultTagSpec> = listOf(
+    DefaultTagSpec("Late meal", "Food & drink", "dinner_dining"),
+    DefaultTagSpec("Alcohol-free day", "Food & drink", "no_drinks"),
+    DefaultTagSpec("Caffeine-free day", "Food & drink", "coffee_off"),
+    DefaultTagSpec("Travel", "Environment", "flight"),
+    DefaultTagSpec("Screen time", "Environment", "smartphone"),
+    DefaultTagSpec("Sauna", "Recovery", "sauna"),
+    DefaultTagSpec("Nap", "Recovery", "bedtime"),
+    DefaultTagSpec("Melatonin", "Recovery", "medication"),
+    DefaultTagSpec("Illness", "Health", "sick"),
+    DefaultTagSpec("Pain", "Health", "healing"),
+    DefaultTagSpec("Stressful day", "Mind", "psychology"),
+    DefaultTagSpec("Wind-down", "Mind", "self_improvement")
+)
+
+internal val DEFAULT_TAG_SPECS: Set<DefaultTagSpec> = DEFAULT_TAGS.toSet()
