@@ -28,6 +28,10 @@ class AlarmReceiver : BroadcastReceiver() {
         const val EXTRA_GRADUAL_SECONDS = "gradual_seconds"
         const val EXTRA_CAPTCHA_TYPE = "captcha_type"
         const val EXTRA_WAKE_WINDOW_MINUTES = "wake_window_minutes"
+        const val EXTRA_IS_SNOOZE = "is_snooze"
+
+        /** Distinct PendingIntent request code for snoozes so regular rescheduling never overwrites a pending snooze. */
+        internal fun snoozeRequestCode(alarmId: Long): Int = alarmId.toInt() xor 0x40000000
 
         /** Sentinel returned when the intent carries no per-alarm wake window (legacy pending intents). */
         const val NO_WAKE_WINDOW = -1
@@ -94,6 +98,85 @@ class AlarmReceiver : BroadcastReceiver() {
             )
         }
 
+        fun scheduleSnooze(
+            context: Context,
+            alarmId: Long,
+            timeInMillis: Long,
+            label: String,
+            vibration: Boolean,
+            gradualSeconds: Int,
+            captchaType: String,
+            wakeWindowMinutes: Int
+        ) {
+            dev.vic41148.somn.feature.alarm.service.PendingSnoozeStore.save(
+                context,
+                dev.vic41148.somn.feature.alarm.service.PendingSnoozeStore.PendingSnooze(
+                    alarmId = alarmId,
+                    triggerAtMillis = timeInMillis,
+                    label = label,
+                    vibration = vibration,
+                    gradualSeconds = gradualSeconds,
+                    captchaType = captchaType,
+                    wakeWindowMinutes = wakeWindowMinutes
+                )
+            )
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val intent = Intent(context, AlarmReceiver::class.java).apply {
+                putExtra(EXTRA_ALARM_ID, alarmId)
+                putExtra(EXTRA_ALARM_LABEL, label)
+                putExtra(EXTRA_VIBRATION, vibration)
+                putExtra(EXTRA_GRADUAL_SECONDS, gradualSeconds)
+                putExtra(EXTRA_CAPTCHA_TYPE, captchaType)
+                putExtra(EXTRA_WAKE_WINDOW_MINUTES, wakeWindowMinutes)
+                putExtra(EXTRA_IS_SNOOZE, true)
+            }
+            val pendingIntent = PendingIntent.getBroadcast(
+                context,
+                snoozeRequestCode(alarmId),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            alarmManager.setAlarmClock(
+                AlarmManager.AlarmClockInfo(timeInMillis, pendingIntent),
+                pendingIntent
+            )
+        }
+
+        fun cancelSnooze(context: Context, alarmId: Long) {
+            dev.vic41148.somn.feature.alarm.service.PendingSnoozeStore.remove(context, alarmId)
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val intent = Intent(context, AlarmReceiver::class.java)
+            val pendingIntent = PendingIntent.getBroadcast(
+                context,
+                snoozeRequestCode(alarmId),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            alarmManager.cancel(pendingIntent)
+        }
+
+        fun cancelAllPendingSnoozes(context: Context) {
+            val ids = dev.vic41148.somn.feature.alarm.service.PendingSnoozeStore.getAllIds(context)
+            ids.forEach { cancelSnooze(context, it) }
+            dev.vic41148.somn.feature.alarm.service.PendingSnoozeStore.clearAll(context)
+        }
+
+        fun rearmPendingSnoozes(context: Context, nowMillis: Long = System.currentTimeMillis()) {
+            dev.vic41148.somn.feature.alarm.service.PendingSnoozeStore.getActive(context, nowMillis)
+                .forEach { snooze ->
+                    scheduleSnooze(
+                        context = context,
+                        alarmId = snooze.alarmId,
+                        timeInMillis = snooze.triggerAtMillis,
+                        label = snooze.label,
+                        vibration = snooze.vibration,
+                        gradualSeconds = snooze.gradualSeconds,
+                        captchaType = snooze.captchaType,
+                        wakeWindowMinutes = snooze.wakeWindowMinutes
+                    )
+                }
+        }
+
         fun cancelAlarm(context: Context, alarmId: Long) {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val intent = Intent(context, AlarmReceiver::class.java)
@@ -116,6 +199,7 @@ class AlarmReceiver : BroadcastReceiver() {
             putExtra(EXTRA_GRADUAL_SECONDS, intent.getIntExtra(EXTRA_GRADUAL_SECONDS, 60))
             putExtra(EXTRA_CAPTCHA_TYPE, intent.getStringExtra(EXTRA_CAPTCHA_TYPE))
             putExtra(EXTRA_WAKE_WINDOW_MINUTES, intent.getIntExtra(EXTRA_WAKE_WINDOW_MINUTES, NO_WAKE_WINDOW))
+            putExtra(EXTRA_IS_SNOOZE, intent.getBooleanExtra(EXTRA_IS_SNOOZE, false))
         }
         try {
             context.startForegroundService(serviceIntent)

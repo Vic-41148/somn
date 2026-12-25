@@ -31,5 +31,18 @@ class AlarmSchedulerImpl @Inject constructor(
 
     override fun cancel(alarmId: Long) {
         AlarmReceiver.cancelAlarm(context, alarmId)
+        AlarmReceiver.cancelSnooze(context, alarmId)
+    }
+
+    override fun cancelSnooze(alarmId: Long) {
+        AlarmReceiver.cancelSnooze(context, alarmId)
+    }
+
+    override fun cancelAllSnoozes() {
+        AlarmReceiver.cancelAllPendingSnoozes(context)
+    }
+
+    override fun rearmPendingSnoozes() {
+        AlarmReceiver.rearmPendingSnoozes(context)
     }
 }

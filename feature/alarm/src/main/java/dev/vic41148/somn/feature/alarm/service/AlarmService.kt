@@ -218,7 +218,7 @@ class AlarmService : Service() {
                     serviceScope.launch(Dispatchers.IO) {
                         val alarm = alarmRepository.getAlarm(alarmIdForSnooze)
                         if (alarm != null) {
-                            AlarmReceiver.scheduleAlarm(
+                            AlarmReceiver.scheduleSnooze(
                                 context = this@AlarmService,
                                 alarmId = alarm.id,
                                 timeInMillis = System.currentTimeMillis() + snoozeMinutes * 60_000L,
@@ -267,26 +267,31 @@ class AlarmService : Service() {
                 val wakeWindowMinutes = intent?.getIntExtra(
                     AlarmReceiver.EXTRA_WAKE_WINDOW_MINUTES, AlarmReceiver.NO_WAKE_WINDOW
                 ) ?: AlarmReceiver.NO_WAKE_WINDOW
+                val isSnoozeFire = intent?.getBooleanExtra(AlarmReceiver.EXTRA_IS_SNOOZE, false) ?: false
 
                 alarmEpisode++
                 currentAlarmId = alarmId
                 currentAlarmSnapshot = null
                 currentWakeWindowMinutes = wakeWindowMinutes.takeIf { it > 0 }
                 if (alarmId != -1L) {
+                    // Any pending snooze for this alarm has now fired (or been superseded by a regular fire).
+                    PendingSnoozeStore.remove(this, alarmId)
                     serviceScope.launch(Dispatchers.IO) {
                         val alarm = alarmRepository.getAlarm(alarmId)
                         if (alarm != null) {
                             currentAlarmSnapshot = alarm
                             recordEvent(AlarmEventType.FIRED)
-                            if (alarm.repeatDays.isEmpty()) {
-                                alarmRepository.setEnabled(alarmId, false)
-                            } else {
-                                // AlarmManager.setAlarmClock() is a one-shot trigger. Nothing
-                                // else ever re-armed a repeating alarm for its next occurrence
-                                // after it fired. A "repeat every weekday" alarm rang exactly
-                                // once, ever, until the user manually re-toggled/edited it or
-                                // rebooted the device (which re-schedules via BootReceiver).
-                                alarmScheduler.schedule(alarm)
+                            if (!isSnoozeFire) {
+                                if (alarm.repeatDays.isEmpty()) {
+                                    alarmRepository.setEnabled(alarmId, false)
+                                } else {
+                                    // AlarmManager.setAlarmClock() is a one-shot trigger. Nothing
+                                    // else ever re-armed a repeating alarm for its next occurrence
+                                    // after it fired. A "repeat every weekday" alarm rang exactly
+                                    // once, ever, until the user manually re-toggled/edited it or
+                                    // rebooted the device (which re-schedules via BootReceiver).
+                                    alarmScheduler.schedule(alarm)
+                                }
                             }
                         }
                     }
@@ -519,6 +524,9 @@ class AlarmService : Service() {
         // below (and possibly after a next episode started on this instance) (F-S1).
         val capturedSnapshot = currentAlarmSnapshot
         val capturedSnoozeCount = snoozeCount
+        if (currentAlarmId != -1L) {
+            AlarmReceiver.cancelSnooze(this, currentAlarmId)
+        }
         wakeConfirmJob?.cancel()
         wakeConfirmJob = null
         snoozeCount = 0

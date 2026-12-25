@@ -89,6 +89,7 @@ class SomnApp : Application(), Configuration.Provider {
         CoroutineScope(Dispatchers.IO).launch {
             runCatching {
                 alarmRepository.getEnabledAlarms().forEach { alarmScheduler.schedule(it) }
+                alarmScheduler.rearmPendingSnoozes()
             }
         }
         // One-time upgrade: seal any still-plaintext sensitive prefs (v0.1.2 installs).

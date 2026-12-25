@@ -68,6 +68,7 @@ class SleepRepository @Inject constructor(
         allAlarmIds().forEach { id ->
             runCatching { scheduler.cancel(id) }
         }
+        runCatching { scheduler.cancelAllSnoozes() }
     }
 
     // --- Sessions ---

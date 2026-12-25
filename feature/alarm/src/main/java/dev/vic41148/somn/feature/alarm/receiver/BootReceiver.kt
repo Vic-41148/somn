@@ -23,6 +23,7 @@ internal suspend fun rescheduleEnabledAlarms(
     alarmRepository.getEnabledAlarms().forEach { alarm ->
         alarmScheduler.schedule(alarm)
     }
+    alarmScheduler.rearmPendingSnoozes()
 }
 
 @AndroidEntryPoint

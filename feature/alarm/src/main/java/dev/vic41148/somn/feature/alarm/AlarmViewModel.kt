@@ -128,6 +128,7 @@ class AlarmViewModel @Inject constructor(
     fun updateAlarm(alarm: Alarm) {
         viewModelScope.launch {
             alarmRepository.updateAlarm(alarm)
+            alarmScheduler.cancelSnooze(alarm.id)
             alarmScheduler.schedule(alarm)
         }
     }
