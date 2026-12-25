@@ -26,7 +26,7 @@ data class Alarm(
         }
 
     /**
-     * Epoch millis of the next firing at or after [nowMillis], honoring [repeatDays]
+     * Epoch millis of the next firing strictly after [nowMillis], honoring [repeatDays]
      * (Calendar.DAY_OF_WEEK values; empty = one-time, today or tomorrow). This is the
      * single source of truth shared by the scheduler, smart-wake watching, the Home
      * smart-alarm card, and the alarm widget - each used to re-derive "next" from
@@ -41,7 +41,7 @@ data class Alarm(
             set(java.util.Calendar.MILLISECOND, 0)
         }
         if (repeatDays.isEmpty()) {
-            if (calendar.timeInMillis < nowMillis) {
+            if (calendar.timeInMillis <= nowMillis) {
                 calendar.add(java.util.Calendar.DAY_OF_YEAR, 1)
             }
             return calendar.timeInMillis
@@ -49,7 +49,7 @@ data class Alarm(
         for (daysToAdd in 0..7) {
             val candidate = calendar.clone() as java.util.Calendar
             candidate.add(java.util.Calendar.DAY_OF_YEAR, daysToAdd)
-            if (candidate.timeInMillis >= nowMillis &&
+            if (candidate.timeInMillis > nowMillis &&
                 candidate.get(java.util.Calendar.DAY_OF_WEEK) in repeatDays
             ) {
                 return candidate.timeInMillis
@@ -57,10 +57,24 @@ data class Alarm(
         }
         // repeatDays held no valid day-of-week; fall back to the next one-time occurrence
         // rather than looping forever.
-        if (calendar.timeInMillis < nowMillis) {
+        if (calendar.timeInMillis <= nowMillis) {
             calendar.add(java.util.Calendar.DAY_OF_YEAR, 1)
         }
         return calendar.timeInMillis
+    }
+
+    /**
+     * Computes the next repeating occurrence after an alarm has already fired.
+     * When smart wake fires early (e.g., 06:40 for a 07:00 alarm) or AlarmManager delivers
+     * slightly early, advancing past [scheduledTriggerMillis] ensures the same day's
+     * occurrence is never re-armed to ring a second time (F-05).
+     */
+    fun nextTriggerAfterFire(
+        firedAtMillis: Long = System.currentTimeMillis(),
+        scheduledTriggerMillis: Long = -1L
+    ): Long {
+        val referenceMillis = maxOf(firedAtMillis, scheduledTriggerMillis) + 60_000L
+        return nextTriggerMillis(referenceMillis)
     }
 }
 

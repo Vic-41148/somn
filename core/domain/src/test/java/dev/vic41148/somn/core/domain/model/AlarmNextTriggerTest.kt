@@ -68,4 +68,40 @@ class AlarmNextTriggerTest {
         val result = alarm.nextTriggerMillis(millis(2026, 12, 9, 22, 0))
         assertEquals(Triple(12, 16, 6), fields(result))
     }
+
+    @Test
+    fun `repeating alarm at exact trigger millisecond advances to next occurrence`() {
+        val alarm = Alarm(hour = 7, minute = 0, repeatDays = setOf(Calendar.MONDAY))
+        val exact = millis(2026, 12, 7, 7, 0)
+        val result = alarm.nextTriggerMillis(exact)
+        assertEquals(Triple(12, 14, 7), fields(result))
+    }
+
+    @Test
+    fun `smart wake early fire on repeating alarm skips same-day set time`() {
+        val alarm = Alarm(hour = 7, minute = 0, repeatDays = setOf(Calendar.MONDAY))
+        val mon0640 = millis(2026, 12, 7, 6, 40)
+        val mon0700 = millis(2026, 12, 7, 7, 0)
+        val result = alarm.nextTriggerAfterFire(
+            firedAtMillis = mon0640,
+            scheduledTriggerMillis = mon0700
+        )
+        assertEquals(Triple(12, 14, 7), fields(result))
+    }
+
+    @Test
+    fun `smart wake early fire on weekday alarm advances to next weekday`() {
+        val alarm = Alarm(
+            hour = 7,
+            minute = 0,
+            repeatDays = setOf(Calendar.MONDAY, Calendar.TUESDAY)
+        )
+        val mon0640 = millis(2026, 12, 7, 6, 40)
+        val mon0700 = millis(2026, 12, 7, 7, 0)
+        val result = alarm.nextTriggerAfterFire(
+            firedAtMillis = mon0640,
+            scheduledTriggerMillis = mon0700
+        )
+        assertEquals(Triple(12, 8, 7), fields(result))
+    }
 }

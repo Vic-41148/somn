@@ -277,6 +277,10 @@ class AlarmService : Service() {
                     AlarmReceiver.EXTRA_WAKE_WINDOW_MINUTES, AlarmReceiver.NO_WAKE_WINDOW
                 ) ?: AlarmReceiver.NO_WAKE_WINDOW
                 val isSnoozeFire = intent?.getBooleanExtra(AlarmReceiver.EXTRA_IS_SNOOZE, false) ?: false
+                val scheduledTriggerMillis = intent?.getLongExtra(
+                    AlarmReceiver.EXTRA_SCHEDULED_TRIGGER_MILLIS, -1L
+                ) ?: -1L
+                val firedAtMillis = System.currentTimeMillis()
 
                 alarmEpisode++
                 currentAlarmId = alarmId
@@ -296,12 +300,14 @@ class AlarmService : Service() {
                                         alarmRepository.get().setEnabled(alarmId, false)
                                         DirectBootAlarmStore.remove(this@AlarmService, alarmId)
                                     } else {
-                                        // AlarmManager.setAlarmClock() is a one-shot trigger. Nothing
-                                        // else ever re-armed a repeating alarm for its next occurrence
-                                        // after it fired. A "repeat every weekday" alarm rang exactly
-                                        // once, ever, until the user manually re-toggled/edited it or
-                                        // rebooted the device (which re-schedules via BootReceiver).
-                                        alarmScheduler.get().schedule(alarm)
+                                        // AlarmManager.setAlarmClock() is a one-shot trigger. Re-arm
+                                        // strictly after the occurrence that fired so smart-wake early
+                                        // fires and early OS delivery never re-arm the same day (F-05).
+                                        alarmScheduler.get().scheduleAfterFire(
+                                            alarm = alarm,
+                                            firedAtMillis = firedAtMillis,
+                                            scheduledTriggerMillis = scheduledTriggerMillis
+                                        )
                                     }
                                 }
                             }
@@ -316,7 +322,10 @@ class AlarmService : Service() {
                                 AlarmReceiver.scheduleAlarm(
                                     context = this,
                                     alarmId = mirrored.id,
-                                    timeInMillis = mirrored.nextTriggerMillis(),
+                                    timeInMillis = mirrored.nextTriggerAfterFire(
+                                        firedAtMillis = firedAtMillis,
+                                        scheduledTriggerMillis = scheduledTriggerMillis
+                                    ),
                                     label = mirrored.label,
                                     vibration = mirrored.vibrationEnabled,
                                     gradualSeconds = mirrored.gradualVolumeSeconds,

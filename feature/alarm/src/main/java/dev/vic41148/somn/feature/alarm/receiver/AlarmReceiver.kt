@@ -31,6 +31,8 @@ class AlarmReceiver : BroadcastReceiver() {
         const val EXTRA_IS_SNOOZE = "is_snooze"
         const val EXTRA_START_FROM_FALLBACK = "start_from_fallback"
         const val EXTRA_OPEN_ALARMS = "open_alarms"
+        const val EXTRA_SCHEDULED_TRIGGER_MILLIS = "scheduled_trigger_millis"
+        const val EXTRA_FIRED_BY_SMART_WAKE = "fired_by_smart_wake"
         private const val SHOW_INTENT_REQUEST_CODE = 0x30000001
 
         /**
@@ -64,6 +66,8 @@ class AlarmReceiver : BroadcastReceiver() {
                 putExtra(EXTRA_CAPTCHA_TYPE, source.getStringExtra(EXTRA_CAPTCHA_TYPE))
                 putExtra(EXTRA_WAKE_WINDOW_MINUTES, source.getIntExtra(EXTRA_WAKE_WINDOW_MINUTES, NO_WAKE_WINDOW))
                 putExtra(EXTRA_IS_SNOOZE, source.getBooleanExtra(EXTRA_IS_SNOOZE, false))
+                putExtra(EXTRA_SCHEDULED_TRIGGER_MILLIS, source.getLongExtra(EXTRA_SCHEDULED_TRIGGER_MILLIS, -1L))
+                putExtra(EXTRA_FIRED_BY_SMART_WAKE, source.getBooleanExtra(EXTRA_FIRED_BY_SMART_WAKE, false))
             }
 
         /** Distinct PendingIntent request code for snoozes so regular rescheduling never overwrites a pending snooze. */
@@ -115,6 +119,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 putExtra(EXTRA_GRADUAL_SECONDS, gradualSeconds)
                 putExtra(EXTRA_CAPTCHA_TYPE, captchaType)
                 putExtra(EXTRA_WAKE_WINDOW_MINUTES, wakeWindowMinutes)
+                putExtra(EXTRA_SCHEDULED_TRIGGER_MILLIS, timeInMillis)
             }
 
             val pendingIntent = PendingIntent.getBroadcast(
@@ -277,6 +282,8 @@ class AlarmReceiver : BroadcastReceiver() {
                 putExtra(EXTRA_CAPTCHA_TYPE, source.getStringExtra(EXTRA_CAPTCHA_TYPE))
                 putExtra(EXTRA_WAKE_WINDOW_MINUTES, source.getIntExtra(EXTRA_WAKE_WINDOW_MINUTES, NO_WAKE_WINDOW))
                 putExtra(EXTRA_IS_SNOOZE, source.getBooleanExtra(EXTRA_IS_SNOOZE, false))
+                putExtra(EXTRA_SCHEDULED_TRIGGER_MILLIS, source.getLongExtra(EXTRA_SCHEDULED_TRIGGER_MILLIS, -1L))
+                putExtra(EXTRA_FIRED_BY_SMART_WAKE, source.getBooleanExtra(EXTRA_FIRED_BY_SMART_WAKE, false))
             }
             val fullScreenPendingIntent = PendingIntent.getActivity(
                 context,
