@@ -76,6 +76,7 @@ class AlarmService : Service() {
      * instance once they finish.
      */
     private val eventRecordScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private var startAlarmJob: Job? = null
     private var volumeJob: Job? = null
     private var wakeConfirmJob: Job? = null
     private var maxSnoozeCount = 3
@@ -196,6 +197,7 @@ class AlarmService : Service() {
                 handleConfirmAwake()
             }
             "SNOOZE" -> {
+                val episode = alarmEpisode
                 snoozeCount++
                 if (snoozeCount >= maxSnoozeCount) {
                     _canSnooze.value = false
@@ -212,17 +214,16 @@ class AlarmService : Service() {
                 // screen forever after a snooze.)
                 _phase.value = AlarmPhase.DISMISSED
                 stopForeground(STOP_FOREGROUND_REMOVE)
-                // The comment here used to say "snooze handled by the UI/ViewModel". It was not true.
-                // Neither AlarmViewModel.snoozeAlarm nor anything else ever actually scheduled a
-                // re-fire. Tapping Snooze silently killed the alarm forever instead of ringing
-                // again after the snooze duration. Re-arm a one-shot trigger for this same alarm
-                // id before stopping the service.
+                // Re-arm a one-shot snooze trigger before stopping the service, guarding
+                // stopSelf() by episode so a newer alarm starting mid-IO is never killed (F-06).
                 if (alarmIdForSnooze != -1L) {
-                    serviceScope.launch(Dispatchers.IO) {
-                        val alarm = if (DirectBootAlarmStore.isUserUnlocked(this@AlarmService)) {
-                            alarmRepository.get().getAlarm(alarmIdForSnooze)
-                        } else {
-                            DirectBootAlarmStore.get(this@AlarmService, alarmIdForSnooze)
+                    serviceScope.launch {
+                        val alarm = withContext(Dispatchers.IO) {
+                            if (DirectBootAlarmStore.isUserUnlocked(this@AlarmService)) {
+                                alarmRepository.get().getAlarm(alarmIdForSnooze)
+                            } else {
+                                DirectBootAlarmStore.get(this@AlarmService, alarmIdForSnooze)
+                            }
                         }
                         if (alarm != null) {
                             AlarmReceiver.scheduleSnooze(
@@ -236,10 +237,10 @@ class AlarmService : Service() {
                                 wakeWindowMinutes = alarm.wakeWindowMinutes
                             )
                         }
-                        stopSelf()
+                        if (episode == alarmEpisode) stopSelf()
                     }
                 } else {
-                    stopSelf()
+                    if (episode == alarmEpisode) stopSelf()
                 }
             }
             else -> {
@@ -282,7 +283,10 @@ class AlarmService : Service() {
                 ) ?: -1L
                 val firedAtMillis = System.currentTimeMillis()
 
-                alarmEpisode++
+                // Tear down any prior ringing episode before starting the new one so overlapping
+                // alarms never leak MediaPlayer instances or exclusive AudioFocusRequests (F-06).
+                stopAlarm()
+                val episode = ++alarmEpisode
                 currentAlarmId = alarmId
                 currentAlarmSnapshot = null
                 currentWakeWindowMinutes = wakeWindowMinutes.takeIf { it > 0 }
@@ -347,7 +351,7 @@ class AlarmService : Service() {
                 lastVibrationEnabled = vibrationEnabled
                 lastGradualSeconds = gradualSeconds
 
-                startAlarm(vibrationEnabled, gradualSeconds)
+                startAlarm(vibrationEnabled, gradualSeconds, episode)
             }
         }
         return START_NOT_STICKY
@@ -377,13 +381,20 @@ class AlarmService : Service() {
         AlarmReceiver.releaseFireWakeLock()
     }
 
-    private fun startAlarm(vibrationEnabled: Boolean, gradualSeconds: Int) {
-        serviceScope.launch {
+    private fun startAlarm(
+        vibrationEnabled: Boolean,
+        gradualSeconds: Int,
+        episode: Int = alarmEpisode
+    ) {
+        startAlarmJob?.cancel()
+        startAlarmJob = serviceScope.launch {
+            if (episode != alarmEpisode) return@launch
             val profile = if (DirectBootAlarmStore.isUserUnlocked(this@AlarmService)) {
                 userProfileRepository.get().getProfile()
             } else {
                 null
             }
+            if (episode != alarmEpisode) return@launch
             val asdMode = profile?.neurodivergentProfile?.asdMode == true
 
             // If ASD mode is on, force vibration only, no sound
@@ -394,6 +405,8 @@ class AlarmService : Service() {
                 // prepare()/start() block synchronously, run off Dispatchers.Main so a slow or
                 // stuck ringtone provider cannot ANR the exact moment the alarm is meant to fire.
                 soundStarted = withContext(Dispatchers.IO) {
+                    var acquiredFocus: AudioFocusRequest? = null
+                    var createdPlayer: MediaPlayer? = null
                     try {
                         val alarmAttributes = AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_ALARM)
@@ -409,8 +422,8 @@ class AlarmService : Service() {
                             .setAudioAttributes(alarmAttributes)
                             .setOnAudioFocusChangeListener { focusChange -> onAudioFocusChange(focusChange) }
                             .build()
-                        val focusResult = getSystemService(AudioManager::class.java)
-                            .requestAudioFocus(focusRequest)
+                        val audioManager = getSystemService(AudioManager::class.java)
+                        val focusResult = audioManager.requestAudioFocus(focusRequest)
                         if (focusResult != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
                             val denied = IllegalStateException("Audio focus denied ($focusResult) at alarm start")
                             android.util.Log.e("AlarmService", denied.message ?: "audio focus denied")
@@ -419,12 +432,12 @@ class AlarmService : Service() {
                             }
                             return@withContext false
                         }
-                        audioFocusRequest = focusRequest
+                        acquiredFocus = focusRequest
 
                         val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
 
-                        mediaPlayer = MediaPlayer().apply {
+                        createdPlayer = MediaPlayer().apply {
                             setAudioAttributes(alarmAttributes)
                             // Hold the CPU awake while ringing; without a wake mode the
                             // device can suspend between audio buffers once the screen
@@ -436,20 +449,52 @@ class AlarmService : Service() {
                             prepare()
                             start()
                         }
+
+                        // If a newer episode or dismiss arrived while preparing on IO, release
+                        // our local resources immediately so nothing is leaked (F-06).
+                        if (episode != alarmEpisode || !_isAlarmFiring.value) {
+                            runCatching {
+                                if (createdPlayer.isPlaying) createdPlayer.stop()
+                                createdPlayer.release()
+                            }
+                            audioManager.abandonAudioFocusRequest(focusRequest)
+                            return@withContext false
+                        }
+
+                        audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+                        audioFocusRequest = focusRequest
+                        mediaPlayer?.let { prior ->
+                            runCatching {
+                                if (prior.isPlaying) prior.stop()
+                                prior.release()
+                            }
+                        }
+                        mediaPlayer = createdPlayer
                         true
                     } catch (e: Exception) {
                         android.util.Log.e("AlarmService", "Alarm sound failed to start, falling back to vibration", e)
                         if (DirectBootAlarmStore.isUserUnlocked(this@AlarmService)) {
                             runCatching { CrashLogStore.writeCrashLog(this@AlarmService, e) }
                         }
-                        mediaPlayer?.release()
-                        mediaPlayer = null
+                        runCatching {
+                            if (createdPlayer?.isPlaying == true) createdPlayer.stop()
+                            createdPlayer?.release()
+                        }
+                        acquiredFocus?.let {
+                            getSystemService(AudioManager::class.java)?.abandonAudioFocusRequest(it)
+                        }
                         false
                     }
                 }
 
+                if (episode != alarmEpisode || !_isAlarmFiring.value) {
+                    stopAlarm()
+                    return@launch
+                }
+
                 if (soundStarted) {
                     // Gradually increase volume
+                    volumeJob?.cancel()
                     volumeJob = launch {
                         val steps = gradualSeconds * 2  // Update every 500ms
                         for (i in 1..steps) {
@@ -460,6 +505,8 @@ class AlarmService : Service() {
                     }
                 }
             }
+
+            if (episode != alarmEpisode || !_isAlarmFiring.value) return@launch
 
             // The code also forces Vibration on when sound failed to start (or was never attempted due
             // to ASD mode). A broken/missing ringtone never leaves the alarm completely silent.
@@ -631,10 +678,15 @@ class AlarmService : Service() {
     }
 
     private fun stopAlarm() {
+        startAlarmJob?.cancel()
+        startAlarmJob = null
         volumeJob?.cancel()
-        mediaPlayer?.apply {
-            if (isPlaying) stop()
-            release()
+        volumeJob = null
+        mediaPlayer?.let { player ->
+            runCatching {
+                if (player.isPlaying) player.stop()
+                player.release()
+            }
         }
         mediaPlayer = null
         audioFocusRequest?.let {
