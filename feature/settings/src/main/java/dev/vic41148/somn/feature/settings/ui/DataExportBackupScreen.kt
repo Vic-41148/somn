@@ -1,5 +1,6 @@
 package dev.vic41148.somn.feature.settings.ui
 
+import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,6 +19,16 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import dev.vic41148.somn.feature.settings.SettingsViewModel
+
+/** F-R7: relaunches the app process so Room reopens the restored database from scratch. */
+private fun restartApp(context: Context) {
+    val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+    if (intent != null) {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        context.startActivity(intent)
+    }
+    Runtime.getRuntime().exit(0)
+}
 
 /**
  * Sub-screen behind Settings -> "Data Export & Backup". The export/backup/import group hit 10+
@@ -53,6 +64,11 @@ fun DataExportBackupScreen(
     val saveKeyLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/plain")
     ) { uri -> if (uri != null) viewModel.saveRecoveryKeyToFile(context, uri) }
+
+    // F-R2: where the pre-restore safety copy goes when no backup folder is usable.
+    val safetyCopyLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri -> if (uri != null) viewModel.onSafetyCopyDestinationChosen(uri) }
 
     Scaffold(
         topBar = {
@@ -376,6 +392,41 @@ fun DataExportBackupScreen(
                     )
                 }
 
+                // Safety-copy destination (F-R2): the restore paused because there is data
+                // to lose and nowhere reachable to save the safety copy. Nothing was
+                // restored yet; picking a file retries, cancelling abandons the restore.
+                val needsSafetyCopyDestination by viewModel.needsSafetyCopyDestination.collectAsState()
+                if (needsSafetyCopyDestination) {
+                    AlertDialog(
+                        onDismissRequest = { viewModel.cancelPendingRestore() },
+                        title = { Text("Save a copy of your current data first") },
+                        text = {
+                            Text(
+                                "Restoring this backup would replace the sleep data now on " +
+                                    "this device. Somn has no reachable place to save a " +
+                                    "safety copy yet, so nothing has been restored. Choose a " +
+                                    "file for the safety copy, or cancel the restore."
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                safetyCopyLauncher.launch(
+                                    if (settings.backupPassphraseSet) {
+                                        "somn-pre-restore.db.enc"
+                                    } else {
+                                        "somn-pre-restore.db"
+                                    }
+                                )
+                            }) { Text("Choose where to save it…") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { viewModel.cancelPendingRestore() }) {
+                                Text("Cancel restore")
+                            }
+                        }
+                    )
+                }
+
                 // Adopt-key offer (F-R4): the backup just opened with a key this install
                 // does not hold yet. Adopting it keeps future backups encrypted under
                 // the same key instead of falling back to plaintext.
@@ -404,13 +455,25 @@ fun DataExportBackupScreen(
                     )
                 }
 
+                // Forced restart (F-R7): Room was closed for the swap, so the process
+                // relaunches instead of asking the user to close Somn by hand. Shown
+                // after the adopt-key offer so that choice is not lost behind it.
                 val restartRequired by viewModel.restartRequired.collectAsState()
-                if (restartRequired) {
-                    Text(
-                        text = "Restore is complete. Close Somn fully. Reopen Somn to load the restored data.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 8.dp)
+                if (restartRequired && adoptRestoreKey == null) {
+                    AlertDialog(
+                        onDismissRequest = { /* forced restart: no dismissing this */ },
+                        title = { Text("Restart Somn") },
+                        text = {
+                            Text(
+                                "Somn must restart now so your data loads safely. " +
+                                    "Please restart instead of continuing here."
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { restartApp(context) }) {
+                                Text("Restart now")
+                            }
+                        }
                     )
                 }
             }

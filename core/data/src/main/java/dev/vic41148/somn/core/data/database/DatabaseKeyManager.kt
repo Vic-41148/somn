@@ -147,7 +147,12 @@ class DatabaseKeyManager @Inject constructor(
             tmp.delete()
             error("Import produced no readable encrypted database.")
         }
-        tmp.renameTo(target)
+        // A failed rename must not read as success (F-R7): the caller has already closed
+        // Room, so this throws and the restore reports failure with a restart hint.
+        if (!tmp.renameTo(target)) {
+            tmp.delete()
+            error("Import could not move the restored database into place.")
+        }
         listOf("-wal", "-shm", "-journal").forEach { suffix ->
             File(target.parent, "${target.name}$suffix").delete()
         }
@@ -191,6 +196,72 @@ class DatabaseKeyManager @Inject constructor(
             }
         } catch (_: Exception) {
             false
+        }
+    }
+
+    /**
+     * `(user_version, table names)` for a restore candidate, or null when it cannot be
+     * opened at all. With [key] null the file must be plaintext; otherwise it is opened
+     * keyed and its original version is captured from the open callbacks (the helper
+     * stamps the current version on open) and restored afterwards, like
+     * [useKeyedDatabase] does.
+     */
+    fun readSchemaInfo(file: File, key: ByteArray?): Pair<Int, Set<String>>? {
+        return try {
+            if (key == null) {
+                val db = android.database.sqlite.SQLiteDatabase.openDatabase(
+                    file.absolutePath, null,
+                    android.database.sqlite.SQLiteDatabase.OPEN_READONLY
+                )
+                try {
+                    val version = db.rawQuery("PRAGMA user_version", null).use {
+                        if (it.moveToFirst()) it.getInt(0) else 0
+                    }
+                    val tables = db.rawQuery(
+                        "SELECT name FROM sqlite_master WHERE type = 'table'", null
+                    ).use { c ->
+                        buildSet { while (c.moveToNext()) add(c.getString(0)) }
+                    }
+                    version to tables
+                } finally {
+                    db.close()
+                }
+            } else {
+                var seenVersion: Int? = null
+                val config = SupportSQLiteOpenHelper.Configuration.builder(context)
+                    .name(file.absolutePath)
+                    .callback(object : SupportSQLiteOpenHelper.Callback(SleepDatabase.SCHEMA_VERSION) {
+                        override fun onCreate(db: SupportSQLiteDatabase) { seenVersion = 0 }
+                        override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                            seenVersion = oldVersion
+                        }
+                        override fun onDowngrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                            seenVersion = oldVersion
+                        }
+                    })
+                    .build()
+                loadNative()
+                SupportOpenHelperFactory(key).create(config).use { helper ->
+                    val db = helper.writableDatabase
+                    try {
+                        val version = seenVersion ?: db.query("PRAGMA user_version").use {
+                            if (it.moveToFirst()) it.getInt(0) else 0
+                        }
+                        val tables = db.query(
+                            "SELECT name FROM sqlite_master WHERE type = 'table'"
+                        ).use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
+                        version to tables
+                    } finally {
+                        seenVersion?.let { original ->
+                            if (original != 0 && original != SleepDatabase.SCHEMA_VERSION) {
+                                runCatching { db.execSQL("PRAGMA user_version = $original") }
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 

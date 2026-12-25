@@ -61,6 +61,47 @@ internal fun shouldOfferAdoptedRestoreKey(
     stored: String?
 ): Boolean = usedPassphrase && !entered.isNullOrBlank() && entered != stored
 
+/**
+ * F-R7: a restart is forced after a successful swap, and after any failure once Room
+ * was closed for the swap — the process cannot keep serving queries from the old file
+ * handle. Failures before the swap and the needs-destination pause changed nothing,
+ * so the app simply stays open.
+ */
+internal fun restoreRequiresRestart(result: BackupRepository.RestoreResult): Boolean =
+    when (result) {
+        is BackupRepository.RestoreResult.SuccessRestartRequired -> true
+        is BackupRepository.RestoreResult.Failure -> result.databaseClosed
+        BackupRepository.RestoreResult.NeedsSafetyCopyDestination -> false
+    }
+
+/**
+ * F-R2: the restore attempt to retry once the user picks a safety-copy destination.
+ * Holds the backup uri (as a string) and passphrase in memory only; [consume] returns
+ * the attempt exactly once, [clear] drops it when the user cancels the restore.
+ */
+internal class PendingRestoreRetry {
+
+    data class Attempt(val uri: String, val passphrase: String?)
+
+    private var attempt: Attempt? = null
+
+    val hasPending: Boolean get() = attempt != null
+
+    fun store(uri: String, passphrase: String?) {
+        attempt = Attempt(uri, passphrase)
+    }
+
+    fun consume(): Attempt? {
+        val stored = attempt
+        attempt = null
+        return stored
+    }
+
+    fun clear() {
+        attempt = null
+    }
+}
+
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val sleepRepository: SleepRepository,
@@ -98,6 +139,16 @@ class SettingsViewModel @Inject constructor(
      */
     private val _adoptRestoreKeyOffer = MutableStateFlow<String?>(null)
     val adoptRestoreKeyOffer: StateFlow<String?> = _adoptRestoreKeyOffer.asStateFlow()
+
+    /**
+     * The restore attempt paused because no safety-copy destination was usable (F-R2);
+     * [needsSafetyCopyDestination] tells the UI to ask for one and retry. In memory
+     * only, like the adopt-key offer — the passphrase is never persisted here.
+     */
+    private val pendingRestoreRetry = PendingRestoreRetry()
+    private val _needsSafetyCopyDestination = MutableStateFlow(false)
+    val needsSafetyCopyDestination: StateFlow<Boolean> =
+        _needsSafetyCopyDestination.asStateFlow()
 
     // Declared before the init block on purpose: init launches ~30 collectors that write
     // this, and on a cold entry (main thread busy verifying classes) a fast resume can
@@ -788,11 +839,19 @@ class SettingsViewModel @Inject constructor(
      * Restores the database from [uri]. [passphrase] is required for encrypted backups. Leave null
      * for a plaintext one. On success the caller must restart the app, Room still holds the old file.
      */
-    fun restoreDatabase(uri: android.net.Uri, passphrase: String?) {
+    fun restoreDatabase(
+        uri: android.net.Uri,
+        passphrase: String?,
+        safetyCopyDestinationUri: android.net.Uri? = null
+    ) {
         viewModelScope.launch {
             _exportStatus.value = "Restoring..."
-            when (val result = backupRepository.restoreDatabase(uri, passphrase)) {
+            when (val result = backupRepository.restoreDatabase(
+                uri, passphrase, safetyCopyDestinationUri
+            )) {
                 is BackupRepository.RestoreResult.SuccessRestartRequired -> {
+                    pendingRestoreRetry.clear()
+                    _needsSafetyCopyDestination.value = false
                     if (shouldOfferAdoptedRestoreKey(
                             result.usedPassphrase,
                             passphrase,
@@ -811,10 +870,40 @@ class SettingsViewModel @Inject constructor(
                     }
                     _restartRequired.value = true
                 }
-                is BackupRepository.RestoreResult.Failure ->
+                BackupRepository.RestoreResult.NeedsSafetyCopyDestination -> {
+                    // Nothing was changed (F-R2): remember this attempt so picking a
+                    // safety-copy file retries the same restore with that destination.
+                    pendingRestoreRetry.store(uri.toString(), passphrase)
+                    _needsSafetyCopyDestination.value = true
+                    _exportStatus.value = null
+                }
+                is BackupRepository.RestoreResult.Failure -> {
+                    pendingRestoreRetry.clear()
+                    _needsSafetyCopyDestination.value = false
                     _exportStatus.value = "Restore failed: ${result.message}"
+                    if (restoreRequiresRestart(result)) {
+                        _restartRequired.value = true
+                    }
+                }
             }
         }
+    }
+
+    /** Retries the paused restore with the user-chosen safety-copy file (F-R2). */
+    fun onSafetyCopyDestinationChosen(destinationUri: android.net.Uri) {
+        val attempt = pendingRestoreRetry.consume() ?: return
+        _needsSafetyCopyDestination.value = false
+        restoreDatabase(
+            android.net.Uri.parse(attempt.uri),
+            attempt.passphrase,
+            destinationUri
+        )
+    }
+
+    /** Abandons the paused restore; the database was never touched (F-R2). */
+    fun cancelPendingRestore() {
+        pendingRestoreRetry.clear()
+        _needsSafetyCopyDestination.value = false
     }
 
     fun performManualBackup() {

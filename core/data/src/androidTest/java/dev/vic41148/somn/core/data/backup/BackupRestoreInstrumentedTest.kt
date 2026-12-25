@@ -11,7 +11,10 @@ import com.google.common.truth.Truth.assertThat
 import dev.vic41148.somn.core.data.database.ALL_MIGRATIONS
 import dev.vic41148.somn.core.data.database.DatabaseKeyManager
 import dev.vic41148.somn.core.data.database.SleepDatabase
+import dev.vic41148.somn.core.data.database.entity.AlarmEntity
 import dev.vic41148.somn.core.data.database.entity.SleepSessionEntity
+import dev.vic41148.somn.core.domain.model.Alarm
+import dev.vic41148.somn.core.domain.repository.AlarmScheduler
 import dev.vic41148.somn.core.data.database.entity.UserProfileEntity
 import dev.vic41148.somn.core.data.repository.BackupRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
@@ -43,6 +46,17 @@ class BackupRestoreInstrumentedTest {
     private lateinit var database: SleepDatabase
     private lateinit var repository: BackupRepository
 
+    /** Records alarm cancellations so the R8 restore test can assert the pre-swap cancel. */
+    private class RecordingAlarmScheduler : AlarmScheduler {
+        val cancelledIds = mutableListOf<Long>()
+        override fun schedule(alarm: Alarm) = Unit
+        override fun cancel(alarmId: Long) {
+            cancelledIds.add(alarmId)
+        }
+    }
+
+    private val alarmScheduler = RecordingAlarmScheduler()
+
     private val markerStart = 1_753_900_000_000L
 
     @Before
@@ -55,7 +69,8 @@ class BackupRestoreInstrumentedTest {
             preferencesRepository = SomnPreferencesRepository(context, EncryptionUtils()),
             database = database,
             portableCrypto = portableCrypto,
-            keyManager = keyManager
+            keyManager = keyManager,
+            alarmScheduler = alarmScheduler
         )
     }
 
@@ -275,6 +290,156 @@ class BackupRestoreInstrumentedTest {
         val plain = File(context.cacheDir, "backup-test-verify-plain.db")
         keyManager.exportDecryptedCopy(database.openHelper.writableDatabase, plain)
         assertThat(repository.verifyPassphraseAgainstBackup(Uri.fromFile(plain), passphrase)).isFalse()
+    }
+
+    // ---- Safety-copy destination and schema version (F-R2, F-R3) ----
+
+    @Test
+    fun restoreWithDataAndNoSafetyDestinationChangesNothing() = runBlocking {
+        insertMarkerSession()
+        repository.checkpointWal()
+        val backup = File(context.cacheDir, "backup-test-plain.db")
+        keyManager.exportDecryptedCopy(database.openHelper.writableDatabase, backup)
+        clearBackupPreferences()
+
+        val result = repository.restoreDatabase(Uri.fromFile(backup), passphrase = null)
+
+        // No folder and no chosen destination: the live database must be untouched,
+        // and the caller is asked to obtain a destination instead of the snapshot
+        // silently landing in app-private cache (F-R2).
+        assertThat(result)
+            .isInstanceOf(BackupRepository.RestoreResult.NeedsSafetyCopyDestination::class.java)
+        assertThat(markerRowsIn(repository.databaseFile())).isEqualTo(1)
+    }
+
+    @Test
+    fun restoreWithAChosenSafetyDestinationSucceedsAndWritesThatFile() = runBlocking {
+        insertMarkerSession()
+        repository.checkpointWal()
+        val backup = File(context.cacheDir, "backup-test-plain.db")
+        keyManager.exportDecryptedCopy(database.openHelper.writableDatabase, backup)
+        clearBackupPreferences()
+        val destination = File(context.cacheDir, "backup-test-safety-copy.db")
+        if (destination.exists()) destination.delete()
+
+        val result = repository.restoreDatabase(
+            Uri.fromFile(backup),
+            passphrase = null,
+            safetyCopyDestinationUri = Uri.fromFile(destination)
+        )
+
+        assertThat(result)
+            .isInstanceOf(BackupRepository.RestoreResult.SuccessRestartRequired::class.java)
+        assertThat(destination.exists()).isTrue()
+        assertThat(destination.length()).isGreaterThan(0L)
+        assertThat(header(destination))
+            .isEqualTo("SQLite format 3".toByteArray(Charsets.US_ASCII) + 0x00.toByte())
+    }
+
+    @Test
+    fun restoreRefusesNewerSchemaVersion() = runBlocking {
+        insertMarkerSession()
+        val fixture = schemaFixture("backup-test-v15.db", version = 15, withRequiredTables = true)
+
+        val result = repository.restoreDatabase(Uri.fromFile(fixture), passphrase = null)
+
+        assertThat(result).isInstanceOf(BackupRepository.RestoreResult.Failure::class.java)
+        assertThat((result as BackupRepository.RestoreResult.Failure).message)
+            .isEqualTo(context.getString(dev.vic41148.somn.core.data.R.string.backup_schema_too_new))
+        assertThat(markerRowsIn(repository.databaseFile())).isEqualTo(1)
+    }
+
+    @Test
+    fun restoreRefusesVersionOneAndZeroSchema() = runBlocking {
+        insertMarkerSession()
+
+        val v1 = schemaFixture("backup-test-v1.db", version = 1, withRequiredTables = true)
+        val v1Result = repository.restoreDatabase(Uri.fromFile(v1), passphrase = null)
+        assertThat(v1Result).isInstanceOf(BackupRepository.RestoreResult.Failure::class.java)
+        assertThat((v1Result as BackupRepository.RestoreResult.Failure).message)
+            .isEqualTo(context.getString(dev.vic41148.somn.core.data.R.string.backup_schema_too_old))
+
+        val v0 = schemaFixture("backup-test-v0.db", version = 0, withRequiredTables = true)
+        val v0Result = repository.restoreDatabase(Uri.fromFile(v0), passphrase = null)
+        assertThat(v0Result).isInstanceOf(BackupRepository.RestoreResult.Failure::class.java)
+        assertThat(markerRowsIn(repository.databaseFile())).isEqualTo(1)
+    }
+
+    @Test
+    fun restoreRefusesAZeroTableDatabase() = runBlocking {
+        insertMarkerSession()
+        val fixture = schemaFixture("backup-test-empty.db", version = 14, withRequiredTables = false)
+
+        val result = repository.restoreDatabase(Uri.fromFile(fixture), passphrase = null)
+
+        assertThat(result).isInstanceOf(BackupRepository.RestoreResult.Failure::class.java)
+        assertThat(markerRowsIn(repository.databaseFile())).isEqualTo(1)
+    }
+
+    @Test
+    fun v2SchemaBackupStillRestores() = runBlocking {
+        insertMarkerSession()
+        val fixture = schemaFixture("backup-test-v2.db", version = 2, withRequiredTables = true)
+        clearBackupPreferences()
+        val destination = File(context.cacheDir, "backup-test-safety-v2.db")
+
+        val result = repository.restoreDatabase(
+            Uri.fromFile(fixture),
+            passphrase = null,
+            safetyCopyDestinationUri = Uri.fromFile(destination)
+        )
+
+        assertThat(result)
+            .isInstanceOf(BackupRepository.RestoreResult.SuccessRestartRequired::class.java)
+    }
+
+    @Test
+    fun restoreCancelsAlarmsFromTheOldDatabaseBeforeTheSwap() = runBlocking {
+        insertMarkerSession()
+        val enabledId = database.alarmDao().insert(
+            AlarmEntity(hour = 7, minute = 0, label = "enabled", isEnabled = true)
+        )
+        val disabledId = database.alarmDao().insert(
+            AlarmEntity(hour = 8, minute = 30, label = "disabled", isEnabled = false)
+        )
+        repository.checkpointWal()
+        val backup = File(context.cacheDir, "backup-test-plain.db")
+        keyManager.exportDecryptedCopy(database.openHelper.writableDatabase, backup)
+        clearBackupPreferences()
+        val destination = File(context.cacheDir, "backup-test-safety-r8.db")
+        if (destination.exists()) destination.delete()
+
+        val result = repository.restoreDatabase(
+            Uri.fromFile(backup),
+            passphrase = null,
+            safetyCopyDestinationUri = Uri.fromFile(destination)
+        )
+
+        assertThat(result)
+            .isInstanceOf(BackupRepository.RestoreResult.SuccessRestartRequired::class.java)
+        // PendingIntents for alarms that only exist in the old database would otherwise
+        // survive the restart and ring for data that is no longer there (F-R8).
+        assertThat(alarmScheduler.cancelledIds)
+            .containsExactly(enabledId, disabledId)
+        Unit
+    }
+
+    private fun schemaFixture(name: String, version: Int, withRequiredTables: Boolean): File {
+        val fixture = File(context.cacheDir, name)
+        if (fixture.exists()) fixture.delete()
+        val raw = SQLiteDatabase.openOrCreateDatabase(fixture.path, null)
+        if (withRequiredTables) {
+            RestoreSchemaValidator.REQUIRED_TABLES.forEach { table ->
+                raw.execSQL("CREATE TABLE \"$table\" (id INTEGER PRIMARY KEY)")
+            }
+        }
+        raw.execSQL("PRAGMA user_version = $version")
+        raw.close()
+        return fixture
+    }
+
+    private fun clearBackupPreferences() = runBlocking {
+        SomnPreferencesRepository(context, EncryptionUtils()).clearAll()
     }
 
     // ---- Helpers ----

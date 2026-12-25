@@ -10,8 +10,10 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.vic41148.somn.core.data.backup.BackupNaming
 import dev.vic41148.somn.core.data.backup.BoundedInputStream
 import dev.vic41148.somn.core.data.backup.PortableCrypto
+import dev.vic41148.somn.core.data.backup.RestoreSchemaValidator
 import dev.vic41148.somn.core.data.database.SleepDatabase
 import dev.vic41148.somn.core.data.R
+import dev.vic41148.somn.core.domain.repository.AlarmScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -27,7 +29,8 @@ class BackupRepository @Inject constructor(
     private val preferencesRepository: SomnPreferencesRepository,
     private val database: SleepDatabase,
     private val portableCrypto: PortableCrypto,
-    private val keyManager: dev.vic41148.somn.core.data.database.DatabaseKeyManager
+    private val keyManager: dev.vic41148.somn.core.data.database.DatabaseKeyManager,
+    private val alarmScheduler: AlarmScheduler
 ) {
     companion object {
         private const val TAG = "BackupRepository"
@@ -65,7 +68,19 @@ class BackupRepository @Inject constructor(
             val preRestoreSnapshot: String? = null,
             val usedPassphrase: Boolean = false
         ) : RestoreResult
-        data class Failure(val message: String) : RestoreResult
+
+        /**
+         * The live database holds data but no safety-copy destination is usable yet
+         * (no backup folder, or the folder write did not verify). Nothing was changed:
+         * the caller asks the user for a destination and retries with it.
+         */
+        data object NeedsSafetyCopyDestination : RestoreResult
+
+        /**
+         * [databaseClosed] is true when the failure happened after Room was closed for
+         * the swap, so the caller must restart the process instead of only showing text.
+         */
+        data class Failure(val message: String, val databaseClosed: Boolean = false) : RestoreResult
     }
 
     sealed interface BackupResult {
@@ -302,9 +317,11 @@ class BackupRepository @Inject constructor(
      */
     suspend fun restoreDatabase(
         backupUri: Uri,
-        passphrase: String? = null
+        passphrase: String? = null,
+        safetyCopyDestinationUri: Uri? = null
     ): RestoreResult = withContext(Dispatchers.IO) {
         val staging = File(context.cacheDir, "restore-${System.currentTimeMillis()}.db")
+        var databaseClosed = false
         try {
             val resolver = context.contentResolver
 
@@ -375,23 +392,64 @@ class BackupRepository @Inject constructor(
                 )
             }
 
+            // Schema gate (F-R3), still before anything live is touched: a file from a
+            // newer app version would crash-loop Room, and version 0/1 would take the
+            // destructive migration path and wipe the data just restored.
+            val schemaInfo = keyManager.readSchemaInfo(
+                staging, if (plaintextBackup) null else key
+            ) ?: return@withContext RestoreResult.Failure(text(R.string.backup_invalid))
+            when (
+                RestoreSchemaValidator.validate(
+                    schemaInfo.first, schemaInfo.second, SleepDatabase.SCHEMA_VERSION
+                )
+            ) {
+                RestoreSchemaValidator.Rejection.TOO_NEW ->
+                    return@withContext RestoreResult.Failure(text(R.string.backup_schema_too_new))
+                RestoreSchemaValidator.Rejection.TOO_OLD ->
+                    return@withContext RestoreResult.Failure(text(R.string.backup_schema_too_old))
+                RestoreSchemaValidator.Rejection.MISSING_TABLES ->
+                    return@withContext RestoreResult.Failure(text(R.string.backup_schema_invalid))
+                null -> Unit
+            }
+
             // Only now is it safe to touch the live database. Keep a copy of the current data
             // first: a replace discards every session recorded after the chosen backup (K7/F13).
-            // The safety copy is mandatory: abort before closing or replacing anything when it
-            // cannot be written, or a failed snapshot would silently destroy newer nights.
-            val preRestoreSnapshot = writePreRestoreSnapshot()
-                ?: return@withContext RestoreResult.Failure(
-                    "Could not save a safety copy of your current data, so nothing was " +
-                        "restored. Free up space and try again."
-                )
+            // The safety copy is mandatory when there is data: ask for a destination or abort
+            // before closing or replacing anything (F-R2).
+            val preRestoreSnapshot = when (val outcome = writePreRestoreSnapshot(safetyCopyDestinationUri)) {
+                is PreRestoreOutcome.Written -> outcome.location
+                PreRestoreOutcome.SkippedNoData -> null
+                PreRestoreOutcome.NeedsDestination ->
+                    return@withContext RestoreResult.NeedsSafetyCopyDestination
+                PreRestoreOutcome.Failed ->
+                    return@withContext RestoreResult.Failure(
+                        text(R.string.backup_safety_copy_failed)
+                    )
+            }
+            cancelCurrentAlarmsBeforeSwap()
             checkpointWal()
             database.close()
+            databaseClosed = true
             if (plaintextBackup) {
                 keyManager.importPlaintextCopy(staging)
             } else {
                 // Raw ciphertext backup from this install (no-passphrase backups copy the live
-                // file). It only opens with this install's key.
-                staging.copyTo(target, overwrite = true)
+                // file). It only opens with this install's key. Copy to a temp file, verify,
+                // then rename over the live file (F-R10): never delete the live DB first.
+                val tmp = File(target.parent, "${target.name}.restore-tmp")
+                try {
+                    staging.copyTo(tmp, overwrite = true)
+                    if (!keyManager.isEncryptedSQLite(tmp, key)) {
+                        return@withContext RestoreResult.Failure(
+                            text(R.string.backup_invalid), databaseClosed = true
+                        )
+                    }
+                    if (!tmp.renameTo(target)) {
+                        throw java.io.IOException("Could not move the restored database into place")
+                    }
+                } finally {
+                    tmp.delete()
+                }
                 // The old -wal/-shm describe the *previous* database and would corrupt the restored one.
                 File("${target.path}-wal").delete()
                 File("${target.path}-shm").delete()
@@ -402,11 +460,35 @@ class BackupRepository @Inject constructor(
                 preRestoreSnapshot,
                 usedPassphrase = encrypted && !passphrase.isNullOrBlank()
             )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Restore failed (${e.javaClass.simpleName})")
-            RestoreResult.Failure(text(R.string.restore_failed))
+            RestoreResult.Failure(text(R.string.restore_failed), databaseClosed = databaseClosed)
         } finally {
             staging.delete()
+        }
+    }
+
+    /**
+     * Cancels every alarm the current (about to be replaced) database has armed (F-R8).
+     * Restart only re-arms alarms found in the restored database; a PendingIntent left
+     * over from the old data would still fire for an alarm that no longer exists.
+     * Best-effort per alarm: one failed cancel must not stop the others, and a failed
+     * query must not abort a restore whose safety copy already succeeded.
+     */
+    private suspend fun cancelCurrentAlarmsBeforeSwap() {
+        try {
+            database.alarmDao().observeAll().first().forEach { alarm ->
+                runCatching { alarmScheduler.cancel(alarm.id) }
+                    .onFailure { error ->
+                        Log.w(TAG, "Could not cancel alarm ${alarm.id} before restore (${error.javaClass.simpleName})")
+                    }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not list alarms to cancel before restore (${e.javaClass.simpleName})")
         }
     }
 
@@ -448,59 +530,129 @@ class BackupRepository @Inject constructor(
             }
         }
 
-    /**
-     * Saves a portable copy of the current database before a destructive restore.
-     *
-     * Prefers the user's selected backup folder so the snapshot is restorable through the
-     * app's own file picker; falls back to the app cache. Returns a human-readable location
-     * for the success message, or null when no copy could be written.
-     */
-    suspend fun writePreRestoreSnapshot(): String? = withContext(Dispatchers.IO) {
-        try {
-            checkpointWal()
-            val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
-                .format(java.util.Date())
-            val passphrase = preferencesRepository.getBackupPassphrase()
-            val name = if (passphrase != null) {
-                "somn-pre-restore-$stamp.db.enc"
-            } else {
-                "somn-pre-restore-$stamp.db"
-            }
-            val kek = passphrase?.let { portableCrypto.deriveKek(it.toCharArray()) }
+    /** Outcome of [writePreRestoreSnapshot]; see that function for the meanings. */
+    private sealed interface PreRestoreOutcome {
+        data class Written(val location: String) : PreRestoreOutcome
+        data object SkippedNoData : PreRestoreOutcome
+        data object NeedsDestination : PreRestoreOutcome
+        data object Failed : PreRestoreOutcome
+    }
 
-            val tree = preferencesRepository.backupUri.first()
-                ?.let { DocumentFile.fromTreeUri(context, Uri.parse(it)) }
-                ?.takeIf { it.canWrite() }
-            if (tree != null) {
+    /**
+     * Saves a portable copy of the current database before a destructive restore (F-R2).
+     *
+     * There is no user data to lose on a fresh install, so the copy is skipped. Otherwise
+     * the copy goes to the user-chosen [destinationUri] when given, else to the selected
+     * backup folder — and the written file is verified (length plus envelope/SQLite
+     * header) before it counts. When neither destination is usable the outcome is
+     * [PreRestoreOutcome.NeedsDestination] so the caller can ask the user for a file via
+     * `CreateDocument` and retry; nothing in app-private cache is ever treated as the
+     * safety copy, because the user cannot reach it later.
+     */
+    private suspend fun writePreRestoreSnapshot(destinationUri: Uri?): PreRestoreOutcome =
+        withContext(Dispatchers.IO) {
+            try {
+                if (!hasUserData()) return@withContext PreRestoreOutcome.SkippedNoData
+                checkpointWal()
+                val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
+                    .format(java.util.Date())
+                val passphrase = preferencesRepository.getBackupPassphrase()
+                val name = if (passphrase != null) {
+                    "somn-pre-restore-$stamp.db.enc"
+                } else {
+                    "somn-pre-restore-$stamp.db"
+                }
+                val kek = passphrase?.let { portableCrypto.deriveKek(it.toCharArray()) }
+
                 val plain = File.createTempFile("pre-restore-plain", ".db", context.cacheDir)
                 try {
                     exportDecryptedDatabase(plain)
-                    val written = writeToDocumentTree(tree, name) { output ->
+                    val writePayload: (java.io.OutputStream) -> Unit = { output ->
                         if (kek != null) {
                             plain.inputStream().use { portableCrypto.encrypt(it, output, kek) }
                         } else {
                             plain.inputStream().use { it.copyTo(output) }
                         }
                     }
-                    if (written) {
-                        return@withContext "your backup folder ($name)"
+
+                    if (destinationUri != null) {
+                        val written = try {
+                            context.contentResolver.openOutputStream(destinationUri, "wt")
+                                ?.use(writePayload) != null
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Safety copy write to chosen file failed (${e.javaClass.simpleName})")
+                            false
+                        }
+                        return@withContext if (written && uriDocumentVerified(destinationUri, kek != null)) {
+                            PreRestoreOutcome.Written("the file you chose")
+                        } else {
+                            PreRestoreOutcome.Failed
+                        }
                     }
+
+                    val tree = preferencesRepository.backupUri.first()
+                        ?.let { DocumentFile.fromTreeUri(context, Uri.parse(it)) }
+                        ?.takeIf { it.canWrite() }
+                    if (tree != null) {
+                        val written = writeToDocumentTree(tree, name, writePayload)
+                        val verified = written && documentLength(tree, name) > 0L &&
+                            if (kek != null) {
+                                documentStartsWithMagic(tree, name)
+                            } else {
+                                documentStartsWithSqliteHeader(tree, name)
+                            }
+                        if (verified) {
+                            return@withContext PreRestoreOutcome.Written("your backup folder ($name)")
+                        }
+                        // Folder present but the write did not verify: offer a chosen
+                        // file instead of aborting outright.
+                    }
+                    PreRestoreOutcome.NeedsDestination
                 } finally {
                     plain.delete()
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Pre-restore snapshot failed", e)
+                PreRestoreOutcome.Failed
             }
+        }
 
-            val dir = File(context.cacheDir, "pre-restore").apply { mkdirs() }
-            val dest = File(dir, name)
-            if (kek != null) {
-                writeEncryptedDatabaseSnapshot(dest, kek)
-            } else {
-                exportDecryptedDatabase(dest)
-            }
-            dest.absolutePath
+    /** Length of a document written through a single-file [uri], 0 when unknown/missing. */
+    private fun uriDocumentLength(uri: Uri): Long {
+        if (uri.scheme == "file") {
+            uri.path?.let { path -> File(path).length().takeIf { it > 0L }?.let { return it } }
+        }
+        return try {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)
+                ?.use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else 0L } ?: 0L
         } catch (e: Exception) {
-            Log.e(TAG, "Pre-restore snapshot failed", e)
-            null
+            0L
+        }
+    }
+
+    /** Re-opens a just-written single-file document and checks length plus header/magic. */
+    private fun uriDocumentVerified(uri: Uri, encrypted: Boolean): Boolean {
+        if (uriDocumentLength(uri) <= 0L) return false
+        return try {
+            val prefix = context.contentResolver.openInputStream(uri)?.use { input ->
+                val buffer = ByteArray(SQLITE_HEADER.size)
+                var offset = 0
+                while (offset < buffer.size) {
+                    val read = input.read(buffer, offset, buffer.size - offset)
+                    if (read <= 0) break
+                    offset += read
+                }
+                if (offset == buffer.size) buffer else null
+            } ?: return false
+            if (encrypted) {
+                portableCrypto.isPortableEnvelope(prefix)
+            } else {
+                prefix.contentEquals(SQLITE_HEADER)
+            }
+        } catch (e: Exception) {
+            false
         }
     }
 

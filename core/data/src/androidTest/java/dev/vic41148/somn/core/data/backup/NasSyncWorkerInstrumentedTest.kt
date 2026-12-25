@@ -18,7 +18,9 @@ import dev.vic41148.somn.core.data.database.entity.AudioEventEntity
 import dev.vic41148.somn.core.data.database.entity.SleepSessionEntity
 import dev.vic41148.somn.core.data.repository.BackupRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
+import dev.vic41148.somn.core.domain.model.Alarm
 import dev.vic41148.somn.core.domain.model.NasConfig
+import dev.vic41148.somn.core.domain.repository.AlarmScheduler
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -62,7 +64,11 @@ class NasSyncWorkerInstrumentedTest {
             preferencesRepository = preferencesRepository,
             database = database,
             portableCrypto = portableCrypto,
-            keyManager = keyManager
+            keyManager = keyManager,
+            alarmScheduler = object : AlarmScheduler {
+                override fun schedule(alarm: Alarm) = Unit
+                override fun cancel(alarmId: Long) = Unit
+            }
         )
         runBlocking {
             preferencesRepository.clearAll()
@@ -142,7 +148,7 @@ class NasSyncWorkerInstrumentedTest {
     }
 
     @Test
-    fun dbSnapshotUsesAnInstallAndDateNameNotTheLegacyName() = runBlocking {
+    fun dbSnapshotUsesAnInstallAndTimestampNameNotTheLegacyName() = runBlocking {
         val nas = FakeNasClient()
         val installId = preferencesRepository.getOrCreateBackupInstallId()
 
@@ -151,7 +157,11 @@ class NasSyncWorkerInstrumentedTest {
         assertThat(result).isInstanceOf(ListenableWorker.Result.Success::class.java)
         assertThat(nas.uploads).doesNotContain("db/sleep_tracker.db.enc")
         val today = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"))
-        assertThat(nas.uploads).contains("db/somn-backup-$installId-$today.db.enc")
+        // Timestamped name: a second sync the same day writes a new object instead of
+        // overwriting this snapshot.
+        val timestamped = Regex("""db/somn-backup-$installId-$today-\d{6}\.db\.enc""")
+        assertThat(nas.uploads.filter { it.startsWith("db/") }.any { timestamped.matches(it) })
+            .isTrue()
     }
 
     @Test
@@ -176,8 +186,10 @@ class NasSyncWorkerInstrumentedTest {
             .isInstanceOf(ListenableWorker.Result.Success::class.java)
 
         val today = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"))
-        assertThat(nas.uploads).contains("db/somn-backup-$firstInstallId-$today.db.enc")
-        assertThat(nas.uploads).contains("db/somn-backup-$secondInstallId-$today.db.enc")
+        val firstPattern = Regex("""db/somn-backup-$firstInstallId-$today-\d{6}\.db\.enc""")
+        val secondPattern = Regex("""db/somn-backup-$secondInstallId-$today-\d{6}\.db\.enc""")
+        assertThat(nas.uploads.any { firstPattern.matches(it) }).isTrue()
+        assertThat(nas.uploads.any { secondPattern.matches(it) }).isTrue()
     }
 
     @Test
