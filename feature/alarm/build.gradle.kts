@@ -71,6 +71,8 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.truth)
     testImplementation(libs.robolectric)
+    testImplementation(libs.room.runtime)
+    testImplementation(libs.room.ktx)
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
