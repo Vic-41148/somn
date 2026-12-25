@@ -2,6 +2,7 @@ package dev.vic41148.somn.core.data.backup
 
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.room.Room
 import androidx.work.WorkManager
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -614,6 +615,57 @@ class BackupRestoreInstrumentedTest {
         assertThat(clip.exists()).isFalse()
         assertThat(keep.exists()).isTrue()
         keep.delete()
+        Unit
+    }
+
+    @Test
+    fun legacyBackupFilesUntouchedByEmptyBackupAndNeverPruned() = runBlocking {
+        // F-R1 done-when (empty-database half, end to end through performSilentBackup):
+        // a fresh install's first backup against an empty database writes nothing, so
+        // legacy sleep_tracker.db[.enc] files in the chosen folder stay byte-identical.
+        // The non-empty half writes only new install-stamped dated files — covered by
+        // BackupNamingTest (dated names, legacy never pruned) and the folder-listing
+        // prune assertion below; a SAF picker grant cannot be obtained in-process.
+        val folder = File(context.getExternalFilesDir(null), "r1-legacy-folder").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        try {
+            val legacyPlain = File(folder, "sleep_tracker.db")
+                .apply { writeBytes(byteArrayOf(10, 20, 30, 40)) }
+            val legacyEnc = File(folder, "sleep_tracker.db.enc")
+                .apply { writeBytes(byteArrayOf(50, 60, 70, 80, 90)) }
+            clearBackupPreferences()
+            val relative = folder.absolutePath.removePrefix("/storage/emulated/0/")
+            val treeUri = DocumentsContract.buildTreeDocumentUri(
+                "com.android.externalstorage.documents",
+                "primary:$relative"
+            )
+            val prefs = SomnPreferencesRepository(context, EncryptionUtils())
+            prefs.updateBackupUri(treeUri.toString())
+
+            // Empty database: the silent backup writes nothing at all.
+            val emptyResult = repository.performSilentBackup()
+            assertThat(emptyResult)
+                .isInstanceOf(BackupRepository.BackupResult.SkippedEmpty::class.java)
+            assertThat(legacyPlain.readBytes()).isEqualTo(byteArrayOf(10, 20, 30, 40))
+            assertThat(legacyEnc.readBytes()).isEqualTo(byteArrayOf(50, 60, 70, 80, 90))
+            assertThat(folder.listFiles()?.map { it.name }?.sorted())
+                .containsExactly("sleep_tracker.db", "sleep_tracker.db.enc")
+
+            // With a night recorded the backup still cannot touch legacy names: the
+            // prune selector over this folder's real listing returns nothing to delete.
+            insertMarkerSession()
+            val installId = prefs.getOrCreateBackupInstallId()
+            val names = folder.listFiles()?.map { it.name } ?: emptyList()
+            assertThat(
+                BackupNaming.selectPrunable(names, installId, java.time.LocalDate.now())
+            ).isEmpty()
+            assertThat(legacyPlain.readBytes()).isEqualTo(byteArrayOf(10, 20, 30, 40))
+            assertThat(legacyEnc.readBytes()).isEqualTo(byteArrayOf(50, 60, 70, 80, 90))
+        } finally {
+            folder.deleteRecursively()
+        }
         Unit
     }
 
