@@ -49,4 +49,38 @@ class PendingRecoveryKeyTest {
     fun activateWithNothingPendingIsNull() {
         assertNull(PendingRecoveryKey().takeForActivation())
     }
+
+    @Test
+    fun offerDoesNotActivate() {
+        // F-B4 regression: showing a generated key must not make it active. The old
+        // behaviour persisted on generation, so a stray dismiss stranded backups
+        // behind a key nobody held.
+        val pending = PendingRecoveryKey()
+        pending.offer("NEW-KEY")
+
+        assertNull(pending.activeKey)
+        assertEquals("NEW-KEY", pending.peek())
+    }
+
+    @Test
+    fun confirmActivationActivatesOnlyTheOfferedKey() {
+        val pending = PendingRecoveryKey()
+        pending.offer("NEW-KEY")
+
+        assertEquals("NEW-KEY", pending.confirmActivation())
+        assertEquals("NEW-KEY", pending.activeKey)
+        assertFalse(pending.hasPending)
+    }
+
+    @Test
+    fun abandonKeepsPreviouslyActiveKey() {
+        val pending = PendingRecoveryKey()
+        pending.offer("FIRST")
+        pending.confirmActivation()
+        pending.offer("SECOND")
+        pending.abandon()
+
+        assertEquals("FIRST", pending.activeKey)
+        assertNull(pending.takeForActivation())
+    }
 }

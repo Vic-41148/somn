@@ -112,8 +112,12 @@ internal class PendingRestoreRetry {
 internal class PendingRecoveryKey {
 
     private var key: String? = null
+    private var active: String? = null
 
     val hasPending: Boolean get() = key != null
+
+    /** The confirmed key the ViewModel may persist as the active passphrase. */
+    val activeKey: String? get() = active
 
     fun offer(newKey: String) {
         key = newKey
@@ -124,6 +128,13 @@ internal class PendingRecoveryKey {
     fun takeForActivation(): String? {
         val pending = key
         key = null
+        return pending
+    }
+
+    /** Moves the pending key to active and returns it for persisting; null if none pending. */
+    fun confirmActivation(): String? {
+        val pending = takeForActivation() ?: return null
+        active = pending
         return pending
     }
 
@@ -815,7 +826,7 @@ class SettingsViewModel @Inject constructor(
 
     /** The user confirmed they saved the shown key: it becomes the active passphrase (F-B4). */
     fun confirmRecoveryKey() {
-        val key = pendingRecoveryKey.takeForActivation() ?: return
+        val key = pendingRecoveryKey.confirmActivation() ?: return
         _newRecoveryKey.value = null
         viewModelScope.launch {
             preferencesRepository.updateBackupPassphrase(key)
@@ -889,7 +900,7 @@ class SettingsViewModel @Inject constructor(
             }
             if (ok) {
                 // Saved to file: only now does the key become the active passphrase (F-B4).
-                pendingRecoveryKey.takeForActivation()?.let { activated ->
+                pendingRecoveryKey.confirmActivation()?.let { activated ->
                     preferencesRepository.updateBackupPassphrase(activated)
                 }
                 _newRecoveryKey.value = null

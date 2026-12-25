@@ -21,6 +21,7 @@ the tag — keep section headers unique and tag-containing (for example
 - **Releases now run the tests before signing anything.** A tagged release first runs the full unit-test suites and the backup/restore emulator suite; building, signing, and publishing only start when they pass.
 - **Internal lint cleanup** in the sleep-stage chart summary (no user-facing change), so the full lintDebug run is green again.
 - **Internal only:** extracted the app-lock first gate check and the wipe alarm cancellation into testable helpers, with tests for the lock gate and the release workflow gate (no user-facing change).
+- **Internal only:** extracted the update-restore outcome decisions and the recovery-key activation state into testable helpers, with behavioural tests (no user-facing change).
 
 ## Somn v0.2.4 — bugfix release
 

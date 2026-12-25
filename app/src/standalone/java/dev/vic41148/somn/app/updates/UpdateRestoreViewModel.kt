@@ -4,7 +4,6 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dev.vic41148.somn.core.data.backup.PreUpdateBackupFiles
 import dev.vic41148.somn.core.data.repository.BackupRepository
 import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
@@ -17,6 +16,53 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
 import javax.inject.Inject
+
+/**
+ * What a restore-prompt outcome does to the backup file and the prompt-shown flag
+ * (F-U2/F-U3). Only a verified successful restore deletes the file and marks the
+ * prompt shown. Declining ("Not now", outside tap, Back) and every failure keep
+ * both, so the offer returns next launch instead of stranding the only backup.
+ * NeedsSafetyCopyDestination changed nothing on disk, so it also keeps both.
+ */
+internal data class UpdateRestoreOutcome(
+    val deleteOfferFile: Boolean,
+    val markPromptShown: Boolean,
+    val clearOffer: Boolean,
+    val restartRequired: Boolean
+)
+
+internal fun updateRestoreOutcomeFor(
+    result: BackupRepository.RestoreResult
+): UpdateRestoreOutcome = when (result) {
+    is BackupRepository.RestoreResult.SuccessRestartRequired ->
+        UpdateRestoreOutcome(
+            deleteOfferFile = true,
+            markPromptShown = true,
+            clearOffer = true,
+            restartRequired = true
+        )
+    BackupRepository.RestoreResult.NeedsSafetyCopyDestination ->
+        UpdateRestoreOutcome(
+            deleteOfferFile = false,
+            markPromptShown = false,
+            clearOffer = true,
+            restartRequired = false
+        )
+    is BackupRepository.RestoreResult.Failure ->
+        UpdateRestoreOutcome(
+            deleteOfferFile = false,
+            markPromptShown = false,
+            clearOffer = true,
+            restartRequired = result.databaseClosed
+        )
+}
+
+internal fun declineUpdateRestoreOutcome(): UpdateRestoreOutcome = UpdateRestoreOutcome(
+    deleteOfferFile = false,
+    markPromptShown = false,
+    clearOffer = true,
+    restartRequired = false
+)
 
 /**
  * The post-update/reinstall "we found a backup from before" prompt. The pre-update
@@ -86,29 +132,32 @@ class UpdateRestoreViewModel @Inject constructor(
                 if (encrypted) effectivePassphrase else null
             )
             _restoring.value = false
+            val outcome = updateRestoreOutcomeFor(result)
             when (result) {
                 is BackupRepository.RestoreResult.SuccessRestartRequired -> {
                     hapticsManager.backgroundComplete()
-                    if (PreUpdateBackupFiles.shouldDeleteAfterRestore(restored = true)) {
+                    if (outcome.deleteOfferFile) {
                         offer.file.delete()
                     }
-                    preferencesRepository.updateUpdateRestorePromptShown(true)
-                    _offer.value = null
-                    _restartRequired.value = true
+                    if (outcome.markPromptShown) {
+                        preferencesRepository.updateUpdateRestorePromptShown(true)
+                    }
+                    _offer.value = if (outcome.clearOffer) null else _offer.value
+                    _restartRequired.value = outcome.restartRequired
                     _resultMessage.value =
                         "Restored from ${offer.name}. Restart Somn to load the restored data."
                 }
                 BackupRepository.RestoreResult.NeedsSafetyCopyDestination -> {
                     hapticsManager.reject()
-                    _offer.value = null
+                    _offer.value = if (outcome.clearOffer) null else _offer.value
                     _resultMessage.value =
                         "Nothing was restored: Somn needs somewhere to save a safety " +
                             "copy of the current data first. Your backup is kept."
                 }
                 is BackupRepository.RestoreResult.Failure -> {
                     hapticsManager.reject()
-                    _restartRequired.value = result.databaseClosed
-                    _offer.value = null
+                    _restartRequired.value = outcome.restartRequired
+                    _offer.value = if (outcome.clearOffer) null else _offer.value
                     _resultMessage.value = buildString {
                         append("Restore failed: ${result.message}")
                         append(
@@ -126,7 +175,17 @@ class UpdateRestoreViewModel @Inject constructor(
 
     /** "Not now", dismiss, and Back all defer: the file is kept and the prompt may return. */
     fun decline() {
-        _offer.value = null
+        val outcome = declineUpdateRestoreOutcome()
+        val declinedFile = _offer.value?.file
+        if (outcome.deleteOfferFile) {
+            declinedFile?.delete()
+        }
+        if (outcome.markPromptShown) {
+            viewModelScope.launch {
+                preferencesRepository.updateUpdateRestorePromptShown(true)
+            }
+        }
+        _offer.value = if (outcome.clearOffer) null else _offer.value
         _needsPassphrase.value = false
     }
 
