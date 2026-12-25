@@ -315,13 +315,17 @@ class DatabaseKeyManager @Inject constructor(
      * seam so the rename-failure contract (F-D2) is testable: on failure this must
      * throw with the original untouched and the tmp copy removed.
      */
-    internal fun installMigrationCopy(tmp: File, target: File) {
+    internal fun installMigrationCopy(
+        tmp: File,
+        target: File,
+        rename: (File, File) -> Boolean = { from, to -> from.renameTo(to) }
+    ) {
         // Rename over the original without deleting it first (F-D2): renameTo replaces
         // an existing file in this directory, and if the rename fails the verified tmp
         // is removed with the original exactly where it was — never a
         // deleted-original/failed-rename window that strands the only copy, and never
         // success reported for a swap that did not happen.
-        if (!tmp.renameTo(target)) {
+        if (!rename(tmp, target)) {
             tmp.delete()
             error("Plaintext DB migration could not move the encrypted copy into place; original kept.")
         }

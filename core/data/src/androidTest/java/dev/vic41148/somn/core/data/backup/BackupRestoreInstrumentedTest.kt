@@ -724,6 +724,34 @@ class BackupRestoreInstrumentedTest {
         dir.deleteRecursively()
     }
 
+    @Test
+    fun migrationSwapKeepsOriginalBytesWhenRenameFails() {
+        // F-D2 proper: with a real file as target and the rename operation forced to
+        // fail, the swap must leave the original bytes intact. Delete-first semantics
+        // lose the original here even though the failure is reported.
+        val dir = File(context.cacheDir, "migration-swap-fail-test").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val originalBytes = byteArrayOf(9, 8, 7, 6, 5)
+        val target = File(dir, "sleep_tracker.db").apply { writeBytes(originalBytes) }
+        val tmp = File(dir, "sleep_tracker.db.migrating")
+            .apply { writeBytes(byteArrayOf(1, 2, 3)) }
+
+        var failure: IllegalStateException? = null
+        try {
+            keyManager.installMigrationCopy(tmp, target) { _, _ -> false }
+        } catch (e: IllegalStateException) {
+            failure = e
+        }
+
+        assertThat(failure).isNotNull()
+        assertThat(target.exists()).isTrue()
+        assertThat(target.readBytes()).isEqualTo(originalBytes)
+        assertThat(tmp.exists()).isFalse()
+        dir.deleteRecursively()
+    }
+
     private fun schemaFixture(name: String, version: Int, withRequiredTables: Boolean): File {
         val fixture = File(context.cacheDir, name)
         if (fixture.exists()) fixture.delete()
