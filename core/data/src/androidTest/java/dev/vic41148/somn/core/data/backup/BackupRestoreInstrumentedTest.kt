@@ -387,7 +387,7 @@ class BackupRestoreInstrumentedTest {
     @Test
     fun v2SchemaBackupStillRestores() = runBlocking {
         insertMarkerSession()
-        val fixture = schemaFixture("backup-test-v2.db", version = 2, withRequiredTables = true)
+        val fixture = realV2SchemaFixture("backup-test-v2.db")
         clearBackupPreferences()
         val destination = File(context.cacheDir, "backup-test-safety-v2.db")
 
@@ -399,6 +399,40 @@ class BackupRestoreInstrumentedTest {
 
         assertThat(result)
             .isInstanceOf(BackupRepository.RestoreResult.SuccessRestartRequired::class.java)
+
+        // The restarted app opens this file with Room + migrations: it must come up
+        // and serve the marker session (RV-M1).
+        val reopened = openDatabase()
+        try {
+            val count = reopened.openHelper.writableDatabase.query(
+                "SELECT COUNT(*) FROM sleep_sessions WHERE startTimeMillis = $markerStart"
+            ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
+            assertThat(count).isEqualTo(1)
+        } finally {
+            runCatching { reopened.close() }
+        }
+        Unit
+    }
+
+    @Test
+    fun restoreRefusesAFileWhoseTablesHaveTheWrongColumns() = runBlocking {
+        // RV-M1: correct table names and version, wrong columns. Name/version
+        // checks pass it, but Room would throw on every launch after the swap —
+        // the staged copy must be opened with Room (and column-checked) first.
+        insertMarkerSession()
+        val fixture = schemaFixture("backup-test-wrong-columns.db", version = 14, withRequiredTables = true)
+        clearBackupPreferences()
+        val destination = File(context.cacheDir, "backup-test-safety-wrong-columns.db")
+
+        val result = repository.restoreDatabase(
+            Uri.fromFile(fixture),
+            passphrase = null,
+            safetyCopyDestinationUri = Uri.fromFile(destination)
+        )
+
+        assertThat(result).isInstanceOf(BackupRepository.RestoreResult.Failure::class.java)
+        assertThat(markerRowsIn(repository.databaseFile())).isEqualTo(1)
+        Unit
     }
 
     @Test
@@ -1125,6 +1159,78 @@ class BackupRestoreInstrumentedTest {
             privateDir.deleteRecursively()
         }
         Unit
+    }
+
+    /**
+     * A genuine schema-v2 database: DDL and identity hash copied from the exported
+     * schema JSON (`core/data/schemas/.../2.json`), plus one marker session row.
+     * (The id-only-table fixture this replaces passed the name checks while being
+     * a file Room could never open — see RV-M1.)
+     */
+    private fun realV2SchemaFixture(name: String): File {
+        val fixture = File(context.cacheDir, name)
+        if (fixture.exists()) fixture.delete()
+        val raw = SQLiteDatabase.openOrCreateDatabase(fixture.path, null)
+        raw.execSQL(
+            "CREATE TABLE IF NOT EXISTS `sleep_sessions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`startTimeMillis` INTEGER NOT NULL, `endTimeMillis` INTEGER NOT NULL, " +
+                "`sleepDurationMinutes` INTEGER NOT NULL, `timeInBedMinutes` INTEGER NOT NULL, " +
+                "`sleepEfficiency` REAL NOT NULL, `sleepOnsetMinutes` INTEGER NOT NULL, " +
+                "`wakeEvents` INTEGER NOT NULL, `deepSleepPercent` REAL NOT NULL, " +
+                "`lightSleepPercent` REAL NOT NULL, `remSleepPercent` REAL NOT NULL, " +
+                "`sleepScore` INTEGER NOT NULL, `moodRating` INTEGER NOT NULL, " +
+                "`notes` TEXT NOT NULL, `isCompleted` INTEGER NOT NULL)"
+        )
+        raw.execSQL(
+            "CREATE TABLE IF NOT EXISTS `sleep_epochs` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`sessionId` INTEGER NOT NULL, `timestampMillis` INTEGER NOT NULL, `stage` TEXT NOT NULL, " +
+                "`movementMagnitude` REAL NOT NULL, `movementVariability` REAL NOT NULL, " +
+                "FOREIGN KEY(`sessionId`) REFERENCES `sleep_sessions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+        )
+        raw.execSQL("CREATE INDEX IF NOT EXISTS `index_sleep_epochs_sessionId` ON `sleep_epochs` (`sessionId`)")
+        raw.execSQL(
+            "CREATE TABLE IF NOT EXISTS `alarms` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`hour` INTEGER NOT NULL, `minute` INTEGER NOT NULL, `label` TEXT NOT NULL, " +
+                "`isEnabled` INTEGER NOT NULL, `repeatDays` TEXT NOT NULL, `wakeWindowMinutes` INTEGER NOT NULL, " +
+                "`snoozeDurationMinutes` INTEGER NOT NULL, `maxSnoozeCount` INTEGER NOT NULL, " +
+                "`soundUri` TEXT NOT NULL, `vibrationEnabled` INTEGER NOT NULL, " +
+                "`gradualVolumeSeconds` INTEGER NOT NULL, `captchaType` TEXT NOT NULL)"
+        )
+        raw.execSQL(
+            "CREATE TABLE IF NOT EXISTS `tags` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`name` TEXT NOT NULL, `category` TEXT NOT NULL, `color` INTEGER NOT NULL, " +
+                "`icon` TEXT NOT NULL, `isArchived` INTEGER NOT NULL)"
+        )
+        raw.execSQL(
+            "CREATE TABLE IF NOT EXISTS `session_tags` (`sessionId` INTEGER NOT NULL, `tagId` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`sessionId`, `tagId`), " +
+                "FOREIGN KEY(`sessionId`) REFERENCES `sleep_sessions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                "FOREIGN KEY(`tagId`) REFERENCES `tags`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+        )
+        raw.execSQL("CREATE INDEX IF NOT EXISTS `index_session_tags_sessionId` ON `session_tags` (`sessionId`)")
+        raw.execSQL("CREATE INDEX IF NOT EXISTS `index_session_tags_tagId` ON `session_tags` (`tagId`)")
+        raw.execSQL(
+            "CREATE TABLE IF NOT EXISTS `user_profile` (`id` INTEGER NOT NULL, `dateOfBirth` TEXT, " +
+                "`biologicalSex` TEXT NOT NULL, `lifeStage` TEXT NOT NULL, `chronotype` TEXT NOT NULL, " +
+                "`chronotypeMeqScore` INTEGER, `adhdMode` INTEGER NOT NULL, `asdMode` INTEGER NOT NULL, " +
+                "`medicationTracking` INTEGER NOT NULL, `targetSleepHours` REAL NOT NULL, " +
+                "`pregnancyTrimester` INTEGER, `pregnancyDueDate` TEXT, `cycleLength` INTEGER NOT NULL, " +
+                "`lastPeriodStartDate` TEXT, `timezoneId` TEXT NOT NULL, `onboardingCompleted` INTEGER NOT NULL, " +
+                "`shiftWorker` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+        )
+        raw.execSQL("CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)")
+        raw.execSQL(
+            "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '9e3e3204d6e3fbabaa95b94f68e59298')"
+        )
+        raw.execSQL(
+            "INSERT INTO sleep_sessions (id, startTimeMillis, endTimeMillis, sleepDurationMinutes, " +
+                "timeInBedMinutes, sleepEfficiency, sleepOnsetMinutes, wakeEvents, deepSleepPercent, " +
+                "lightSleepPercent, remSleepPercent, sleepScore, moodRating, notes, isCompleted) VALUES " +
+                "(42, $markerStart, ${markerStart + 28_800_000L}, 465, 480, 97.0, 0, 0, 20.0, 50.0, 25.0, 80, 0, '', 1)"
+        )
+        raw.execSQL("PRAGMA user_version = 2")
+        raw.close()
+        return fixture
     }
 
     private fun schemaFixture(name: String, version: Int, withRequiredTables: Boolean): File {

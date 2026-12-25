@@ -15,6 +15,8 @@ import dev.vic41148.somn.core.data.backup.RestoreSchemaValidator
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import androidx.room.Room
+import dev.vic41148.somn.core.data.database.ALL_MIGRATIONS
 import dev.vic41148.somn.core.data.database.SleepDatabase
 import dev.vic41148.somn.core.data.R
 import dev.vic41148.somn.core.domain.repository.AlarmScheduler
@@ -530,6 +532,15 @@ class BackupRepository @Inject constructor(
                 null -> Unit
             }
 
+            // RV-M1: open the staged copy with Room itself before the swap. Version
+            // and table names alone pass files whose columns Room would reject on
+            // every launch after the forced restart; Room-open (which also migrates
+            // the staged copy) plus a current-schema column check refuse those here,
+            // while nothing live has been touched yet.
+            if (!validateStagedCopyWithRoom(staging, if (plaintextBackup) null else key)) {
+                return@withContext RestoreResult.Failure(text(R.string.backup_invalid))
+            }
+
             // Only now is it safe to touch the live database. Keep a copy of the current data
             // first: a replace discards every session recorded after the chosen backup (K7/F13).
             // The safety copy is mandatory when there is data: ask for a destination or abort
@@ -585,6 +596,39 @@ class BackupRepository @Inject constructor(
             RestoreResult.Failure(text(R.string.restore_failed), databaseClosed = databaseClosed)
         } finally {
             staging.delete()
+            File("${staging.path}-wal").delete()
+            File("${staging.path}-shm").delete()
+            File("${staging.path}-journal").delete()
+        }
+    }
+
+    /**
+     * Opens [staging] as a Room database (migrating it in place — it is a temp copy)
+     * and checks its tables carry exactly the current schema's columns. [rawKey] is
+     * non-null for raw SQLCipher candidates, null for plaintext ones. Any failure —
+     * Room validation, a missing migration, a column mismatch — returns false.
+     */
+    private fun validateStagedCopyWithRoom(staging: File, rawKey: ByteArray?): Boolean {
+        val builder = Room.databaseBuilder(context, SleepDatabase::class.java, staging.absolutePath)
+            .addMigrations(*ALL_MIGRATIONS)
+        if (rawKey != null) {
+            builder.openHelperFactory(net.zetetic.database.sqlcipher.SupportOpenHelperFactory(rawKey))
+        }
+        val stagedDb = builder.build()
+        return try {
+            val db = stagedDb.openHelper.writableDatabase
+            db.query("SELECT COUNT(*) FROM sqlite_master").use { it.moveToFirst() }
+            keyManager.currentTableColumns.all { (table, expectedColumns) ->
+                val actual = db.query("PRAGMA table_info(\"$table\")").use { cursor ->
+                    buildSet { while (cursor.moveToNext()) add(cursor.getString(1)) }
+                }
+                actual == expectedColumns
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Staged backup failed Room validation (${e.javaClass.simpleName})")
+            false
+        } finally {
+            runCatching { stagedDb.close() }
         }
     }
 

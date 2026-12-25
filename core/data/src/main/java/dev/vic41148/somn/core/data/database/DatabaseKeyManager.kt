@@ -100,6 +100,55 @@ class DatabaseKeyManager @Inject constructor(
         "session_tags", "sleep_epochs", "sleep_sessions", "tags", "user_profile"
     )
 
+    /**
+     * Column names per entity table at [SleepDatabase.SCHEMA_VERSION] (RV-M1).
+     * Keep in sync with the exported schema JSON whenever the schema bumps; the
+     * restore gate compares a Room-opened staged copy against this after migration.
+     */
+    val currentTableColumns: Map<String, Set<String>> = mapOf(
+        "sleep_sessions" to setOf(
+            "id", "startTimeMillis", "endTimeMillis", "sleepDurationMinutes", "timeInBedMinutes",
+            "sleepEfficiency", "sleepOnsetMinutes", "wakeEvents", "deepSleepPercent",
+            "lightSleepPercent", "remSleepPercent", "sleepScore", "moodRating", "notes",
+            "isCompleted", "timezoneId", "isHomeSleep", "alarmUsed", "avgBreathingRateBrpm",
+            "coughEventCount", "isPartial", "sessionType", "isOversleep", "healthConnectRecordId"
+        ),
+        "sleep_epochs" to setOf(
+            "id", "sessionId", "timestampMillis", "stage", "movementMagnitude", "movementVariability"
+        ),
+        "alarms" to setOf(
+            "id", "hour", "minute", "label", "isEnabled", "repeatDays", "wakeWindowMinutes",
+            "snoozeDurationMinutes", "maxSnoozeCount", "soundUri", "vibrationEnabled",
+            "gradualVolumeSeconds", "captchaType"
+        ),
+        "tags" to setOf("id", "name", "category", "color", "icon", "isArchived"),
+        "session_tags" to setOf("sessionId", "tagId"),
+        "user_profile" to setOf(
+            "id", "dateOfBirth", "biologicalSex", "lifeStage", "chronotype", "chronotypeMeqScore",
+            "adhdMode", "asdMode", "medicationTracking", "targetSleepHours", "pregnancyTrimester",
+            "pregnancyDueDate", "cycleLength", "lastPeriodStartDate", "timezoneId",
+            "onboardingCompleted"
+        ),
+        "habit_logs" to setOf(
+            "id", "date", "entryType", "caffeineMg", "caffeineSource", "alcoholUnits",
+            "exerciseType", "exerciseDurationMinutes", "exerciseIntensity", "stressLevel",
+            "medicationName", "medicationDose", "medicationIsStimulant", "timeOfDayHour",
+            "timeOfDayMinute", "notes"
+        ),
+        "audio_events" to setOf(
+            "id", "sessionId", "timestampMillis", "durationSeconds", "type", "intensityDecibels",
+            "clipPath", "syncedToNas"
+        ),
+        "external_vitals" to setOf(
+            "sessionId", "avgHeartRateBpm", "restingHeartRateBpm", "avgHeartRateVariabilityMs",
+            "avgSpo2Percent", "minSpo2Percent", "avgSkinTemperatureCelsius", "sourceApp"
+        ),
+        "alarm_events" to setOf(
+            "id", "alarmId", "type", "timestampMillis", "label", "hour", "minute",
+            "snoozeCount", "detail"
+        )
+    )
+
     private val systemObjects: Set<String> = setOf(
         "android_metadata", "sqlite_sequence", "room_master_table"
     )
