@@ -1,5 +1,6 @@
 package dev.vic41148.somn.core.data.backup
 
+import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -21,6 +22,7 @@ import dev.vic41148.somn.core.data.database.entity.UserProfileEntity
 import dev.vic41148.somn.core.data.repository.BackupRepository
 import dev.vic41148.somn.core.data.repository.SleepRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import kotlinx.coroutines.runBlocking
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
@@ -620,29 +622,23 @@ class BackupRestoreInstrumentedTest {
 
     @Test
     fun legacyBackupFilesUntouchedByEmptyBackupAndNeverPruned() = runBlocking {
-        // F-R1 done-when (empty-database half, end to end through performSilentBackup):
-        // a fresh install's first backup against an empty database writes nothing, so
-        // legacy sleep_tracker.db[.enc] files in the chosen folder stay byte-identical.
-        // The non-empty half writes only new install-stamped dated files — covered by
-        // BackupNamingTest (dated names, legacy never pruned) and the folder-listing
-        // prune assertion below; a SAF picker grant cannot be obtained in-process.
-        val folder = File(context.getExternalFilesDir(null), "r1-legacy-folder").apply {
+        // F-R1 done-when, end to end through performSilentBackup against a fake SAF
+        // tree: with legacy sleep_tracker.db[.enc] in the chosen folder, an empty
+        // database writes nothing, and with one night recorded the backup writes only
+        // a new install-stamped dated file. Legacy files stay byte-identical both times.
+        val folder = File(context.cacheDir, "r1-legacy-folder").apply {
             deleteRecursively()
             mkdirs()
         }
+        FakeDocumentsProvider.reset()
         try {
             val legacyPlain = File(folder, "sleep_tracker.db")
                 .apply { writeBytes(byteArrayOf(10, 20, 30, 40)) }
             val legacyEnc = File(folder, "sleep_tracker.db.enc")
                 .apply { writeBytes(byteArrayOf(50, 60, 70, 80, 90)) }
             clearBackupPreferences()
-            val relative = folder.absolutePath.removePrefix("/storage/emulated/0/")
-            val treeUri = DocumentsContract.buildTreeDocumentUri(
-                "com.android.externalstorage.documents",
-                "primary:$relative"
-            )
             val prefs = SomnPreferencesRepository(context, EncryptionUtils())
-            prefs.updateBackupUri(treeUri.toString())
+            prefs.updateBackupUri(grantFakeTree(folder).toString())
 
             // Empty database: the silent backup writes nothing at all.
             val emptyResult = repository.performSilentBackup()
@@ -653,17 +649,130 @@ class BackupRestoreInstrumentedTest {
             assertThat(folder.listFiles()?.map { it.name }?.sorted())
                 .containsExactly("sleep_tracker.db", "sleep_tracker.db.enc")
 
-            // With a night recorded the backup still cannot touch legacy names: the
-            // prune selector over this folder's real listing returns nothing to delete.
+            // One night recorded: a real backup runs into the same folder.
             insertMarkerSession()
+            val dataResult = repository.performSilentBackup()
+            assertThat(dataResult)
+                .isInstanceOf(BackupRepository.BackupResult.Success::class.java)
+            assertThat(legacyPlain.readBytes()).isEqualTo(byteArrayOf(10, 20, 30, 40))
+            assertThat(legacyEnc.readBytes()).isEqualTo(byteArrayOf(50, 60, 70, 80, 90))
+            val dated = folder.listFiles()
+                ?.firstOrNull { it.name.startsWith("somn-backup-") && it.name.endsWith(".db") }
+            assertThat(dated).isNotNull()
+            assertThat(header(dated!!))
+                .isEqualTo("SQLite format 3".toByteArray(Charsets.US_ASCII) + 0x00.toByte())
             val installId = prefs.getOrCreateBackupInstallId()
             val names = folder.listFiles()?.map { it.name } ?: emptyList()
             assertThat(
                 BackupNaming.selectPrunable(names, installId, java.time.LocalDate.now())
             ).isEmpty()
-            assertThat(legacyPlain.readBytes()).isEqualTo(byteArrayOf(10, 20, 30, 40))
-            assertThat(legacyEnc.readBytes()).isEqualTo(byteArrayOf(50, 60, 70, 80, 90))
         } finally {
+            FakeDocumentsProvider.reset()
+            folder.deleteRecursively()
+        }
+        Unit
+    }
+
+    @Test
+    fun failedBackupWriteKeepsPreviousGoodFile() = runBlocking {
+        // F-B3: a failed backup write must not corrupt the previous good backup —
+        // backups write new dated files instead of overwriting in place.
+        val folder = File(context.cacheDir, "b3-fake-saf").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        FakeDocumentsProvider.reset()
+        try {
+            clearBackupPreferences()
+            SomnPreferencesRepository(context, EncryptionUtils())
+                .updateBackupUri(grantFakeTree(folder).toString())
+            insertMarkerSession()
+            val first = repository.performSilentBackup()
+            assertThat(first).isInstanceOf(BackupRepository.BackupResult.Success::class.java)
+            val good = folder.listFiles().orEmpty()
+                .first { it.name.startsWith("somn-backup-") && it.name.endsWith(".db") }
+            val goodBytes = good.readBytes()
+
+            database.sleepSessionDao().insert(
+                SleepSessionEntity(
+                    startTimeMillis = markerStart + 1000L,
+                    endTimeMillis = markerStart + 1000L + 28_800_000L,
+                    sleepDurationMinutes = 465,
+                    isCompleted = true
+                )
+            )
+            FakeDocumentsProvider.failWrites.set(true)
+            val failed = repository.performSilentBackup()
+
+            assertThat(failed).isInstanceOf(BackupRepository.BackupResult.Failure::class.java)
+            assertThat(good.readBytes()).isEqualTo(goodBytes)
+        } finally {
+            FakeDocumentsProvider.reset()
+            folder.deleteRecursively()
+        }
+        Unit
+    }
+
+    @Test
+    fun backupWriteErrorReturnsFailureInsteadOfThrowing() = runBlocking {
+        // F-B8: an error thrown inside the backup write comes back as Failure;
+        // performSilentBackup must never throw into its callers (alarm dismiss).
+        val folder = File(context.cacheDir, "b8-fake-saf").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        FakeDocumentsProvider.reset()
+        try {
+            clearBackupPreferences()
+            SomnPreferencesRepository(context, EncryptionUtils())
+                .updateBackupUri(grantFakeTree(folder).toString())
+            insertMarkerSession()
+            FakeDocumentsProvider.failWrites.set(true)
+
+            val result = repository.performSilentBackup()
+
+            assertThat(result).isInstanceOf(BackupRepository.BackupResult.Failure::class.java)
+        } finally {
+            FakeDocumentsProvider.reset()
+            folder.deleteRecursively()
+        }
+        Unit
+    }
+
+    @Test
+    fun concurrentBackupsAreSerialised() = runBlocking {
+        // F-B3: overlapping backup calls must not write at the same time. The fake
+        // provider delays every write open and records the peak number of writers.
+        val folder = File(context.cacheDir, "b3-concurrent-saf").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        FakeDocumentsProvider.reset()
+        try {
+            clearBackupPreferences()
+            SomnPreferencesRepository(context, EncryptionUtils())
+                .updateBackupUri(grantFakeTree(folder).toString())
+            insertMarkerSession()
+            FakeDocumentsProvider.slowWrites.set(true)
+
+            val results = kotlinx.coroutines.coroutineScope {
+                (1..2).map {
+                    async(Dispatchers.IO) { repository.performSilentBackup() }
+                }.map { it.await() }
+            }
+
+            assertThat(results.all { it is BackupRepository.BackupResult.Success }).isTrue()
+            assertThat(FakeDocumentsProvider.maxConcurrentWriters.get()).isEqualTo(1)
+            val dated = folder.listFiles()
+                ?.filter { it.name.startsWith("somn-backup-") && it.name.endsWith(".db") }
+                ?: emptyList()
+            assertThat(dated).isNotEmpty()
+            dated.forEach { file ->
+                assertThat(header(file))
+                    .isEqualTo("SQLite format 3".toByteArray(Charsets.US_ASCII) + 0x00.toByte())
+            }
+        } finally {
+            FakeDocumentsProvider.reset()
             folder.deleteRecursively()
         }
         Unit
@@ -750,6 +859,108 @@ class BackupRestoreInstrumentedTest {
         assertThat(target.readBytes()).isEqualTo(originalBytes)
         assertThat(tmp.exists()).isFalse()
         dir.deleteRecursively()
+    }
+
+    /** Points the backup preference at the fake SAF tree and grants it to this package. */
+    private fun grantFakeTree(folder: File): Uri {
+        val treeUri = FakeDocumentsProvider.treeUriFor(folder)
+        val docUri = DocumentsContract.buildDocumentUriUsingTree(
+            treeUri, FakeDocumentsProvider.ROOT_DOC_ID
+        )
+        context.grantUriPermission(
+            context.packageName,
+            docUri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+        )
+        return treeUri
+    }
+
+
+    @Test
+    fun preUpdateFinderPrefersSnapshotsOverLegacyZips() = runBlocking {
+        // F-U5: the finder must offer the newest database snapshot, never a legacy
+        // export zip, even when the zip file is newer on disk.
+        val store = dev.vic41148.somn.core.data.update.UpdateBackupStore(
+            context,
+            SomnPreferencesRepository(context, EncryptionUtils()),
+            repository,
+            portableCrypto
+        )
+        val dir = File(context.filesDir, "update_backups").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        try {
+            val snapshot = File(dir, "somn-preupdate-20261224-080000.db")
+                .apply { writeBytes(byteArrayOf(1)) }
+            val zip = File(dir, "somn-export-20261225-120000.zip")
+                .apply { writeBytes(byteArrayOf(2)) }
+            val now = System.currentTimeMillis()
+            snapshot.setLastModified(now - 100_000L)
+            zip.setLastModified(now)
+
+            val found = store.findLatestPreUpdateBackup()
+
+            assertThat(found?.name).isEqualTo("somn-preupdate-20261224-080000.db")
+        } finally {
+            dir.deleteRecursively()
+        }
+        Unit
+    }
+
+    @Test
+    fun encryptedMirrorIsFindableAfterPrivateCopyIsGone() = runBlocking {
+        // F-U5: with a recovery key set, the pre-update flow mirrors an encrypted
+        // snapshot to visible storage; after a reinstall (private dir gone, prefs
+        // cleared) the finder still locates it by materializing into cache.
+        val store = dev.vic41148.somn.core.data.update.UpdateBackupStore(
+            context,
+            SomnPreferencesRepository(context, EncryptionUtils()),
+            repository,
+            portableCrypto
+        )
+        val prefs = SomnPreferencesRepository(context, EncryptionUtils())
+        clearBackupPreferences()
+        insertMarkerSession()
+        repository.checkpointWal()
+        prefs.updateBackupPassphrase(passphrase)
+        val privateDir = File(context.filesDir, "update_backups").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        var mirroredName: String? = null
+        try {
+            assertThat(store.mirrorEncryptedSnapshot()).isTrue()
+
+            // Simulate reinstall: private copies and stored prefs are gone.
+            privateDir.deleteRecursively()
+            prefs.clearAll()
+
+            val found = store.findLatestPreUpdateBackup()
+            assertThat(found).isNotNull()
+            mirroredName = found!!.name
+            assertThat(found.name.startsWith("somn-preupdate-")).isTrue()
+            assertThat(found.name.endsWith(".db.enc")).isTrue()
+            assertThat(found.file.exists()).isTrue()
+            assertThat(found.file.length()).isGreaterThan(0L)
+        } finally {
+            privateDir.deleteRecursively()
+            mirroredName?.let { name ->
+                runCatching {
+                    val uri = android.provider.MediaStore.Downloads.getContentUri(
+                        android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY
+                    )
+                    context.contentResolver.delete(
+                        uri,
+                        "${android.provider.MediaStore.Downloads.DISPLAY_NAME} = ?",
+                        arrayOf(name)
+                    )
+                }
+            }
+        }
+        Unit
     }
 
     private fun schemaFixture(name: String, version: Int, withRequiredTables: Boolean): File {
