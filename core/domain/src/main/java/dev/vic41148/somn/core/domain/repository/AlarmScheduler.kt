@@ -7,5 +7,6 @@ interface AlarmScheduler {
     fun cancel(alarmId: Long)
     fun cancelSnooze(alarmId: Long) = Unit
     fun cancelAllSnoozes() = Unit
+    fun clearDirectBootMirror() = Unit
     fun rearmPendingSnoozes() = Unit
 }

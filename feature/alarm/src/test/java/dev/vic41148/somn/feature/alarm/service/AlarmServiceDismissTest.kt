@@ -71,12 +71,12 @@ class AlarmServiceDismissTest {
         // onCreate demands a Hilt application. The dismiss paths under test only
         // need the injected fields (set below) and onStartCommand calls.
         service = Robolectric.buildService(AlarmService::class.java).get()
-        service.preferencesRepository = preferences
-        service.backupRepository = backupRepository
-        service.alarmRepository = AlarmRepository(database.alarmDao())
-        service.alarmScheduler = NoopScheduler
-        service.alarmEventRepository = AlarmEventRepository(database.alarmEventDao())
-        service.userProfileRepository = UserProfileRepository(database.userProfileDao())
+        service.preferencesRepository = dagger.Lazy { preferences }
+        service.backupRepository = dagger.Lazy { backupRepository }
+        service.alarmRepository = dagger.Lazy { AlarmRepository(database.alarmDao()) }
+        service.alarmScheduler = dagger.Lazy { NoopScheduler }
+        service.alarmEventRepository = dagger.Lazy { AlarmEventRepository(database.alarmEventDao()) }
+        service.userProfileRepository = dagger.Lazy { UserProfileRepository(database.userProfileDao()) }
 
         runBlocking {
             // Default is wake-verification ON, which routes REQUEST_DISMISS into

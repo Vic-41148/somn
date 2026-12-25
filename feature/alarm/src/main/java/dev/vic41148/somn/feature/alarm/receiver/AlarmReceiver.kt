@@ -214,21 +214,24 @@ class AlarmReceiver : BroadcastReceiver() {
             // post a fallback notification whose action starts the service on tap
             // (a user interaction, which is always allowed to start a service).
             android.util.Log.e("AlarmReceiver", "Failed to start alarm service", e)
-            runCatching { CrashLogStore.writeCrashLog(context, e) }
+            if (dev.vic41148.somn.feature.alarm.service.DirectBootAlarmStore.isUserUnlocked(context)) {
+                runCatching { CrashLogStore.writeCrashLog(context, e) }
+            }
             postFallbackNotification(context, intent, serviceIntent)
         }
     }
 
     private fun postFallbackNotification(context: Context, source: Intent, serviceIntent: Intent) {
         runCatching {
+            val localizedContext = runCatching { context.withAppLocale() }.getOrDefault(context)
             val manager = context.getSystemService(NotificationManager::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val channel = NotificationChannel(
                     AlarmService.CHANNEL_ID,
-                    context.withAppLocale().getString(dev.vic41148.somn.feature.alarm.R.string.alarm),
+                    localizedContext.getString(dev.vic41148.somn.feature.alarm.R.string.alarm),
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
-                    description = context.withAppLocale()
+                    description = localizedContext
                         .getString(dev.vic41148.somn.feature.alarm.R.string.alarm_notifications)
                     setBypassDnd(true)
                     lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
@@ -260,11 +263,11 @@ class AlarmReceiver : BroadcastReceiver() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val label = source.getStringExtra(EXTRA_ALARM_LABEL)?.takeIf { it.isNotBlank() }
-                ?: context.withAppLocale().getString(dev.vic41148.somn.feature.alarm.R.string.alarm)
+                ?: localizedContext.getString(dev.vic41148.somn.feature.alarm.R.string.alarm)
             val notification = NotificationCompat.Builder(context, AlarmService.CHANNEL_ID)
                 .setContentTitle(label)
                 .setContentText(
-                    context.withAppLocale().getString(dev.vic41148.somn.feature.alarm.R.string.time_to_wake)
+                    localizedContext.getString(dev.vic41148.somn.feature.alarm.R.string.time_to_wake)
                 )
                 .setSmallIcon(dev.vic41148.somn.core.ui.R.drawable.ic_somn_notification)
                 .setPriority(NotificationCompat.PRIORITY_MAX)
@@ -274,7 +277,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 .setContentIntent(fullScreenPendingIntent)
                 .addAction(
                     0,
-                    context.withAppLocale()
+                    localizedContext
                         .getString(dev.vic41148.somn.feature.alarm.R.string.alarm_start_failed_action),
                     firePendingIntent
                 )

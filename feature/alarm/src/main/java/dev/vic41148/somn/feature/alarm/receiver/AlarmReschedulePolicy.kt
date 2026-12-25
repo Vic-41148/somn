@@ -15,6 +15,7 @@ package dev.vic41148.somn.feature.alarm.receiver
 object AlarmReschedulePolicy {
 
     val actions: Set<String> = setOf(
+        "android.intent.action.LOCKED_BOOT_COMPLETED",
         "android.intent.action.BOOT_COMPLETED",
         // Intent.ACTION_TIME_CHANGED's wire value is ACTION_TIME_SET.
         "android.intent.action.TIME_SET",

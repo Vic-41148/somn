@@ -17,6 +17,7 @@ class AlarmSchedulerImpl @Inject constructor(
             return
         }
 
+        DirectBootAlarmStore.save(context, alarm)
         AlarmReceiver.scheduleAlarm(
             context = context,
             alarmId = alarm.id,
@@ -30,6 +31,7 @@ class AlarmSchedulerImpl @Inject constructor(
     }
 
     override fun cancel(alarmId: Long) {
+        DirectBootAlarmStore.remove(context, alarmId)
         AlarmReceiver.cancelAlarm(context, alarmId)
         AlarmReceiver.cancelSnooze(context, alarmId)
     }
@@ -40,6 +42,10 @@ class AlarmSchedulerImpl @Inject constructor(
 
     override fun cancelAllSnoozes() {
         AlarmReceiver.cancelAllPendingSnoozes(context)
+    }
+
+    override fun clearDirectBootMirror() {
+        DirectBootAlarmStore.clearAll(context)
     }
 
     override fun rearmPendingSnoozes() {

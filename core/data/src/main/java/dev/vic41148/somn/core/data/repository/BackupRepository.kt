@@ -668,6 +668,7 @@ class BackupRepository @Inject constructor(
             Log.w(TAG, "Could not list alarms to cancel before restore (${e.javaClass.simpleName})")
         }
         runCatching { alarmScheduler.cancelAllSnoozes() }
+        runCatching { alarmScheduler.clearDirectBootMirror() }
     }
 
     /**

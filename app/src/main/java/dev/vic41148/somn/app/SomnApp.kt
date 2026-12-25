@@ -2,17 +2,24 @@ package dev.vic41148.somn.app
 
 import android.app.Activity
 import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
+import androidx.core.content.ContextCompat
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
 import dev.vic41148.somn.app.integration.UpdateIntegration
 import dev.vic41148.somn.core.data.backup.LocalBackupWorker
 import dev.vic41148.somn.core.data.retention.ClipRetentionWorker
 import dev.vic41148.somn.core.notifications.WeeklyReportGenerator
+import dev.vic41148.somn.feature.alarm.service.DirectBootAlarmStore
 import java.time.DayOfWeek
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -25,26 +32,32 @@ import kotlinx.coroutines.launch
 
 @HiltAndroidApp
 class SomnApp : Application(), Configuration.Provider {
+    // All CE-storage dependencies are injected lazily so a Direct Boot process start
+    // (LOCKED_BOOT_COMPLETED or an alarm ringing before first unlock) never opens Room,
+    // SQLCipher, DataStore, or WorkManager while Credential-Encrypted storage is locked (F-03).
     @Inject
-    lateinit var preferencesRepository: dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
+    lateinit var preferencesRepository: Lazy<dev.vic41148.somn.core.data.repository.SomnPreferencesRepository>
 
     @Inject
-    lateinit var workerFactory: HiltWorkerFactory
+    lateinit var workerFactory: Lazy<HiltWorkerFactory>
 
     @Inject
-    lateinit var updateIntegrations: Set<@JvmSuppressWildcards UpdateIntegration>
+    lateinit var updateIntegrations: Lazy<Set<@JvmSuppressWildcards UpdateIntegration>>
 
     @Inject
-    lateinit var windDownScheduler: dev.vic41148.somn.core.notifications.WindDownReminderScheduler
+    lateinit var windDownScheduler: Lazy<dev.vic41148.somn.core.notifications.WindDownReminderScheduler>
 
     @Inject
-    lateinit var alarmRepository: dev.vic41148.somn.core.data.repository.AlarmRepository
+    lateinit var alarmRepository: Lazy<dev.vic41148.somn.core.data.repository.AlarmRepository>
 
     @Inject
-    lateinit var alarmScheduler: dev.vic41148.somn.core.domain.repository.AlarmScheduler
+    lateinit var alarmScheduler: Lazy<dev.vic41148.somn.core.domain.repository.AlarmScheduler>
 
     @Inject
-    lateinit var healthConnectSync: dev.vic41148.somn.core.data.repository.HealthConnectSync
+    lateinit var healthConnectSync: Lazy<dev.vic41148.somn.core.data.repository.HealthConnectSync>
+
+    @Volatile
+    private var unlockedInitialized = false
 
     override fun onCreate() {
         super.onCreate()
@@ -70,6 +83,31 @@ class SomnApp : Application(), Configuration.Provider {
                     .build()
             )
         }
+        if (DirectBootAlarmStore.isUserUnlocked(this)) {
+            initializeUnlockedApp()
+        } else {
+            val unlockReceiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    if (Intent.ACTION_USER_UNLOCKED == intent.action) {
+                        runCatching { unregisterReceiver(this) }
+                        initializeUnlockedApp()
+                    }
+                }
+            }
+            ContextCompat.registerReceiver(
+                this,
+                unlockReceiver,
+                IntentFilter(Intent.ACTION_USER_UNLOCKED),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        }
+    }
+
+    private fun initializeUnlockedApp() {
+        synchronized(this) {
+            if (unlockedInitialized) return
+            unlockedInitialized = true
+        }
         // Zero-telemetry crash capture first: nothing leaves the device, the log just waits
         // in app-private storage until the user copies it out of Settings → About.
         dev.vic41148.somn.core.data.diagnostics.CrashLogStore.install(this)
@@ -79,7 +117,7 @@ class SomnApp : Application(), Configuration.Provider {
         // Wind-down nudge chain: no-op unless the toggle is on, recovers the
         // next fire after reboot or update without waiting for Settings.
         CoroutineScope(Dispatchers.IO).launch {
-            runCatching { windDownScheduler.schedule() }
+            runCatching { windDownScheduler.get().schedule() }
         }
         // Re-arm every enabled alarm on each cold start. Scheduling is idempotent
         // (PendingIntent request code = alarm id, FLAG_UPDATE_CURRENT), so this is cheap
@@ -88,18 +126,18 @@ class SomnApp : Application(), Configuration.Provider {
         // their triggers now match the restored data instead of whatever the old DB had.
         CoroutineScope(Dispatchers.IO).launch {
             runCatching {
-                alarmRepository.getEnabledAlarms().forEach { alarmScheduler.schedule(it) }
-                alarmScheduler.rearmPendingSnoozes()
+                alarmRepository.get().getEnabledAlarms().forEach { alarmScheduler.get().schedule(it) }
+                alarmScheduler.get().rearmPendingSnoozes()
             }
         }
         // One-time upgrade: seal any still-plaintext sensitive prefs (v0.1.2 installs).
         // Fire-and-forget on IO, reads tolerate both forms until it lands.
         CoroutineScope(Dispatchers.IO).launch {
-            runCatching { preferencesRepository.migrateSensitivePrefsToEncrypted() }
+            runCatching { preferencesRepository.get().migrateSensitivePrefsToEncrypted() }
         }
         // Channel-scoped integrations (in-app updater scheduling on standalone builds, no-op on
         // store). Called after the base scheduling so we stay independent of app startup order.
-        updateIntegrations.forEach { it.onAppCreated(this) }
+        updateIntegrations.get().forEach { it.onAppCreated(this) }
         // PR 2: the database is the Health Connect queue, so every return to the foreground
         // retries whatever earlier completions could not reach (background stops, failed
         // writes). The sync mutex serializes passes; with nothing pending it is one query.
@@ -110,9 +148,9 @@ class SomnApp : Application(), Configuration.Provider {
         private var startedActivities = 0
 
         override fun onActivityStarted(activity: Activity) {
-            if (++startedActivities == 1) {
+            if (++startedActivities == 1 && DirectBootAlarmStore.isUserUnlocked(this@SomnApp)) {
                 CoroutineScope(Dispatchers.IO).launch {
-                    runCatching { healthConnectSync.syncPending() }
+                    runCatching { healthConnectSync.get().syncPending() }
                 }
             }
         }
@@ -130,7 +168,7 @@ class SomnApp : Application(), Configuration.Provider {
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
-            .setWorkerFactory(workerFactory)
+            .setWorkerFactory(workerFactory.get())
             .build()
 
     private fun scheduleWeeklyReport() {

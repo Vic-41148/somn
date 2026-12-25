@@ -69,6 +69,7 @@ class SleepRepository @Inject constructor(
             runCatching { scheduler.cancel(id) }
         }
         runCatching { scheduler.cancelAllSnoozes() }
+        runCatching { scheduler.clearDirectBootMirror() }
     }
 
     // --- Sessions ---

@@ -47,8 +47,9 @@ import kotlinx.coroutines.flow.first
 @AndroidEntryPoint
 class AlarmActivity : AppCompatActivity() {
 
+    // Lazy so an alarm ringing during Direct Boot never opens CE DataStore before unlock (F-03).
     @javax.inject.Inject
-    lateinit var preferencesRepository: dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
+    lateinit var preferencesRepository: dagger.Lazy<dev.vic41148.somn.core.data.repository.SomnPreferencesRepository>
 
     private var currentTask: dev.vic41148.somn.feature.alarm.captcha.CaptchaTask? = null
 
@@ -94,18 +95,19 @@ class AlarmActivity : AppCompatActivity() {
                 var clockUse24h by remember { mutableStateOf(true) }
 
                 LaunchedEffect(Unit) {
-                    // Per-alarm captcha wins. "NONE" falls back to the global Settings preference.
-                    // The service publishes the per-alarm type (Alarm.captchaType -> receiver ->
-                    // intent extra) before isAlarmFiring goes true, so it is always populated by
-                    // the time this screen opens.
+                    val unlocked = dev.vic41148.somn.feature.alarm.service.DirectBootAlarmStore
+                        .isUserUnlocked(this@AlarmActivity)
                     val perAlarmType = AlarmService.currentCaptchaType.first()
-                    val globalTaskId = preferencesRepository.selectedCaptchaTaskId.first()
-                    val qrValue = preferencesRepository.qrCodeValue.first()
-                    // FEATURE_NFC alone is not enough: with the NFC radio off no tag
-                    // can be delivered, so the NFC captcha would be unsolvable and
-                    // Dismiss would stay locked. Same for a QR captcha whose camera
-                    // permission was revoked. Both checks fall back to a solvable
-                    // task (math last) so the alarm can always be dismissed.
+                    val globalTaskId = if (unlocked) {
+                        preferencesRepository.get().selectedCaptchaTaskId.first()
+                    } else {
+                        "math"
+                    }
+                    val qrValue = if (unlocked) {
+                        preferencesRepository.get().qrCodeValue.first()
+                    } else {
+                        null
+                    }
                     val nfcAvailable = CaptchaTaskRegistry.isNfcUsable(this@AlarmActivity)
                     val qrCameraAvailable =
                         CaptchaTaskRegistry.isQrCameraAvailable(this@AlarmActivity)
@@ -114,13 +116,15 @@ class AlarmActivity : AppCompatActivity() {
                     )
                     currentTask = task
                     loadedTask = task
-                    clockUse24h = resolve24h(
-                        preferencesRepository.timeFormatPreference.first(),
-                        resources.configuration.locales[0],
+                    clockUse24h = if (unlocked) {
+                        resolve24h(
+                            preferencesRepository.get().timeFormatPreference.first(),
+                            resources.configuration.locales[0],
+                            DateFormat.is24HourFormat(this@AlarmActivity)
+                        )
+                    } else {
                         DateFormat.is24HourFormat(this@AlarmActivity)
-                    )
-                    // The task resolves after onResume, so refresh dispatch here too:
-                    // an NFC alarm gets foreground dispatch once its task is known.
+                    }
                     this@AlarmActivity.refreshNfcForegroundDispatch()
                     taskReady = true
                 }
