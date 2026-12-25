@@ -694,6 +694,36 @@ class BackupRestoreInstrumentedTest {
         Unit
     }
 
+    @Test
+    fun migrationSwapReportsFailureAndKeepsOriginalWhenRenameCannotReplaceTarget() {
+        // F-D2: when the verified copy cannot be renamed over the target (here the
+        // target path is a non-empty directory, so rename must fail), the swap must
+        // report failure, leave the original untouched, and remove the tmp copy —
+        // never report success while nothing was swapped.
+        val dir = File(context.cacheDir, "migration-swap-test").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val target = File(dir, "sleep_tracker.db").apply {
+            mkdirs()
+            File(this, "child").writeText("original")
+        }
+        val tmp = File(dir, "sleep_tracker.db.migrating")
+            .apply { writeBytes(byteArrayOf(1, 2, 3)) }
+
+        var failure: IllegalStateException? = null
+        try {
+            keyManager.installMigrationCopy(tmp, target)
+        } catch (e: IllegalStateException) {
+            failure = e
+        }
+
+        assertThat(failure).isNotNull()
+        assertThat(File(target, "child").exists()).isTrue()
+        assertThat(tmp.exists()).isFalse()
+        dir.deleteRecursively()
+    }
+
     private fun schemaFixture(name: String, version: Int, withRequiredTables: Boolean): File {
         val fixture = File(context.cacheDir, name)
         if (fixture.exists()) fixture.delete()

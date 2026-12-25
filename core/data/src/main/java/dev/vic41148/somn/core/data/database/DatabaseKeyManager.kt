@@ -304,16 +304,26 @@ class DatabaseKeyManager @Inject constructor(
             tmp.delete()
             error("Plaintext DB migration produced no encrypted output; original kept.")
         }
-        // Rename over the original without deleting it first (F-D2): renameTo replaces
-        // an existing file in this directory, and if the rename fails the verified tmp
-        // is removed with the plaintext original exactly where it was — never a
-        // deleted-original/failed-rename window that strands the only copy.
-        if (!tmp.renameTo(db)) {
-            tmp.delete()
-            error("Plaintext DB migration could not move the encrypted copy into place; original kept.")
-        }
+        installMigrationCopy(tmp, db)
         listOf("-wal", "-shm", "-journal").forEach { suffix ->
             File(db.parent, "${db.name}$suffix").delete()
+        }
+    }
+
+    /**
+     * Swaps a verified migration copy [tmp] into place at [target]. Extracted as a
+     * seam so the rename-failure contract (F-D2) is testable: on failure this must
+     * throw with the original untouched and the tmp copy removed.
+     */
+    internal fun installMigrationCopy(tmp: File, target: File) {
+        // Rename over the original without deleting it first (F-D2): renameTo replaces
+        // an existing file in this directory, and if the rename fails the verified tmp
+        // is removed with the original exactly where it was — never a
+        // deleted-original/failed-rename window that strands the only copy, and never
+        // success reported for a swap that did not happen.
+        if (!tmp.renameTo(target)) {
+            tmp.delete()
+            error("Plaintext DB migration could not move the encrypted copy into place; original kept.")
         }
     }
 
