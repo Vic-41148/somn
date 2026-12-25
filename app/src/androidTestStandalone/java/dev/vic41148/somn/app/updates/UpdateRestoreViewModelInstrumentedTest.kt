@@ -152,6 +152,29 @@ class UpdateRestoreViewModelInstrumentedTest {
         Unit
     }
 
+    @Test
+    fun promptIsNotOfferedWhenDatabaseHasAlarmsButNoSessions() = runBlocking {
+        // The prompt has no safety-copy destination picker, so offering a restore
+        // over a database that holds alarms/tags (but no sessions) dead-ends in
+        // NeedsSafetyCopyDestination. The offer must be suppressed entirely.
+        database.alarmDao().insert(
+            dev.vic41148.somn.core.data.database.entity.AlarmEntity(
+                hour = 7, minute = 0, label = "alarm only", isEnabled = true
+            )
+        )
+        val dir = File(context.filesDir, "update_backups").apply { mkdirs() }
+        File(dir, "somn-preupdate-20261225-120000.db").writeBytes(byteArrayOf(1, 2, 3))
+
+        viewModel.checkForBackup()
+        val deadline = System.currentTimeMillis() + 3_000
+        while (System.currentTimeMillis() < deadline) {
+            instrumentation.runOnMainSync { }
+            delay(50)
+        }
+        assertThat(viewModel.offer.value).isNull()
+        Unit
+    }
+
     private suspend fun insertMarkerAndEncryptedSnapshot(snapshot: File, passphrase: String) {
         database.sleepSessionDao().insert(
             SleepSessionEntity(

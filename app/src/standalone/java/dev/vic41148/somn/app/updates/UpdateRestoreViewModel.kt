@@ -108,7 +108,12 @@ class UpdateRestoreViewModel @Inject constructor(
         started = true
         viewModelScope.launch {
             if (preferencesRepository.updateRestorePromptShown.first()) return@launch
-            val nowHasData = sleepRepository.getRecentSessions(1).isNotEmpty()
+            // Any user data — not just sessions — suppresses the offer: this prompt
+            // has no safety-copy destination picker, so restoring over alarms/tags
+            // would dead-end in NeedsSafetyCopyDestination. A failed probe counts
+            // as "has data" (never offer over a database we could not inspect).
+            val nowHasData = runCatching { backupRepository.hasUserData() }
+                .getOrDefault(true)
             if (nowHasData) return@launch
             val backup = updateBackupStore.findLatestPreUpdateBackup() ?: return@launch
             _offer.value = RestoreOffer(backup.name, backup.file)

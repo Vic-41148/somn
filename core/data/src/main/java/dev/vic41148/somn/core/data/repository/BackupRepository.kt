@@ -249,7 +249,7 @@ class BackupRepository @Inject constructor(
      * fresh install, so counting it would make this check never fire after onboarding.
      * When the check itself fails, assume there is data: skipping a real backup is worse.
      */
-    internal suspend fun hasUserData(): Boolean = withContext(Dispatchers.IO) {
+    suspend fun hasUserData(): Boolean = withContext(Dispatchers.IO) {
         try {
             val db = database.openHelper.writableDatabase
             keyManager.knownTables
