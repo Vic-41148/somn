@@ -27,7 +27,6 @@ the tag — keep section headers unique and tag-containing (for example
 - **A following alarm can't be switched off by the previous one's dismiss.** Dismissing an alarm suspended while reading settings; an alarm starting on the same service in that window could be stopped by the stale dismiss. Dismissals now carry the episode they belong to and stand down if a newer alarm has taken over.
 - **Internal only:** restore and delete-everything now run under the same lock as backup writes, and a failed database probe is reported as a backup failure instead of being mistaken for an empty database (no user-facing change).
 - **Internal only:** the backup taken before an update now passes a full integrity check before any older backup is replaced, and snapshot writing takes the same lock as other backups (no user-facing change).
-- **Internal only — recorded follow-ups, deliberately not fixed in this round:** a failed delete of the visible Downloads mirror after a reinstall is currently swallowed, so a mirror can theoretically survive "Delete everything" and be offered again; the restore column check has no automated sync test against the database schema and one must land before the next schema version; a backup holds its lock for the whole written-file read-back with no timeout, so a stalled backup folder can make a restore or wipe wait indefinitely; and alarm dismissals dropped as stale are not logged. None has a known user-visible trigger today.
 
 ## Somn v0.2.4 — bugfix release
 
