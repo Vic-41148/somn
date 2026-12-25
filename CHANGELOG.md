@@ -19,6 +19,7 @@ the tag — keep section headers unique and tag-containing (for example
 - **Database trouble no longer destroys the database or its key.** Any failure opening the database used to move it aside under a name no file picker can reach, delete its key, and start over with a fresh empty database. Both files are now left untouched so the data stays recoverable, the old-plaintext upgrade swaps in its verified encrypted copy without deleting the original first, and the post-update restore prompt now appears only after the app lock is unlocked.
 - **"Delete everything" actually deletes everything on this device.** It used to delete your recordings first and then fail before clearing any data, leaving rows pointing at missing files. Alarms are now switched off first so none stay armed, the tables are cleared, and only then are recordings — including ones no longer referenced by any session — and backup copies held in app storage (the pre-update snapshot, staging files) removed. Copies you keep outside the app, in your chosen backup folder or on your server, are untouched.
 - **Releases now run the tests before signing anything.** A tagged release first runs the full unit-test suites and the backup/restore emulator suite; building, signing, and publishing only start when they pass.
+- **Internal lint cleanup** in the sleep-stage chart summary (no user-facing change), so the full lintDebug run is green again.
 
 ## Somn v0.2.4 — bugfix release
 
