@@ -1,40 +1,37 @@
 package dev.vic41148.somn.app.updates
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dev.vic41148.somn.core.data.backup.MAX_CSV_IMPORT_BYTES
-import dev.vic41148.somn.core.data.backup.readBoundedText
+import dev.vic41148.somn.core.data.backup.PreUpdateBackupFiles
+import dev.vic41148.somn.core.data.repository.BackupRepository
 import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.data.update.UpdateBackupStore
 import dev.vic41148.somn.core.domain.haptic.HapticsManager
-import dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase
-import dev.vic41148.somn.core.domain.usecase.ImportSleepAsAndroidUseCase
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.zip.ZipFile
 import javax.inject.Inject
 
 /**
- * The post-update/reinstall "we found a backup from before" prompt. After a version change or a
- * downgrade the database is empty, this VM checks for the pre-update backup the UpdateBackupStore
- * mirrored to user-visible storage, and offers to replay it through the standard Sleep-as-Android
- * CSV import. Shown once per install (Prefs flag), answering revokes the offer forever.
+ * The post-update/reinstall "we found a backup from before" prompt. The pre-update
+ * backup is a real portable database snapshot, restored through the standard
+ * database restore (F-U1). The backup file is deleted only after a verified
+ * successful restore: declining ("Not now", dismiss, Back) or a failed restore
+ * keeps it for the next launch (F-U2/F-U3). The prompt-shown flag is set only on
+ * success, so answers are never recorded over a still-needed backup.
  */
 @HiltViewModel
 class UpdateRestoreViewModel @Inject constructor(
     private val preferencesRepository: SomnPreferencesRepository,
     private val updateBackupStore: UpdateBackupStore,
     private val sleepRepository: SleepRepository,
-    private val importSleepAsAndroid: ImportSleepAsAndroidUseCase,
-    private val calculateScore: CalculateSleepScoreUseCase,
+    private val backupRepository: BackupRepository,
     private val hapticsManager: HapticsManager
 ) : ViewModel() {
 
@@ -48,6 +45,14 @@ class UpdateRestoreViewModel @Inject constructor(
 
     private val _resultMessage = MutableStateFlow<String?>(null)
     val resultMessage: StateFlow<String?> = _resultMessage.asStateFlow()
+
+    /** True when the offered backup is encrypted and no stored key can open it yet. */
+    private val _needsPassphrase = MutableStateFlow(false)
+    val needsPassphrase: StateFlow<Boolean> = _needsPassphrase.asStateFlow()
+
+    /** True after a swap (or a failure past the close) that requires a process restart. */
+    private val _restartRequired = MutableStateFlow(false)
+    val restartRequired: StateFlow<Boolean> = _restartRequired.asStateFlow()
 
     private var started = false
 
@@ -63,70 +68,69 @@ class UpdateRestoreViewModel @Inject constructor(
         }
     }
 
-    fun restore(offer: RestoreOffer) {
+    fun restore(offer: RestoreOffer, enteredPassphrase: String? = null) {
         if (_restoring.value) return
         _restoring.value = true
         viewModelScope.launch {
-            val result = runCatching { doRestore(offer) }
-            _restoring.value = false
-            _resultMessage.value = result.fold(
-                onSuccess = { imported ->
-                    hapticsManager.backgroundComplete()
-                    if (imported == 1) "Restored 1 session from ${offer.name}."
-                    else "Restored $imported sessions from ${offer.name}."
-                },
-                onFailure = {
-                    hapticsManager.reject()
-                    "Restore failed: ${it.message}"
-                }
+            val encrypted = offer.file.name.endsWith(".enc", ignoreCase = true)
+            val effectivePassphrase = enteredPassphrase?.takeIf { it.isNotBlank() }
+                ?: preferencesRepository.getBackupPassphrase()?.takeIf { it.isNotBlank() }
+            if (encrypted && effectivePassphrase.isNullOrBlank()) {
+                _needsPassphrase.value = true
+                _restoring.value = false
+                return@launch
+            }
+            _needsPassphrase.value = false
+            val result = backupRepository.restoreDatabase(
+                Uri.fromFile(offer.file),
+                if (encrypted) effectivePassphrase else null
             )
-            preferencesRepository.updateUpdateRestorePromptShown(true)
-            _offer.value = null
-            offer.file.delete()
+            _restoring.value = false
+            when (result) {
+                is BackupRepository.RestoreResult.SuccessRestartRequired -> {
+                    hapticsManager.backgroundComplete()
+                    if (PreUpdateBackupFiles.shouldDeleteAfterRestore(restored = true)) {
+                        offer.file.delete()
+                    }
+                    preferencesRepository.updateUpdateRestorePromptShown(true)
+                    _offer.value = null
+                    _restartRequired.value = true
+                    _resultMessage.value =
+                        "Restored from ${offer.name}. Restart Somn to load the restored data."
+                }
+                BackupRepository.RestoreResult.NeedsSafetyCopyDestination -> {
+                    hapticsManager.reject()
+                    _offer.value = null
+                    _resultMessage.value =
+                        "Nothing was restored: Somn needs somewhere to save a safety " +
+                            "copy of the current data first. Your backup is kept."
+                }
+                is BackupRepository.RestoreResult.Failure -> {
+                    hapticsManager.reject()
+                    _restartRequired.value = result.databaseClosed
+                    _offer.value = null
+                    _resultMessage.value = buildString {
+                        append("Restore failed: ${result.message}")
+                        append(
+                            if (result.databaseClosed) {
+                                " Somn must restart before your data loads safely."
+                            } else {
+                                " Nothing was restored; the backup is kept."
+                            }
+                        )
+                    }
+                }
+            }
         }
     }
 
+    /** "Not now", dismiss, and Back all defer: the file is kept and the prompt may return. */
     fun decline() {
-        // Capture before nulling: reading _offer inside the coroutine after clearing it
-        // always saw null, so the declined backup file was never deleted.
-        val declinedFile = _offer.value?.file
         _offer.value = null
-        viewModelScope.launch {
-            preferencesRepository.updateUpdateRestorePromptShown(true)
-            declinedFile?.delete()
-        }
+        _needsPassphrase.value = false
     }
 
     fun dismissResult() {
         _resultMessage.value = null
-    }
-
-    private suspend fun doRestore(offer: RestoreOffer): Int = withContext(Dispatchers.IO) {
-        val csv = when {
-            offer.file.name.endsWith(".zip", ignoreCase = true) -> {
-                ZipFile(offer.file).use { zip ->
-                    val entry = zip.getEntry("somn_export.csv") ?: error("Backup contains no somn_export.csv")
-                    zip.getInputStream(entry).readBoundedText(MAX_CSV_IMPORT_BYTES, Charsets.UTF_8)
-                }
-            }
-            else -> offer.file.inputStream().readBoundedText(MAX_CSV_IMPORT_BYTES, Charsets.UTF_8)
-        }
-        val result = importSleepAsAndroid(csv)
-        val scored = result.sessions.map { session ->
-            session.copy(sleepScore = calculateScore(session).totalScore)
-        }
-        var count = 0
-        sleepRepository.inTransaction {
-            for (session in scored) {
-                val newId = sleepRepository.createSession(
-                    session.startTimeMillis,
-                    session.timezoneId,
-                    session.sessionType
-                )
-                sleepRepository.completeSession(session.copy(id = newId))
-                count++
-            }
-        }
-        count
     }
 }

@@ -62,12 +62,18 @@ class DatabaseKeyManager @Inject constructor(
         migratePlaintextIfNeeded(key)
         val db = dbFile()
         if (db.exists() && !isPlaintextSQLite(db) && !isEncryptedSQLite(db, key)) {
-            // Encrypted DB whose key is lost (e.g. data restored without the key file):
-            // unrecoverable by definition. Quarantine it and start fresh rather than
-            // crash-looping on open.
-            db.renameTo(File(db.parent, "${db.name}.unreadable-${System.currentTimeMillis()}"))
-            keyFile().delete()
-            return getOrCreatePassphrase()
+            // The probe failed to open the database with the stored key. That says
+            // nothing about which side is wrong — the error could be a lost key, a
+            // corrupt file, disk I/O, or a transient native failure — so neither the
+            // database nor the key file is touched (F-D1). Room's open surfaces the
+            // real error with both files intact for recovery, instead of silently
+            // quarantining the data under an unreachable name, deleting a possibly
+            // correct key, and starting over with a fresh empty database.
+            Log.e(
+                TAG,
+                "Database could not be opened with the stored key; " +
+                    "database and key left untouched."
+            )
         }
         return key
     }
@@ -298,8 +304,14 @@ class DatabaseKeyManager @Inject constructor(
             tmp.delete()
             error("Plaintext DB migration produced no encrypted output; original kept.")
         }
-        db.delete()
-        tmp.renameTo(db)
+        // Rename over the original without deleting it first (F-D2): renameTo replaces
+        // an existing file in this directory, and if the rename fails the verified tmp
+        // is removed with the plaintext original exactly where it was — never a
+        // deleted-original/failed-rename window that strands the only copy.
+        if (!tmp.renameTo(db)) {
+            tmp.delete()
+            error("Plaintext DB migration could not move the encrypted copy into place; original kept.")
+        }
         listOf("-wal", "-shm", "-journal").forEach { suffix ->
             File(db.parent, "${db.name}$suffix").delete()
         }

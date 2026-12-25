@@ -319,7 +319,7 @@ fun DataExportBackupScreen(
                             }
                         },
                         confirmButton = {
-                            TextButton(onClick = { viewModel.dismissRecoveryKey() }) {
+                            TextButton(onClick = { viewModel.confirmRecoveryKey() }) {
                                 Text("I saved it")
                             }
                         },

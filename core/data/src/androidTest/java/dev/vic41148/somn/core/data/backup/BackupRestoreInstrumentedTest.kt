@@ -26,6 +26,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -441,6 +442,129 @@ class BackupRestoreInstrumentedTest {
             .get(15, TimeUnit.SECONDS)
         assertThat(infos).isNotEmpty()
         workManager.cancelUniqueWork(BackupRepository.DISMISS_BACKUP_WORK_NAME).result.get(15, TimeUnit.SECONDS)
+    }
+
+    @Test
+    fun forcedDatabaseOpenErrorLeavesDatabaseAndKeyUntouched() {
+        // F-D1: any open failure used to quarantine the database under an
+        // unreachable name and delete the (possibly correct) key, then start
+        // over with a fresh empty database. A forced error must leave both
+        // the database file and the key file exactly as they were.
+        runBlocking {
+            insertMarkerSession()
+            repository.checkpointWal()
+        }
+        val originalKey = keyManager.getOrCreatePassphrase()
+        val keyFile = File(context.filesDir, "db_key.bin")
+        val keyBytesBefore = keyFile.readBytes()
+        val dbFile = repository.databaseFile()
+        runCatching { database.close() }
+        val corrupted = dbFile.readBytes().also { bytes ->
+            for (i in 0 until minOf(32, bytes.size)) bytes[i] = 0xFF.toByte()
+        }
+        dbFile.writeBytes(corrupted)
+
+        val resultKey = keyManager.getOrCreatePassphrase()
+
+        assertThat(resultKey).isEqualTo(originalKey)
+        assertThat(keyFile.readBytes()).isEqualTo(keyBytesBefore)
+        assertThat(dbFile.readBytes()).isEqualTo(corrupted)
+        assertThat(
+            dbFile.parentFile?.listFiles()?.any { it.name.contains("unreadable") } == true
+        ).isFalse()
+    }
+
+    @Test
+    fun plaintextDatabaseMigratesToEncryptedWithRowsIntact() {
+        // F-D2: the one-time plaintext upgrade must swap the verified encrypted copy
+        // in without deleting the plaintext original first, and leave no residue.
+        runCatching { database.close() }
+        deleteDatabaseFiles()
+        File(context.filesDir, "db_key.bin").delete()
+        val dbFile = repository.databaseFile()
+        dbFile.parentFile?.mkdirs()
+        SQLiteDatabase.openOrCreateDatabase(dbFile.path, null).use { raw ->
+            raw.execSQL(
+                "CREATE TABLE sleep_sessions (id INTEGER PRIMARY KEY, startTimeMillis INTEGER)"
+            )
+            raw.execSQL("INSERT INTO sleep_sessions (startTimeMillis) VALUES ($markerStart)")
+            raw.execSQL("PRAGMA user_version = ${SleepDatabase.SCHEMA_VERSION}")
+        }
+
+        val key = keyManager.getOrCreatePassphrase()
+
+        assertThat(header(dbFile)).isNotEqualTo(
+            "SQLite format 3".toByteArray(Charsets.US_ASCII) + 0x00.toByte()
+        )
+        assertThat(keyManager.isEncryptedSQLite(dbFile, key)).isTrue()
+        assertThat(File("${dbFile.path}.migrating").exists()).isFalse()
+        assertThat(markerRowsIn(dbFile)).isEqualTo(1)
+    }
+
+    @Test
+    fun verifiedSnapshotInstallKeepsPreviousBackupWhenNewOneIsInvalid() {
+        // F-U4: a new pre-update backup must be verified before the previous one is
+        // replaced — never delete the good backup first and copy afterwards.
+        val dir = File(context.cacheDir, "preupdate-test").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val sqliteHeader = "SQLite format 3".toByteArray(Charsets.US_ASCII) + 0x00.toByte()
+        val previous = File(dir, "somn-preupdate-20260101-000000.db")
+            .apply { writeBytes(sqliteHeader + byteArrayOf(1, 2, 3)) }
+        val invalidSource = File(context.cacheDir, "backup-test-invalid-snapshot.db")
+            .apply { writeBytes(ByteArray(0)) }
+
+        var threw = false
+        try {
+            PreUpdateBackupFiles.installVerifiedSnapshot(
+                dir, invalidSource, "somn-preupdate-20261225-120000.db"
+            )
+        } catch (e: IOException) {
+            threw = true
+        }
+        assertThat(threw).isTrue()
+        assertThat(previous.exists()).isTrue()
+
+        val validSource = File(context.cacheDir, "backup-test-valid-snapshot.db")
+            .apply { writeBytes(sqliteHeader + byteArrayOf(4, 5, 6)) }
+        val installed = PreUpdateBackupFiles.installVerifiedSnapshot(
+            dir, validSource, "somn-preupdate-20261225-120000.db"
+        )
+        assertThat(installed.exists()).isTrue()
+        assertThat(previous.exists()).isFalse()
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun preUpdateSnapshotRestoresTheSameSessions() = runBlocking {
+        insertMarkerSession()
+        repository.checkpointWal()
+        val dest = File(context.cacheDir, "backup-test-preupdate.db")
+        if (dest.exists()) dest.delete()
+
+        assertThat(repository.writePreUpdateSnapshot(dest)).isTrue()
+        assertThat(header(dest))
+            .isEqualTo("SQLite format 3".toByteArray(Charsets.US_ASCII) + 0x00.toByte())
+
+        database.clearAllTables()
+        repository.checkpointWal()
+        assertThat(markerRowsIn(repository.databaseFile())).isEqualTo(0)
+
+        val result = repository.restoreDatabase(Uri.fromFile(dest), passphrase = null)
+
+        assertThat(result)
+            .isInstanceOf(BackupRepository.RestoreResult.SuccessRestartRequired::class.java)
+        assertThat(markerRowsIn(repository.databaseFile())).isEqualTo(1)
+    }
+
+    @Test
+    fun preUpdateSnapshotWritesNothingForAnEmptyDatabase() = runBlocking {
+        val dest = File(context.cacheDir, "backup-test-preupdate-empty.db")
+        if (dest.exists()) dest.delete()
+
+        assertThat(repository.writePreUpdateSnapshot(dest)).isFalse()
+        assertThat(dest.exists()).isFalse()
     }
 
     private fun schemaFixture(name: String, version: Int, withRequiredTables: Boolean): File {

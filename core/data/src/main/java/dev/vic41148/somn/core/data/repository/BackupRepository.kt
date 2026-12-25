@@ -536,6 +536,39 @@ class BackupRepository @Inject constructor(
     }
 
     /**
+     * Writes the mandatory pre-update snapshot: a real portable database copy at
+     * [dest] (plaintext, staged in app-private storage by the caller), restorable
+     * through [restoreDatabase] so a post-update restore brings back exactly what
+     * was there. Returns false — writing nothing — when the database holds no user
+     * data, and false (with [dest] absent or untouched) when the export cannot be
+     * verified. The stage-then-rename avoids leaving a partial file at [dest].
+     */
+    suspend fun writePreUpdateSnapshot(dest: File): Boolean = withContext(Dispatchers.IO) {
+        if (!hasUserData()) return@withContext false
+        val staged = File(dest.parentFile, "${dest.name}.writing")
+        try {
+            exportDecryptedDatabase(staged)
+            if (!looksLikeSqlite(staged)) {
+                staged.delete()
+                Log.e(TAG, "Pre-update snapshot failed verification; nothing written.")
+                return@withContext false
+            }
+            dest.parentFile?.mkdirs()
+            if (!staged.renameTo(dest)) {
+                staged.copyTo(dest, overwrite = true)
+                staged.delete()
+            }
+            dest.exists() && dest.length() > 0L
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Pre-update snapshot failed (${e.javaClass.simpleName})", e)
+            staged.delete()
+            false
+        }
+    }
+
+    /**
      * Writes a portable, recovery-key-encrypted snapshot of the database to [dest].
      *
      * The plaintext export is staged in cache and removed on every path. Callers must use this

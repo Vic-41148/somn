@@ -102,6 +102,36 @@ internal class PendingRestoreRetry {
     }
 }
 
+/**
+ * F-B4: a freshly generated recovery key awaiting the user's confirmation. It is
+ * shown once but NOT persisted as the active passphrase until the user confirms
+ * saving it ([takeForActivation]); dismissing the dialog ([abandon]) discards it
+ * and leaves any existing key active, so a stray tap can no longer strand every
+ * future backup behind a key nobody holds.
+ */
+internal class PendingRecoveryKey {
+
+    private var key: String? = null
+
+    val hasPending: Boolean get() = key != null
+
+    fun offer(newKey: String) {
+        key = newKey
+    }
+
+    fun peek(): String? = key
+
+    fun takeForActivation(): String? {
+        val pending = key
+        key = null
+        return pending
+    }
+
+    fun abandon() {
+        key = null
+    }
+}
+
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val sleepRepository: SleepRepository,
@@ -127,6 +157,9 @@ class SettingsViewModel @Inject constructor(
      */
     private val _newRecoveryKey = MutableStateFlow<String?>(null)
     val newRecoveryKey: StateFlow<String?> = _newRecoveryKey.asStateFlow()
+
+    /** Generated-but-unconfirmed key (F-B4); persisted only via confirm/save-to-file. */
+    private val pendingRecoveryKey = PendingRecoveryKey()
 
     /** Set once a restore replaced the database and the process needs restarting. */
     private val _restartRequired = MutableStateFlow(false)
@@ -734,13 +767,16 @@ class SettingsViewModel @Inject constructor(
     }
 
     /**
-     * Generates a recovery key, stores it, and surfaces it once for the user to record. Replacing an
-     * existing key leaves older backups readable only by the old key, so the UI must confirm first.
+     * Generates a recovery key and surfaces it once for the user to record. It is
+     * deliberately NOT stored yet (F-B4): [confirmRecoveryKey] persists it only
+     * after the user confirms they saved it, so dismissing the dialog leaves any
+     * existing key active. Replacing an existing key leaves older backups readable
+     * only by the old key, so the UI must confirm first.
      */
     fun generateRecoveryKey() {
         viewModelScope.launch {
             val key = portableCrypto.generateRecoveryKey()
-            preferencesRepository.updateBackupPassphrase(key)
+            pendingRecoveryKey.offer(key)
             _newRecoveryKey.value = key
         }
     }
@@ -768,7 +804,19 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    /** The user confirmed they saved the shown key: it becomes the active passphrase (F-B4). */
+    fun confirmRecoveryKey() {
+        val key = pendingRecoveryKey.takeForActivation() ?: return
+        _newRecoveryKey.value = null
+        viewModelScope.launch {
+            preferencesRepository.updateBackupPassphrase(key)
+            _exportStatus.value = "Recovery key saved"
+        }
+    }
+
+    /** Dialog dismissed without saving: the pending key is abandoned, nothing stored (F-B4). */
     fun dismissRecoveryKey() {
+        pendingRecoveryKey.abandon()
         _newRecoveryKey.value = null
     }
 
@@ -809,7 +857,10 @@ class SettingsViewModel @Inject constructor(
      * open encrypted backups; until now it existed only on screen (K/F10).
      */
     fun saveRecoveryKeyToFile(context: Context, uri: android.net.Uri) {
-        val key = _newRecoveryKey.value ?: return
+        val key = pendingRecoveryKey.peek() ?: run {
+            _exportStatus.value = "Recovery key is no longer available. Generate a new one."
+            return
+        }
         viewModelScope.launch(Dispatchers.IO) {
             val text = buildString {
                 appendLine("Somn recovery key")
@@ -826,6 +877,13 @@ class SettingsViewModel @Inject constructor(
             } catch (e: Exception) {
                 android.util.Log.e("SettingsViewModel", "Failed to write recovery key file", e)
                 false
+            }
+            if (ok) {
+                // Saved to file: only now does the key become the active passphrase (F-B4).
+                pendingRecoveryKey.takeForActivation()?.let { activated ->
+                    preferencesRepository.updateBackupPassphrase(activated)
+                }
+                _newRecoveryKey.value = null
             }
             _exportStatus.value = if (ok) {
                 "Recovery key saved to file"
