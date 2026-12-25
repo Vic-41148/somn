@@ -490,12 +490,11 @@ class AlarmService : Service() {
         _wakeConfirmDeadlineMillis.value = null
         stopAlarm()
         stopForeground(STOP_FOREGROUND_REMOVE)
-        // A backup failure at dismiss must never crash the alarm flow (F-B8): the alarm
-        // is already stopped, so log it and finish. Workers surface their own retries.
-        runCatching { backupRepository.performSilentBackup() }
-            .onFailure { e ->
-                android.util.Log.e("AlarmService", "Backup after alarm dismiss failed", e)
-            }
+        // The backup runs as WorkManager work (F-S1): suspending here after leaving
+        // the foreground both risks a stale stopSelf() killing the next alarm's
+        // episode on this service instance, and loses the backup entirely if the
+        // process is killed while no longer foreground. Enqueue and stop now.
+        backupRepository.enqueueDismissBackup()
         stopSelf()
     }
 

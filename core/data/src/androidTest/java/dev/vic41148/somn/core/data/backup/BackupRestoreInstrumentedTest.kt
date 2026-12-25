@@ -3,6 +3,7 @@ package dev.vic41148.somn.core.data.backup
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import androidx.room.Room
+import androidx.work.WorkManager
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -25,6 +26,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 /**
  * On-device coverage for the backup/restore path. Robolectric does not reproduce real SQLite WAL
@@ -422,6 +424,23 @@ class BackupRestoreInstrumentedTest {
         assertThat(alarmScheduler.cancelledIds)
             .containsExactly(enabledId, disabledId)
         Unit
+    }
+
+    @Test
+    fun dismissBackupIsEnqueuedAsUniqueWork() {
+        // F-S1: the alarm-dismiss backup runs as WorkManager work so the ringing
+        // service can stop immediately instead of suspending after leaving the
+        // foreground (where a stale stopSelf could kill the next alarm's episode).
+        val workManager = WorkManager.getInstance(context)
+        workManager.cancelUniqueWork(BackupRepository.DISMISS_BACKUP_WORK_NAME).result.get(15, TimeUnit.SECONDS)
+
+        repository.enqueueDismissBackup()
+
+        val infos = workManager
+            .getWorkInfosForUniqueWork(BackupRepository.DISMISS_BACKUP_WORK_NAME)
+            .get(15, TimeUnit.SECONDS)
+        assertThat(infos).isNotEmpty()
+        workManager.cancelUniqueWork(BackupRepository.DISMISS_BACKUP_WORK_NAME).result.get(15, TimeUnit.SECONDS)
     }
 
     private fun schemaFixture(name: String, version: Int, withRequiredTables: Boolean): File {

@@ -10,7 +10,11 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.vic41148.somn.core.data.backup.BackupNaming
 import dev.vic41148.somn.core.data.backup.BoundedInputStream
 import dev.vic41148.somn.core.data.backup.PortableCrypto
+import dev.vic41148.somn.core.data.backup.LocalBackupWorker
 import dev.vic41148.somn.core.data.backup.RestoreSchemaValidator
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 import dev.vic41148.somn.core.data.database.SleepDatabase
 import dev.vic41148.somn.core.data.R
 import dev.vic41148.somn.core.domain.repository.AlarmScheduler
@@ -44,6 +48,9 @@ class BackupRepository @Inject constructor(
         const val MAX_RESTORE_BYTES = 256L * 1024 * 1024
 
         const val PREFS_BACKUP_NAME = "somn_prefs.preferences_pb"
+
+        /** Unique-work name for the alarm-dismiss backup (F-S1); distinct from the periodic job. */
+        const val DISMISS_BACKUP_WORK_NAME = "local_backup_dismiss"
 
         private const val PREFS_RELATIVE_PATH = "datastore/somn_prefs.preferences_pb"
 
@@ -93,6 +100,25 @@ class BackupRepository @Inject constructor(
 
     /** Serializes backup writes: alarm dismiss, daily worker, manual and NAS runs race otherwise. */
     private val backupMutex = Mutex()
+
+    /**
+     * Enqueues the post-alarm-dismiss backup as unique WorkManager work (F-S1) and
+     * returns immediately. KEEP means a backup already running is never cancelled;
+     * [backupMutex] serialises overlapping runs. Callers on a stopping service must
+     * not suspend waiting for the backup itself — see AlarmService.performFullDismiss.
+     */
+    fun enqueueDismissBackup() {
+        val request = OneTimeWorkRequestBuilder<LocalBackupWorker>().build()
+        try {
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                DISMISS_BACKUP_WORK_NAME,
+                ExistingWorkPolicy.KEEP,
+                request
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Could not enqueue dismiss backup (${e.javaClass.simpleName})", e)
+        }
+    }
 
     suspend fun performSilentBackup(): BackupResult = withContext(Dispatchers.IO) {
         // Every failure is a Failure result, never an exception (F-B8): callers include the
