@@ -1377,6 +1377,39 @@ class BackupRestoreInstrumentedTest {
         Unit
     }
 
+    @Test
+    fun backupExportFailureReturnsFailureInsteadOfThrowing() = runBlocking {
+        // B8 on the export path (RV-M6): with cacheDir gone, creating the plaintext
+        // export temp file throws BEFORE any document write — the provider-failure
+        // test above cannot reach this, because writeToDocumentTree catches its own
+        // errors. performSilentBackup must convert it to Failure, never throw into
+        // the alarm-dismiss caller.
+        val folder = File(context.filesDir, "b8-export-fake-saf").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        FakeDocumentsProvider.reset()
+        try {
+            clearBackupPreferences()
+            SomnPreferencesRepository(context, EncryptionUtils())
+                .updateBackupUri(grantFakeTree(folder).toString())
+            insertMarkerSession()
+            // A missing cacheDir is silently recreated by createTempFile; making it
+            // read-only makes temp creation throw IOException instead.
+            android.system.Os.chmod(context.cacheDir.absolutePath, 0x124)
+
+            val result = repository.performSilentBackup()
+            assertThat(result)
+                .isInstanceOf(BackupRepository.BackupResult.Failure::class.java)
+        } finally {
+            android.system.Os.chmod(context.cacheDir.absolutePath, 0x1ED)
+            context.cacheDir.mkdirs()
+            FakeDocumentsProvider.reset()
+            folder.deleteRecursively()
+        }
+        Unit
+    }
+
     private fun schemaFixture(name: String, version: Int, withRequiredTables: Boolean): File {
         val fixture = File(context.cacheDir, name)
         if (fixture.exists()) fixture.delete()

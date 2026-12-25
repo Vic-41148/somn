@@ -134,6 +134,9 @@ class UpdateRestoreViewModelInstrumentedTest {
         // future backups in plaintext behind a key nobody stored.
         assertThat(viewModel.restartRequired.value).isTrue()
         assertThat(preferences.getBackupPassphrase()).isEqualTo(enteredKey)
+        // Only a verified successful restore deletes the offer file (RV-M3 wiring:
+        // flipping shouldDeleteAfterRestore or dropping the delete fails this).
+        assertThat(snapshot.exists()).isFalse()
         Unit
     }
 
