@@ -86,11 +86,25 @@ class BackupNamingTest {
 
     @Test
     fun nasSnapshotNameCarriesInstallAndDate() {
-        assertThat(BackupNaming.nasSnapshotName(installId, today))
-            .isEqualTo("somn-backup-$installId-20261225.db.enc")
-        assertThat(BackupNaming.nasSnapshotName(otherInstallId, today))
-            .isNotEqualTo(BackupNaming.nasSnapshotName(installId, today))
-        assertThat(BackupNaming.nasSnapshotName(installId, today.plusDays(1)))
-            .isNotEqualTo(BackupNaming.nasSnapshotName(installId, today))
+        val noon = instantAt(LocalDateTime.of(2026, 12, 25, 12, 0, 0))
+        assertThat(BackupNaming.nasSnapshotName(installId, noon))
+            .isEqualTo("somn-backup-$installId-20261225-120000.db.enc")
+        assertThat(BackupNaming.nasSnapshotName(otherInstallId, noon))
+            .isNotEqualTo(BackupNaming.nasSnapshotName(installId, noon))
+        assertThat(BackupNaming.nasSnapshotName(installId, instantAt(today.plusDays(1).atTime(12, 0, 0))))
+            .isNotEqualTo(BackupNaming.nasSnapshotName(installId, noon))
+    }
+
+    @Test
+    fun nasSnapshotNameDiffersBetweenSyncsOnTheSameDay() {
+        // A second sync on the same day must not overwrite the first snapshot (F-B2):
+        // the name carries the time of day, not only the date.
+        val morning = instantAt(LocalDateTime.of(2026, 12, 25, 8, 0, 0))
+        val evening = instantAt(LocalDateTime.of(2026, 12, 25, 21, 30, 15))
+
+        assertThat(BackupNaming.nasSnapshotName(installId, evening))
+            .isEqualTo("somn-backup-$installId-20261225-213015.db.enc")
+        assertThat(BackupNaming.nasSnapshotName(installId, morning))
+            .isNotEqualTo(BackupNaming.nasSnapshotName(installId, evening))
     }
 }

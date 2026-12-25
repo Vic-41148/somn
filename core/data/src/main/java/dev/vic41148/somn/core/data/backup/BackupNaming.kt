@@ -34,12 +34,15 @@ internal object BackupNaming {
     }
 
     /**
-     * NAS snapshot base name for one install on one day:
-     * `somn-backup-<installId>-<yyyyMMdd>.db.enc`. A repeat sync on the same day from the
-     * same install replaces only that day's object; other days and other installs survive.
+     * NAS snapshot base name for one sync of one install:
+     * `somn-backup-<installId>-<yyyyMMdd-HHmmss>.db.enc`. The time of day is part of the
+     * name, so a second sync on the same day writes a new object instead of overwriting
+     * the first snapshot; other installs survive by their install ID (F-B2).
      */
-    fun nasSnapshotName(installId: String, date: LocalDate): String =
-        "somn-backup-$installId-${date.format(dateFormat)}.db.enc"
+    fun nasSnapshotName(installId: String, instant: Instant): String {
+        val local = LocalDateTime.ofInstant(instant, ZoneId.systemDefault())
+        return "somn-backup-$installId-${local.format(timestampFormat)}.db.enc"
+    }
 
     data class Parsed(val installId: String, val date: LocalDate, val timestamp: String)
 

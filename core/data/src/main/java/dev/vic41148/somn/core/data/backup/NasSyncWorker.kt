@@ -158,7 +158,7 @@ class NasSyncWorker @AssistedInject constructor(
                         backupRepository.writeEncryptedDatabaseSnapshot(staging, kek)
                         val installId = preferencesRepository.getOrCreateBackupInstallId()
                         val remoteName = "db/" + BackupNaming.nasSnapshotName(
-                            installId, java.time.LocalDate.now()
+                            installId, java.time.Instant.now()
                         )
                         val uploaded = staging.inputStream().use { encryptedStream ->
                             nasClient.upload(config, remoteName, encryptedStream, staging.length())
