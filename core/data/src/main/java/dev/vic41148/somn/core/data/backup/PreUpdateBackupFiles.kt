@@ -16,9 +16,6 @@ object PreUpdateBackupFiles {
 
     const val SNAPSHOT_PREFIX = "somn-preupdate-"
 
-    private val SQLITE_HEADER =
-        "SQLite format 3".toByteArray(Charsets.US_ASCII) + 0x00.toByte()
-
     fun isSnapshotName(name: String): Boolean =
         name.startsWith(SNAPSHOT_PREFIX) && (name.endsWith(".db") || name.endsWith(".db.enc"))
 
@@ -29,31 +26,24 @@ object PreUpdateBackupFiles {
     /** The backup file may be deleted only after a verified successful restore. */
     fun shouldDeleteAfterRestore(restored: Boolean): Boolean = restored
 
-    /** True when [file] is a non-empty plaintext SQLite database. */
-    fun isValidPlaintextSnapshot(file: File): Boolean {
-        if (!file.exists() || file.length() == 0L) return false
-        return file.inputStream().use { input ->
-            val buffer = ByteArray(SQLITE_HEADER.size)
-            var offset = 0
-            while (offset < buffer.size) {
-                val read = input.read(buffer, offset, buffer.size - offset)
-                if (read <= 0) break
-                offset += read
-            }
-            offset == buffer.size && buffer.contentEquals(SQLITE_HEADER)
-        }
-    }
-
     /**
      * Copies [source] into [dir] as [finalName] and only then prunes older snapshots.
      * Throws [IOException] — leaving any previous snapshot untouched — when the copied
-     * file does not verify as a plaintext snapshot.
+     * file does not pass [verify], the caller's full verification (SQLite header,
+     * integrity check, clean schema). A header-only check is not enough: a truncated
+     * file keeps its header. The rename-failure copy fallback is verified the same
+     * way before anything is pruned.
      */
-    fun installVerifiedSnapshot(dir: File, source: File, finalName: String): File {
+    fun installVerifiedSnapshot(
+        dir: File,
+        source: File,
+        finalName: String,
+        verify: (File) -> Boolean
+    ): File {
         dir.mkdirs()
         val staged = File(dir, "$finalName.copying")
         source.copyTo(staged, overwrite = true)
-        if (!isValidPlaintextSnapshot(staged)) {
+        if (!verify(staged)) {
             staged.delete()
             throw IOException("Pre-update backup failed verification; previous backup kept.")
         }
@@ -61,7 +51,7 @@ object PreUpdateBackupFiles {
         if (!staged.renameTo(dest)) {
             source.copyTo(dest, overwrite = true)
             staged.delete()
-            if (!isValidPlaintextSnapshot(dest)) {
+            if (!verify(dest)) {
                 throw IOException("Pre-update backup failed verification; previous backup kept.")
             }
         }

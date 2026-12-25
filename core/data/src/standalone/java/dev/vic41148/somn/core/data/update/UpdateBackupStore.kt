@@ -47,11 +47,17 @@ class UpdateBackupStore @Inject constructor(
 
     /**
      * Installs the freshly-created snapshot into app-private storage. The new file is
-     * verified before the previous snapshot is pruned — an unverified copy throws and
-     * leaves the previous backup untouched (that is the hard gate).
+     * fully verified (header, integrity check, clean schema) before the previous
+     * snapshot is pruned — an unverified copy throws and leaves the previous backup
+     * untouched (that is the hard gate).
      */
     suspend fun keepPreUpdateBackup(source: File): File = withContext(Dispatchers.IO) {
-        PreUpdateBackupFiles.installVerifiedSnapshot(privateBackupDir, source, source.name)
+        PreUpdateBackupFiles.installVerifiedSnapshot(
+            privateBackupDir,
+            source,
+            source.name,
+            verify = backupRepository::isFullyVerifiedPlaintextSnapshot
+        )
     }
 
     /**

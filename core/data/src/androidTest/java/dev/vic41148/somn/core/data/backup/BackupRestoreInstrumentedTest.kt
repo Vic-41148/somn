@@ -559,7 +559,10 @@ class BackupRestoreInstrumentedTest {
         var threw = false
         try {
             PreUpdateBackupFiles.installVerifiedSnapshot(
-                dir, invalidSource, "somn-preupdate-20261225-120000.db"
+                dir,
+                invalidSource,
+                "somn-preupdate-20261225-120000.db",
+                verify = repository::isFullyVerifiedPlaintextSnapshot
             )
         } catch (e: IOException) {
             threw = true
@@ -568,13 +571,60 @@ class BackupRestoreInstrumentedTest {
         assertThat(previous.exists()).isTrue()
 
         val validSource = File(context.cacheDir, "backup-test-valid-snapshot.db")
-            .apply { writeBytes(sqliteHeader + byteArrayOf(4, 5, 6)) }
+        keyManager.exportDecryptedCopy(database.openHelper.writableDatabase, validSource)
         val installed = PreUpdateBackupFiles.installVerifiedSnapshot(
-            dir, validSource, "somn-preupdate-20261225-120000.db"
+            dir,
+            validSource,
+            "somn-preupdate-20261225-120000.db",
+            verify = repository::isFullyVerifiedPlaintextSnapshot
         )
         assertThat(installed.exists()).isTrue()
         assertThat(previous.exists()).isFalse()
         dir.deleteRecursively()
+    }
+
+    @Test
+    fun keepPreUpdateBackupRejectsHeaderValidCorruptSnapshotAndKeepsPrevious() = runBlocking {
+        // Q4 follow-up: a snapshot whose SQLite header is intact but whose body is
+        // truncated must fail full verification and never prune the previous
+        // good snapshot — header-only checking let exactly this file through.
+        insertMarkerSession()
+        repository.checkpointWal()
+        val store = dev.vic41148.somn.core.data.update.UpdateBackupStore(
+            context,
+            SomnPreferencesRepository(context, EncryptionUtils()),
+            repository,
+            portableCrypto
+        )
+        val dir = File(context.filesDir, "update_backups").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        try {
+            val genuine = File(context.cacheDir, "backup-test-genuine-snapshot.db")
+            keyManager.exportDecryptedCopy(database.openHelper.writableDatabase, genuine)
+            val previousSource = File(context.cacheDir, "somn-preupdate-20260101-000000.db")
+            genuine.copyTo(previousSource, overwrite = true)
+            store.keepPreUpdateBackup(previousSource)
+            assertThat(File(dir, "somn-preupdate-20260101-000000.db").exists()).isTrue()
+
+            val corruptSource = File(context.cacheDir, "somn-preupdate-20261225-120000.db")
+            genuine.copyTo(corruptSource, overwrite = true)
+            corruptSource.writeBytes(corruptSource.readBytes().copyOf(100))
+
+            var threw = false
+            try {
+                store.keepPreUpdateBackup(corruptSource)
+            } catch (e: IOException) {
+                threw = true
+            }
+            assertThat(threw).isTrue()
+            assertThat(File(dir, "somn-preupdate-20260101-000000.db").exists()).isTrue()
+            assertThat(File(dir, "somn-preupdate-20261225-120000.db").exists()).isFalse()
+        } finally {
+            dir.deleteRecursively()
+        }
+        Unit
     }
 
     @Test
@@ -918,6 +968,61 @@ class BackupRestoreInstrumentedTest {
         assertThat(restoreResult.await())
             .isInstanceOf(BackupRepository.RestoreResult.SuccessRestartRequired::class.java)
         assertThat(destination.exists()).isTrue()
+        Unit
+    }
+
+    @Test
+    fun preUpdateSnapshotWaitsForTheBackupLock() = runBlocking {
+        // Q3 follow-up: the pre-update snapshot exports the live database, so it
+        // takes the backup lock like every other export — while a backup holds
+        // it, the snapshot must not checkpoint or reopen the database.
+        insertMarkerSession()
+        val holder = async(Dispatchers.IO) {
+            repository.withBackupLock { delay(10_000) }
+        }
+        delay(300)
+        val dest = File(context.cacheDir, "backup-test-lock-preupdate.db")
+        if (dest.exists()) dest.delete()
+        val snapshot = async(Dispatchers.IO) {
+            repository.writePreUpdateSnapshot(dest)
+        }
+
+        delay(1_500)
+        assertThat(snapshot.isActive).isTrue()
+        assertThat(dest.exists()).isFalse()
+
+        holder.cancelAndJoin()
+        assertThat(snapshot.await()).isTrue()
+        assertThat(dest.exists()).isTrue()
+        Unit
+    }
+
+    @Test
+    fun encryptedSnapshotWaitsForTheBackupLock() = runBlocking {
+        // Q3 follow-up: the encrypted (NAS/mirror) snapshot also exports the live
+        // database and must wait for the backup lock instead of running under a
+        // concurrent restore/wipe.
+        insertMarkerSession()
+        val holder = async(Dispatchers.IO) {
+            repository.withBackupLock { delay(10_000) }
+        }
+        delay(300)
+        val dest = File(context.cacheDir, "backup-test-lock-encrypted.enc")
+        if (dest.exists()) dest.delete()
+        val snapshot = async(Dispatchers.IO) {
+            repository.writeEncryptedDatabaseSnapshot(
+                dest,
+                portableCrypto.deriveKek(passphrase.toCharArray())
+            )
+        }
+
+        delay(1_500)
+        assertThat(snapshot.isActive).isTrue()
+        assertThat(dest.exists()).isFalse()
+
+        holder.cancelAndJoin()
+        snapshot.await()
+        assertThat(dest.exists()).isTrue()
         Unit
     }
 

@@ -104,11 +104,13 @@ class BackupRepository @Inject constructor(
     private val backupMutex = Mutex()
 
     /**
-     * Runs [block] under the backup mutex. Restore and wipe (the other two paths
-     * that replace or clear the database a backup may be exporting) take this lock
-     * so a backup can never export a half-swapped or half-wiped database, nor
-     * reopen a database restore has just closed. The mutex is NOT reentrant:
-     * [block] must not call [performSilentBackup] (nothing inside restore/wipe does).
+     * Runs [block] under the backup mutex. Restore, wipe, and the snapshot exports
+     * ([writePreUpdateSnapshot], [writeEncryptedDatabaseSnapshot]) take this lock
+     * so no export can read a half-swapped or half-wiped database, nor reopen a
+     * database restore has just closed. The mutex is NOT reentrant: [block] must
+     * not call [performSilentBackup] or the snapshot exports. The pre-restore
+     * safety copy inside restore therefore exports via [exportDecryptedDatabase]
+     * directly, and no caller of the snapshot exports holds the lock.
      */
     suspend fun <T> withBackupLock(block: suspend () -> T): T = backupMutex.withLock { block() }
 
@@ -759,30 +761,46 @@ class BackupRepository @Inject constructor(
      * through [restoreDatabase] so a post-update restore brings back exactly what
      * was there. Returns false — writing nothing — when the database holds no user
      * data, and false (with [dest] absent or untouched) when the export cannot be
-     * verified. The stage-then-rename avoids leaving a partial file at [dest].
+     * fully verified (header, integrity check, clean schema — not header alone).
+     * The stage-then-rename avoids leaving a partial file at [dest], and the
+     * rename-failure copy fallback is fully verified at [dest] before it counts.
+     * Runs under the backup lock: it checkpoints and reads the live database, so
+     * a concurrent restore/wipe must not be able to swap or clear it mid-export.
+     * Callers must not already hold the lock (it is not reentrant); the internal
+     * safety-copy export during restore calls [exportDecryptedDatabase] directly.
      */
-    suspend fun writePreUpdateSnapshot(dest: File): Boolean = withContext(Dispatchers.IO) {
-        if (!hasUserData()) return@withContext false
-        val staged = File(dest.parentFile, "${dest.name}.writing")
-        try {
-            exportDecryptedDatabase(staged)
-            if (!looksLikeSqlite(staged)) {
+    suspend fun writePreUpdateSnapshot(dest: File): Boolean = withBackupLock {
+        withContext(Dispatchers.IO) {
+            if (!hasUserData()) return@withContext false
+            val staged = File(dest.parentFile, "${dest.name}.writing")
+            try {
+                exportDecryptedDatabase(staged)
+                if (!isFullyVerifiedPlaintextSnapshot(staged)) {
+                    staged.delete()
+                    Log.e(TAG, "Pre-update snapshot failed full verification; nothing written.")
+                    return@withContext false
+                }
+                dest.parentFile?.mkdirs()
+                if (!staged.renameTo(dest)) {
+                    staged.copyTo(dest, overwrite = true)
+                    staged.delete()
+                    if (!isFullyVerifiedPlaintextSnapshot(dest)) {
+                        dest.delete()
+                        Log.e(
+                            TAG,
+                            "Pre-update snapshot copy fallback failed full verification; nothing written."
+                        )
+                        return@withContext false
+                    }
+                }
+                dest.exists() && dest.length() > 0L
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Pre-update snapshot failed (${e.javaClass.simpleName})", e)
                 staged.delete()
-                Log.e(TAG, "Pre-update snapshot failed verification; nothing written.")
-                return@withContext false
+                false
             }
-            dest.parentFile?.mkdirs()
-            if (!staged.renameTo(dest)) {
-                staged.copyTo(dest, overwrite = true)
-                staged.delete()
-            }
-            dest.exists() && dest.length() > 0L
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "Pre-update snapshot failed (${e.javaClass.simpleName})", e)
-            staged.delete()
-            false
         }
     }
 
@@ -793,17 +811,23 @@ class BackupRepository @Inject constructor(
      * (rather than enveloping [databaseFile]) or the snapshot will be bound to this install.
      */
     suspend fun writeEncryptedDatabaseSnapshot(dest: File, kek: PortableCrypto.Kek) =
-        withContext(Dispatchers.IO) {
-            val plain = File.createTempFile("nas-db-plain", ".db", context.cacheDir)
-            try {
-                exportDecryptedDatabase(plain)
-                plain.inputStream().use { input ->
-                    dest.outputStream().use { output ->
-                        portableCrypto.encrypt(input, output, kek)
+        // Under the backup lock like every other live-database export: a concurrent
+        // restore/wipe must not swap or clear the database mid-export (or have its
+        // just-closed handle reopened here). Callers must not already hold the
+        // lock (it is not reentrant) — NAS sync and the update mirror do not.
+        withBackupLock {
+            withContext(Dispatchers.IO) {
+                val plain = File.createTempFile("nas-db-plain", ".db", context.cacheDir)
+                try {
+                    exportDecryptedDatabase(plain)
+                    plain.inputStream().use { input ->
+                        dest.outputStream().use { output ->
+                            portableCrypto.encrypt(input, output, kek)
+                        }
                     }
+                } finally {
+                    plain.delete()
                 }
-            } finally {
-                plain.delete()
             }
         }
 
@@ -923,6 +947,16 @@ class BackupRepository @Inject constructor(
             Log.w(TAG, "WAL checkpoint failed; backup may omit recent writes", e)
         }
     }
+
+    /**
+     * Full verification of a plaintext snapshot file: non-empty, SQLite header, a
+     * passing `PRAGMA integrity_check`, and a clean schema (known tables only).
+     * This — not the header alone — is what gates installing a pre-update
+     * snapshot over the previous one.
+     */
+    fun isFullyVerifiedPlaintextSnapshot(file: File): Boolean =
+        file.exists() && file.length() > 0L && looksLikeSqlite(file) &&
+            keyManager.passesIntegrityCheck(file, null)
 
     private fun looksLikeSqlite(file: File): Boolean {
         if (file.length() < SQLITE_HEADER.size) return false
