@@ -137,6 +137,21 @@ class UpdateRestoreViewModelInstrumentedTest {
         Unit
     }
 
+    @Test
+    fun failedRestoreOfALegacyZipNeverDeletesTheZip() = runBlocking {
+        // RV-M3: a restore failure must never delete the offered file.
+        val zip = File(context.cacheDir, "somn-export-20260101-000000.zip")
+            .apply { writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04, 9, 9, 9)) }
+
+        viewModel.restore(UpdateRestoreViewModel.RestoreOffer(zip.name, zip), null)
+        awaitResultMessage()
+
+        assertThat(viewModel.resultMessage.value).contains("Restore failed")
+        assertThat(zip.exists()).isTrue()
+        assertThat(preferences.getBackupPassphrase()).isNull()
+        Unit
+    }
+
     private suspend fun insertMarkerAndEncryptedSnapshot(snapshot: File, passphrase: String) {
         database.sleepSessionDao().insert(
             SleepSessionEntity(

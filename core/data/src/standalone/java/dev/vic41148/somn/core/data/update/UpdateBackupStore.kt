@@ -25,7 +25,9 @@ import javax.inject.Singleton
  * database copy) is kept in app-private storage, which survives an in-place update.
  * When a recovery passphrase is set, an encrypted mirror is also written to visible
  * storage so a reinstall can find it — plaintext never lands in shared storage.
- * Older visible plaintext zip copies are still read once by [findLatestPreUpdateBackup].
+ * Legacy sessions-only export zips are NOT offered (RV-M3): the prompt restores
+ * through the database restore, which cannot read that format, and those files
+ * are the user's own exports, left untouched.
  *
  * [findLatestPreUpdateBackup] powers the "Restore from backup made on [date]?" prompt.
  */
@@ -144,8 +146,7 @@ class UpdateBackupStore @Inject constructor(
                 while (cursor.moveToNext()) {
                     val name = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Downloads.DISPLAY_NAME))
                     val date = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Downloads.DATE_ADDED))
-                    val isCandidate = name.startsWith(EXPORT_PREFIX) ||
-                        name.startsWith(PreUpdateBackupFiles.SNAPSHOT_PREFIX)
+                    val isCandidate = name.startsWith(PreUpdateBackupFiles.SNAPSHOT_PREFIX)
                     if (isCandidate && date >= candidateDate) {
                         candidate = name
                         candidateDate = date
@@ -171,8 +172,7 @@ class UpdateBackupStore @Inject constructor(
         } else {
             val p = publicLegacyDir() ?: return null
             val files = p.listFiles()?.filter {
-                it.name.startsWith(EXPORT_PREFIX) ||
-                    it.name.startsWith(PreUpdateBackupFiles.SNAPSHOT_PREFIX)
+                it.name.startsWith(PreUpdateBackupFiles.SNAPSHOT_PREFIX)
             }?.toList() ?: return null
             if (files.isEmpty()) return null
             val newest = files.maxByOrNull { it.lastModified() } ?: return null
@@ -188,7 +188,6 @@ class UpdateBackupStore @Inject constructor(
     private companion object {
         const val TAG = "UpdateBackupStore"
         const val VISIBLE_DIRECTORY = "Download/Somn/"
-        const val EXPORT_PREFIX = "somn-export-"
     }
 }
 

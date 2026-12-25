@@ -1074,6 +1074,59 @@ class BackupRestoreInstrumentedTest {
         Unit
     }
 
+    @Test
+    fun legacyExportZipIsNotOfferedAsRestorable() = runBlocking {
+        // RV-M3: the prompt restores through restoreDatabase, which cannot read the
+        // old sessions-only ZIP export. Offering it strands the user in an
+        // offer→fail loop, so the finder must ignore legacy zips entirely (and
+        // never delete them: a failed/unoffered restore keeps the user's file).
+        val store = dev.vic41148.somn.core.data.update.UpdateBackupStore(
+            context,
+            SomnPreferencesRepository(context, EncryptionUtils()),
+            repository,
+            portableCrypto
+        )
+        val privateDir = File(context.filesDir, "update_backups").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val zipName = "somn-export-20260101-000000.zip"
+        val uri = android.provider.MediaStore.Downloads.getContentUri(
+            android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY
+        )
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Downloads.DISPLAY_NAME, zipName)
+            put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/zip")
+            put(android.provider.MediaStore.Downloads.RELATIVE_PATH, "Download/Somn/")
+            put(android.provider.MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val itemUri = context.contentResolver.insert(uri, values)!!
+        try {
+            context.contentResolver.openOutputStream(itemUri)!!.use { out ->
+                out.write(byteArrayOf(0x50, 0x4B, 0x03, 0x04, 1, 2, 3))
+            }
+            val done = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Downloads.IS_PENDING, 0)
+            }
+            context.contentResolver.update(itemUri, done, null, null)
+
+            assertThat(store.findLatestPreUpdateBackup()).isNull()
+            // The user's zip file itself is untouched.
+            val stillThere = context.contentResolver.query(
+                uri,
+                arrayOf(android.provider.MediaStore.Downloads.DISPLAY_NAME),
+                "${android.provider.MediaStore.Downloads.DISPLAY_NAME} = ?",
+                arrayOf(zipName),
+                null
+            )?.use { it.count > 0 } == true
+            assertThat(stillThere).isTrue()
+        } finally {
+            context.contentResolver.delete(itemUri, null, null)
+            privateDir.deleteRecursively()
+        }
+        Unit
+    }
+
     private fun schemaFixture(name: String, version: Int, withRequiredTables: Boolean): File {
         val fixture = File(context.cacheDir, name)
         if (fixture.exists()) fixture.delete()

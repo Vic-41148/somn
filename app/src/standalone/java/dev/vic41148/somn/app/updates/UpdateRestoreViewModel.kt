@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.vic41148.somn.core.data.backup.PreUpdateBackupFiles
 import dev.vic41148.somn.core.data.repository.BackupRepository
 import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
@@ -145,7 +146,13 @@ class UpdateRestoreViewModel @Inject constructor(
                     ) {
                         preferencesRepository.updateBackupPassphrase(enteredPassphrase)
                     }
-                    if (outcome.deleteOfferFile) {
+                    // RV-M3: the offer file may be deleted only after a verified
+                    // successful restore — never on failure or decline.
+                    if (outcome.deleteOfferFile &&
+                        PreUpdateBackupFiles.shouldDeleteAfterRestore(
+                            result is BackupRepository.RestoreResult.SuccessRestartRequired
+                        )
+                    ) {
                         offer.file.delete()
                     }
                     if (outcome.markPromptShown) {
@@ -186,7 +193,7 @@ class UpdateRestoreViewModel @Inject constructor(
     fun decline() {
         val outcome = declineUpdateRestoreOutcome()
         val declinedFile = _offer.value?.file
-        if (outcome.deleteOfferFile) {
+        if (outcome.deleteOfferFile && PreUpdateBackupFiles.shouldDeleteAfterRestore(false)) {
             declinedFile?.delete()
         }
         if (outcome.markPromptShown) {
