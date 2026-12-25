@@ -1,0 +1,139 @@
+package dev.vic41148.somn.app.updates
+
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.google.common.truth.Truth.assertThat
+import dev.vic41148.somn.core.data.backup.PortableCrypto
+import dev.vic41148.somn.core.data.database.ALL_MIGRATIONS
+import dev.vic41148.somn.core.data.database.DatabaseKeyManager
+import dev.vic41148.somn.core.data.backup.EncryptionUtils
+import dev.vic41148.somn.core.data.database.SleepDatabase
+import dev.vic41148.somn.core.data.database.entity.SleepSessionEntity
+import dev.vic41148.somn.core.data.repository.BackupRepository
+import dev.vic41148.somn.core.data.repository.SleepRepository
+import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
+import dev.vic41148.somn.core.data.update.UpdateBackupStore
+import dev.vic41148.somn.core.domain.haptic.HapticsIntensity
+import dev.vic41148.somn.core.domain.haptic.HapticsManager
+import dev.vic41148.somn.core.domain.model.Alarm
+import dev.vic41148.somn.core.domain.repository.AlarmScheduler
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/**
+ * On-device cover for the post-update restore prompt ViewModel, driven through the
+ * real repositories and a real database file — the same code the prompt dialog calls.
+ */
+@RunWith(AndroidJUnit4::class)
+class UpdateRestoreViewModelInstrumentedTest {
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val portableCrypto = PortableCrypto()
+
+    private lateinit var keyManager: DatabaseKeyManager
+    private lateinit var database: SleepDatabase
+    private lateinit var preferences: SomnPreferencesRepository
+    private lateinit var repository: BackupRepository
+    private lateinit var viewModel: UpdateRestoreViewModel
+
+    private val markerStart = 1_753_900_000_000L
+
+    private object NoHaptics : HapticsManager {
+        override val enabled: Boolean = false
+        override val intensity: HapticsIntensity = HapticsIntensity.STANDARD
+        override fun tick() = Unit
+        override fun confirm() = Unit
+        override fun reject() = Unit
+        override fun longPress() = Unit
+        override fun backgroundComplete(gentle: Boolean) = Unit
+        override fun preview() = Unit
+    }
+
+    private object NoAlarmScheduler : AlarmScheduler {
+        override fun schedule(alarm: Alarm) = Unit
+        override fun cancel(alarmId: Long) = Unit
+    }
+
+    @Before
+    fun setUp() {
+        // The real application (SomnApp) has already opened the production database
+        // and key file by the time a test runs, so unlike the core:data suite this
+        // harness must reuse them and clear contents instead of deleting files.
+        File(context.filesDir, "update_backups").deleteRecursively()
+        keyManager = DatabaseKeyManager(context, EncryptionUtils())
+        database = Room.databaseBuilder(context, SleepDatabase::class.java, SleepDatabase.DATABASE_NAME)
+            .openHelperFactory(SupportOpenHelperFactory(keyManager.getOrCreatePassphrase()))
+            .addMigrations(*ALL_MIGRATIONS)
+            .build()
+        preferences = SomnPreferencesRepository(context, EncryptionUtils())
+        repository = BackupRepository(
+            context, preferences, database, portableCrypto, keyManager, NoAlarmScheduler
+        )
+        val sleepRepository = SleepRepository(
+            database,
+            database.sleepSessionDao(),
+            database.sleepEpochDao(),
+            database.audioEventDao(),
+            database.externalVitalsDao()
+        )
+        val store = UpdateBackupStore(context, preferences, repository, portableCrypto)
+        viewModel = UpdateRestoreViewModel(preferences, store, sleepRepository, repository, NoHaptics)
+        runBlocking {
+            preferences.clearAll()
+            database.clearAllTables()
+        }
+    }
+
+    @After
+    fun tearDown() {
+        runCatching { database.close() }
+    }
+
+    @Test
+    fun resultAfterSuccessfulRestoreCannotBeDismissedWithoutRestarting() = runBlocking {
+        val snapshot = File(context.cacheDir, "vm-test-snapshot.db").apply { delete() }
+        insertMarkerAndSnapshot(snapshot)
+        database.clearAllTables()
+
+        viewModel.restore(UpdateRestoreViewModel.RestoreOffer(snapshot.name, snapshot), null)
+        awaitResultMessage()
+
+        assertThat(viewModel.restartRequired.value).isTrue()
+        // The prompt dialog dismisses through this call (outside tap / Back). A result
+        // that requires a restart must survive it, so the only way out is Restart (RV-H1).
+        viewModel.dismissResult()
+        assertThat(viewModel.resultMessage.value).isNotNull()
+        Unit
+    }
+
+    private suspend fun insertMarkerAndSnapshot(snapshot: File) {
+        database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = markerStart,
+                endTimeMillis = markerStart + 28_800_000L,
+                sleepDurationMinutes = 465,
+                isCompleted = true
+            )
+        )
+        assertThat(repository.writePreUpdateSnapshot(snapshot)).isTrue()
+    }
+
+    private suspend fun awaitResultMessage() {
+        withTimeout(30_000) {
+            while (viewModel.resultMessage.value == null) {
+                instrumentation.runOnMainSync { }
+                delay(50)
+            }
+        }
+    }
+
+}

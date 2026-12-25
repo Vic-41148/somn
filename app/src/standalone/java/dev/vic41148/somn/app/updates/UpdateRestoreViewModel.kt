@@ -190,6 +190,11 @@ class UpdateRestoreViewModel @Inject constructor(
     }
 
     fun dismissResult() {
+        // RV-H1: when a restart is required the result stays on screen — the only
+        // way out is the Restart button, which relaunches the process so Room
+        // reopens the restored database and its alarms are re-armed. Dismissing
+        // here would strand the app on a closed database with unarmed alarms.
+        if (_restartRequired.value) return
         _resultMessage.value = null
     }
 }
