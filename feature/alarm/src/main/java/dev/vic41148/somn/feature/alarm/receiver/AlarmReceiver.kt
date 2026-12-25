@@ -29,6 +29,18 @@ class AlarmReceiver : BroadcastReceiver() {
         const val EXTRA_CAPTCHA_TYPE = "captcha_type"
         const val EXTRA_WAKE_WINDOW_MINUTES = "wake_window_minutes"
         const val EXTRA_IS_SNOOZE = "is_snooze"
+        const val EXTRA_START_FROM_FALLBACK = "start_from_fallback"
+
+        internal fun buildServiceIntent(context: Context, source: Intent): Intent =
+            Intent(context, AlarmService::class.java).apply {
+                putExtra(EXTRA_ALARM_ID, source.getLongExtra(EXTRA_ALARM_ID, -1))
+                putExtra(EXTRA_ALARM_LABEL, source.getStringExtra(EXTRA_ALARM_LABEL))
+                putExtra(EXTRA_VIBRATION, source.getBooleanExtra(EXTRA_VIBRATION, true))
+                putExtra(EXTRA_GRADUAL_SECONDS, source.getIntExtra(EXTRA_GRADUAL_SECONDS, 60))
+                putExtra(EXTRA_CAPTCHA_TYPE, source.getStringExtra(EXTRA_CAPTCHA_TYPE))
+                putExtra(EXTRA_WAKE_WINDOW_MINUTES, source.getIntExtra(EXTRA_WAKE_WINDOW_MINUTES, NO_WAKE_WINDOW))
+                putExtra(EXTRA_IS_SNOOZE, source.getBooleanExtra(EXTRA_IS_SNOOZE, false))
+            }
 
         /** Distinct PendingIntent request code for snoozes so regular rescheduling never overwrites a pending snooze. */
         internal fun snoozeRequestCode(alarmId: Long): Int = alarmId.toInt() xor 0x40000000
@@ -192,15 +204,7 @@ class AlarmReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         acquireFireWakeLock(context)
-        val serviceIntent = Intent(context, AlarmService::class.java).apply {
-            putExtra(EXTRA_ALARM_ID, intent.getLongExtra(EXTRA_ALARM_ID, -1))
-            putExtra(EXTRA_ALARM_LABEL, intent.getStringExtra(EXTRA_ALARM_LABEL))
-            putExtra(EXTRA_VIBRATION, intent.getBooleanExtra(EXTRA_VIBRATION, true))
-            putExtra(EXTRA_GRADUAL_SECONDS, intent.getIntExtra(EXTRA_GRADUAL_SECONDS, 60))
-            putExtra(EXTRA_CAPTCHA_TYPE, intent.getStringExtra(EXTRA_CAPTCHA_TYPE))
-            putExtra(EXTRA_WAKE_WINDOW_MINUTES, intent.getIntExtra(EXTRA_WAKE_WINDOW_MINUTES, NO_WAKE_WINDOW))
-            putExtra(EXTRA_IS_SNOOZE, intent.getBooleanExtra(EXTRA_IS_SNOOZE, false))
-        }
+        val serviceIntent = buildServiceIntent(context, intent)
         try {
             context.startForegroundService(serviceIntent)
         } catch (e: Exception) {
@@ -232,18 +236,27 @@ class AlarmReceiver : BroadcastReceiver() {
                 manager.createNotificationChannel(channel)
             }
             val alarmId = source.getLongExtra(EXTRA_ALARM_ID, -1)
-            val firePendingIntent = PendingIntent.getService(
+            val firePendingIntent = PendingIntent.getForegroundService(
                 context,
                 alarmId.toInt(),
                 serviceIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+            val activityIntent = Intent(context, AlarmActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_START_FROM_FALLBACK, true)
+                putExtra(EXTRA_ALARM_ID, alarmId)
+                putExtra(EXTRA_ALARM_LABEL, source.getStringExtra(EXTRA_ALARM_LABEL))
+                putExtra(EXTRA_VIBRATION, source.getBooleanExtra(EXTRA_VIBRATION, true))
+                putExtra(EXTRA_GRADUAL_SECONDS, source.getIntExtra(EXTRA_GRADUAL_SECONDS, 60))
+                putExtra(EXTRA_CAPTCHA_TYPE, source.getStringExtra(EXTRA_CAPTCHA_TYPE))
+                putExtra(EXTRA_WAKE_WINDOW_MINUTES, source.getIntExtra(EXTRA_WAKE_WINDOW_MINUTES, NO_WAKE_WINDOW))
+                putExtra(EXTRA_IS_SNOOZE, source.getBooleanExtra(EXTRA_IS_SNOOZE, false))
+            }
             val fullScreenPendingIntent = PendingIntent.getActivity(
                 context,
-                0,
-                Intent(context, AlarmActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                },
+                alarmId.toInt(),
+                activityIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val label = source.getStringExtra(EXTRA_ALARM_LABEL)?.takeIf { it.isNotBlank() }

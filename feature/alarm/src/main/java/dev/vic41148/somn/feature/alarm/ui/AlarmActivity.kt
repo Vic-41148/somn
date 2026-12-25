@@ -57,14 +57,18 @@ class AlarmActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        val startFromFallback = startAlarmServiceIfFallback(intent)
+
         // Defense in depth alongside exported=false: never render the firing UI outside a
         // real alarm episode. The service sets isAlarmFiring before posting the full-screen
-        // intent, so a legitimate launch always sees true here. The phase check keeps the
-        // wake-confirmation screen alive across recreation: stopAlarm() clears isAlarmFiring
-        // while phase is AWAITING_WAKE_CONFIRMATION, and only idle (no episode at all) sits
-        // at phase=FIRING with firing=false.
-        if (!AlarmService.isAlarmFiring.value &&
-            AlarmService.phase.value == AlarmService.AlarmPhase.FIRING
+        // intent, so a legitimate launch always sees true here. When launched from the
+        // fallback notification after a refused background FGS start, we just started the
+        // service from this foreground activity and keep the screen open for it.
+        if (shouldFinishOnIdle(
+                isAlarmFiring = AlarmService.isAlarmFiring.value,
+                phase = AlarmService.phase.value,
+                startFromFallback = startFromFallback
+            )
         ) {
             finish()
             return
@@ -196,11 +200,40 @@ class AlarmActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
+        startAlarmServiceIfFallback(intent)
         if (NfcAdapter.ACTION_NDEF_DISCOVERED == intent.action ||
             NfcAdapter.ACTION_TAG_DISCOVERED == intent.action ||
             NfcAdapter.ACTION_TECH_DISCOVERED == intent.action) {
             (currentTask as? NFCCaptchaTask)?.onTagDiscovered()
         }
+    }
+
+    private fun startAlarmServiceIfFallback(launchIntent: Intent?): Boolean {
+        if (launchIntent?.getBooleanExtra(
+                dev.vic41148.somn.feature.alarm.receiver.AlarmReceiver.EXTRA_START_FROM_FALLBACK,
+                false
+            ) != true
+        ) {
+            return false
+        }
+        launchIntent.removeExtra(
+            dev.vic41148.somn.feature.alarm.receiver.AlarmReceiver.EXTRA_START_FROM_FALLBACK
+        )
+        if (!AlarmService.isAlarmFiring.value) {
+            val serviceIntent = dev.vic41148.somn.feature.alarm.receiver.AlarmReceiver
+                .buildServiceIntent(this, launchIntent)
+            runCatching { startForegroundService(serviceIntent) }
+        }
+        return true
+    }
+
+    companion object {
+        internal fun shouldFinishOnIdle(
+            isAlarmFiring: Boolean,
+            phase: AlarmService.AlarmPhase,
+            startFromFallback: Boolean
+        ): Boolean = !startFromFallback && !isAlarmFiring && phase == AlarmService.AlarmPhase.FIRING
     }
 
     private fun turnScreenOnAndShowOnLockScreen() {
