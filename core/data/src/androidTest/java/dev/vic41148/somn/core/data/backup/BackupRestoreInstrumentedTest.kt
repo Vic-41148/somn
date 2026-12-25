@@ -23,6 +23,8 @@ import dev.vic41148.somn.core.data.repository.BackupRepository
 import dev.vic41148.somn.core.data.repository.SleepRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import kotlinx.coroutines.runBlocking
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
@@ -881,6 +883,41 @@ class BackupRestoreInstrumentedTest {
             FakeDocumentsProvider.reset()
             folder.deleteRecursively()
         }
+        Unit
+    }
+
+    @Test
+    fun restoreWaitsForTheBackupLock() = runBlocking {
+        // Restore takes the backup lock for its whole swap (RV-M4 follow-up): while
+        // a backup holds it, restore must not stage, snapshot or swap anything.
+        insertMarkerSession()
+        repository.checkpointWal()
+        val backup = File(context.cacheDir, "backup-test-lock-plain.db")
+        keyManager.exportDecryptedCopy(database.openHelper.writableDatabase, backup)
+        clearBackupPreferences()
+        val destination = File(context.cacheDir, "backup-test-lock-safety.db")
+        if (destination.exists()) destination.delete()
+
+        val holder = async(Dispatchers.IO) {
+            repository.withBackupLock { delay(10_000) }
+        }
+        delay(300)
+        val restoreResult = async(Dispatchers.IO) {
+            repository.restoreDatabase(
+                Uri.fromFile(backup),
+                passphrase = null,
+                safetyCopyDestinationUri = Uri.fromFile(destination)
+            )
+        }
+
+        delay(1_500)
+        assertThat(restoreResult.isActive).isTrue()
+        assertThat(destination.exists()).isFalse()
+
+        holder.cancelAndJoin()
+        assertThat(restoreResult.await())
+            .isInstanceOf(BackupRepository.RestoreResult.SuccessRestartRequired::class.java)
+        assertThat(destination.exists()).isTrue()
         Unit
     }
 

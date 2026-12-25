@@ -104,6 +104,15 @@ class BackupRepository @Inject constructor(
     private val backupMutex = Mutex()
 
     /**
+     * Runs [block] under the backup mutex. Restore and wipe (the other two paths
+     * that replace or clear the database a backup may be exporting) take this lock
+     * so a backup can never export a half-swapped or half-wiped database, nor
+     * reopen a database restore has just closed. The mutex is NOT reentrant:
+     * [block] must not call [performSilentBackup] (nothing inside restore/wipe does).
+     */
+    suspend fun <T> withBackupLock(block: suspend () -> T): T = backupMutex.withLock { block() }
+
+    /**
      * Enqueues the post-alarm-dismiss backup as unique WorkManager work (F-S1) and
      * returns immediately. KEEP means a backup already running is never cancelled;
      * [backupMutex] serialises overlapping runs. Callers on a stopping service must
@@ -439,6 +448,14 @@ class BackupRepository @Inject constructor(
         backupUri: Uri,
         passphrase: String? = null,
         safetyCopyDestinationUri: Uri? = null
+    ): RestoreResult = withBackupLock {
+        restoreDatabaseLocked(backupUri, passphrase, safetyCopyDestinationUri)
+    }
+
+    private suspend fun restoreDatabaseLocked(
+        backupUri: Uri,
+        passphrase: String?,
+        safetyCopyDestinationUri: Uri?
     ): RestoreResult = withContext(Dispatchers.IO) {
         val staging = File(context.cacheDir, "restore-${System.currentTimeMillis()}.db")
         var databaseClosed = false
