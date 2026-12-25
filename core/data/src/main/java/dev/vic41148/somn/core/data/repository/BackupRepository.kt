@@ -779,6 +779,52 @@ class BackupRepository @Inject constructor(
     }
 
     /**
+     * Writes an encrypted (SQLCipher) pre-update snapshot of the live database to [dest].
+     * Plaintext SQLite bytes are never written to disk: the live SQLCipher database is
+     * checkpointed, copied, and verified with this install's key (which survives in-place
+     * updates) before renaming into place. Restorable via [restoreDatabase] without asking
+     * the user for a recovery passphrase (F-08).
+     */
+    suspend fun writeEncryptedPreUpdateSnapshot(dest: File): Boolean = withBackupLock {
+        withContext(Dispatchers.IO) {
+            if (!hasUserData()) return@withContext false
+            val live = databaseFile()
+            if (!live.exists() || live.length() == 0L) return@withContext false
+            val key = keyManager.getOrCreatePassphrase()
+            val staged = File(dest.parentFile, "${dest.name}.writing")
+            try {
+                checkpointWal()
+                dest.parentFile?.mkdirs()
+                live.copyTo(staged, overwrite = true)
+                if (!isFullyVerifiedEncryptedSnapshot(staged, key)) {
+                    staged.delete()
+                    Log.e(TAG, "Encrypted pre-update snapshot failed full verification; nothing written.")
+                    return@withContext false
+                }
+                if (!staged.renameTo(dest)) {
+                    staged.copyTo(dest, overwrite = true)
+                    staged.delete()
+                    if (!isFullyVerifiedEncryptedSnapshot(dest, key)) {
+                        dest.delete()
+                        Log.e(
+                            TAG,
+                            "Encrypted pre-update snapshot copy fallback failed verification; nothing written."
+                        )
+                        return@withContext false
+                    }
+                }
+                dest.exists() && dest.length() > 0L
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Encrypted pre-update snapshot failed (${e.javaClass.simpleName})", e)
+                staged.delete()
+                false
+            }
+        }
+    }
+
+    /**
      * Writes the mandatory pre-update snapshot: a real portable database copy at
      * [dest] (plaintext, staged in app-private storage by the caller), restorable
      * through [restoreDatabase] so a post-update restore brings back exactly what
@@ -980,6 +1026,27 @@ class BackupRepository @Inject constructor(
     fun isFullyVerifiedPlaintextSnapshot(file: File): Boolean =
         file.exists() && file.length() > 0L && looksLikeSqlite(file) &&
             keyManager.passesIntegrityCheck(file, null)
+
+    /**
+     * Full verification of an encrypted SQLCipher pre-update snapshot: non-empty, not plaintext
+     * SQLite, openable with this install's SQLCipher key, and passing `PRAGMA integrity_check`
+     * with a clean schema (F-08).
+     */
+    fun isFullyVerifiedEncryptedSnapshot(
+        file: File,
+        key: ByteArray = keyManager.getOrCreatePassphrase()
+    ): Boolean =
+        file.exists() && file.length() > 0L && !looksLikeSqlite(file) &&
+            keyManager.isEncryptedSQLite(file, key) &&
+            keyManager.passesIntegrityCheck(file, key)
+
+    /** Verifies either an encrypted SQLCipher pre-update snapshot or a legacy plaintext one. */
+    fun isFullyVerifiedPreUpdateSnapshot(file: File): Boolean =
+        if (looksLikeSqlite(file)) {
+            isFullyVerifiedPlaintextSnapshot(file)
+        } else {
+            runCatching { isFullyVerifiedEncryptedSnapshot(file) }.getOrDefault(false)
+        }
 
     private fun looksLikeSqlite(file: File): Boolean {
         if (file.length() < SQLITE_HEADER.size) return false

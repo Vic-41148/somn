@@ -62,10 +62,16 @@ class UpdateFlow @Inject constructor(
             if (!backupRepository.hasUserData()) return@runCatching ""
             val dir = File(context.cacheDir, "pre_update").apply { mkdirs() }
             val target = File(dir, preUpdateSnapshotFileName())
-            if (!backupRepository.writePreUpdateSnapshot(target)) {
-                error("Pre-update backup could not be written and verified; update aborted.")
+            try {
+                if (!backupRepository.writeEncryptedPreUpdateSnapshot(target)) {
+                    error("Pre-update backup could not be written and verified; update aborted.")
+                }
+                updateBackupStore.keepPreUpdateBackup(target)
+            } finally {
+                // Always clean up the temporary cache staging copy; the verified encrypted
+                // snapshot remains protected in filesDir/update_backups/ (F-08).
+                target.delete()
             }
-            updateBackupStore.keepPreUpdateBackup(target)
             runCatching { updateBackupStore.mirrorEncryptedSnapshot() }
             target.name
         }

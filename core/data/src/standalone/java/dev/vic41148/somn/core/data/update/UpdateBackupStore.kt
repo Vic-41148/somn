@@ -56,7 +56,7 @@ class UpdateBackupStore @Inject constructor(
             privateBackupDir,
             source,
             source.name,
-            verify = backupRepository::isFullyVerifiedPlaintextSnapshot
+            verify = backupRepository::isFullyVerifiedPreUpdateSnapshot
         )
     }
 

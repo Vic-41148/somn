@@ -628,6 +628,57 @@ class BackupRestoreInstrumentedTest {
     }
 
     @Test
+    fun updateFlowCreateBackup_storesEncryptedSnapshotRemovesCacheStagingAndRestores() = runBlocking {
+        // F-08: UpdateFlow.createBackup must never leave plaintext DB copies in cacheDir/pre_update
+        // or filesDir/update_backups; the verified backup in filesDir/update_backups must be
+        // encrypted at rest (SQLCipher) and restorable without a recovery passphrase.
+        insertMarkerSession()
+        repository.checkpointWal()
+        val prefs = SomnPreferencesRepository(context, EncryptionUtils())
+        val store = dev.vic41148.somn.core.data.update.UpdateBackupStore(
+            context, prefs, repository, portableCrypto
+        )
+        val flow = dev.vic41148.somn.core.data.update.UpdateFlow(
+            context,
+            dev.vic41148.somn.core.data.update.UpdateRepository(context),
+            store,
+            repository,
+            prefs
+        )
+        val cacheDir = File(context.cacheDir, "pre_update").apply { deleteRecursively() }
+        val backupDir = File(context.filesDir, "update_backups").apply { deleteRecursively() }
+        try {
+            val result = flow.createBackup()
+            assertThat(result.isSuccess).isTrue()
+            val name = result.getOrThrow()
+            assertThat(name).isNotEmpty()
+
+            // Temporary staging file in cacheDir/pre_update/ must be removed.
+            assertThat(cacheDir.listFiles()?.toList().orEmpty()).isEmpty()
+
+            // Verified backup in filesDir/update_backups/ must exist and be encrypted (not plaintext SQLite).
+            val saved = File(backupDir, name)
+            assertThat(saved.exists()).isTrue()
+            val sqliteHeader = "SQLite format 3".toByteArray(Charsets.US_ASCII) + 0x00.toByte()
+            assertThat(header(saved)).isNotEqualTo(sqliteHeader)
+
+            // And it must restore cleanly without needing a recovery passphrase.
+            database.clearAllTables()
+            repository.checkpointWal()
+            assertThat(markerRowsIn(repository.databaseFile())).isEqualTo(0)
+
+            val restored = repository.restoreDatabase(Uri.fromFile(saved), passphrase = null)
+            assertThat(restored)
+                .isInstanceOf(BackupRepository.RestoreResult.SuccessRestartRequired::class.java)
+            assertThat(markerRowsIn(repository.databaseFile())).isEqualTo(1)
+        } finally {
+            cacheDir.deleteRecursively()
+            backupDir.deleteRecursively()
+        }
+        Unit
+    }
+
+    @Test
     fun preUpdateSnapshotRestoresTheSameSessions() = runBlocking {
         insertMarkerSession()
         repository.checkpointWal()
