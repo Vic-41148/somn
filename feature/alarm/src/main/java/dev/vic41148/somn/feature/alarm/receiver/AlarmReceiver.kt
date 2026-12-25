@@ -30,6 +30,30 @@ class AlarmReceiver : BroadcastReceiver() {
         const val EXTRA_WAKE_WINDOW_MINUTES = "wake_window_minutes"
         const val EXTRA_IS_SNOOZE = "is_snooze"
         const val EXTRA_START_FROM_FALLBACK = "start_from_fallback"
+        const val EXTRA_OPEN_ALARMS = "open_alarms"
+        private const val SHOW_INTENT_REQUEST_CODE = 0x30000001
+
+        /**
+         * Explicit Activity PendingIntent for [AlarmManager.AlarmClockInfo.getShowIntent].
+         * Tapping the system Quick Settings / lock-screen next-alarm chip opens the Alarms
+         * tab instead of firing [AlarmReceiver] (F-04).
+         */
+        internal fun buildShowAlarmPendingIntent(context: Context): PendingIntent {
+            val launchIntent = (context.packageManager.getLaunchIntentForPackage(context.packageName)
+                ?: Intent().setClassName(context.packageName, "dev.vic41148.somn.app.MainActivity"))
+                .apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    putExtra(EXTRA_OPEN_ALARMS, true)
+                }
+            return PendingIntent.getActivity(
+                context,
+                SHOW_INTENT_REQUEST_CODE,
+                launchIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
 
         internal fun buildServiceIntent(context: Context, source: Intent): Intent =
             Intent(context, AlarmService::class.java).apply {
@@ -100,12 +124,9 @@ class AlarmReceiver : BroadcastReceiver() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            // Explicit component (AlarmReceiver::class.java) + FLAG_IMMUTABLE: no
-            // third party can intercept or mutate this. (CodeQL implicit-pendingintents
-            // flags the setAlarmClock showIntent position; it is the same explicit
-            // intent, dismissed as false positive with this note.)
+            val showIntent = buildShowAlarmPendingIntent(context)
             alarmManager.setAlarmClock(
-                AlarmManager.AlarmClockInfo(timeInMillis, pendingIntent),
+                AlarmManager.AlarmClockInfo(timeInMillis, showIntent),
                 pendingIntent
             )
         }
@@ -148,8 +169,9 @@ class AlarmReceiver : BroadcastReceiver() {
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+            val showIntent = buildShowAlarmPendingIntent(context)
             alarmManager.setAlarmClock(
-                AlarmManager.AlarmClockInfo(timeInMillis, pendingIntent),
+                AlarmManager.AlarmClockInfo(timeInMillis, showIntent),
                 pendingIntent
             )
         }

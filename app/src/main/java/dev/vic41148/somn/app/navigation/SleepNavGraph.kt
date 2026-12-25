@@ -47,6 +47,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dev.vic41148.somn.app.integration.UpdateIntegration
+import dev.vic41148.somn.feature.alarm.receiver.AlarmReceiver
 import dev.vic41148.somn.feature.alarm.service.AlarmService
 import dev.vic41148.somn.feature.alarm.ui.AlarmEditScreen
 import dev.vic41148.somn.feature.alarm.ui.AlarmFiringScreen
@@ -184,6 +185,12 @@ fun SleepNavGraph(
         if (activity?.intent?.getBooleanExtra(SleepTrackingService.EXTRA_OPEN_TRACKING, false) == true) {
             navController.navigate("tracking") {
                 launchSingleTop = true
+            }
+        }
+        if (activity?.intent?.getBooleanExtra(AlarmReceiver.EXTRA_OPEN_ALARMS, false) == true) {
+            activity.intent.removeExtra(AlarmReceiver.EXTRA_OPEN_ALARMS)
+            if (isOnboardingCompleted) {
+                navController.navigateToTab(Screen.Alarms)
             }
         }
     }
