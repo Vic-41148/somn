@@ -562,7 +562,9 @@ class BackupRepository @Inject constructor(
             // first: a replace discards every session recorded after the chosen backup (K7/F13).
             // The safety copy is mandatory when there is data: ask for a destination or abort
             // before closing or replacing anything (F-R2).
-            val preRestoreSnapshot = when (val outcome = writePreRestoreSnapshot(safetyCopyDestinationUri)) {
+            val preRestoreSnapshot = when (
+                val outcome = writePreRestoreSnapshot(safetyCopyDestinationUri, passphrase)
+            ) {
                 is PreRestoreOutcome.Written -> outcome.location
                 PreRestoreOutcome.SkippedNoData -> null
                 PreRestoreOutcome.NeedsDestination ->
@@ -830,14 +832,21 @@ class BackupRepository @Inject constructor(
      * `CreateDocument` and retry; nothing in app-private cache is ever treated as the
      * safety copy, because the user cannot reach it later.
      */
-    private suspend fun writePreRestoreSnapshot(destinationUri: Uri?): PreRestoreOutcome =
+    private suspend fun writePreRestoreSnapshot(
+        destinationUri: Uri?,
+        enteredPassphrase: String?
+    ): PreRestoreOutcome =
         withContext(Dispatchers.IO) {
             try {
                 if (!hasUserData()) return@withContext PreRestoreOutcome.SkippedNoData
                 checkpointWal()
                 val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
                     .format(java.util.Date())
-                val passphrase = preferencesRepository.getBackupPassphrase()
+                // The safety copy protects the data this restore replaces, so encrypt
+                // it with the passphrase just entered for the restore when there is
+                // one — that is the key the user demonstrably holds right now.
+                val passphrase = enteredPassphrase?.takeIf { it.isNotBlank() }
+                    ?: preferencesRepository.getBackupPassphrase()
                 val unique = BackupNaming.uniqueSuffix()
                 val name = if (passphrase != null) {
                     "somn-pre-restore-$stamp-$unique.db.enc"

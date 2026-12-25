@@ -1324,6 +1324,43 @@ class BackupRestoreInstrumentedTest {
         Unit
     }
 
+    @Test
+    fun safetyCopyUsesTheEnteredRestorePassphrase() = runBlocking {
+        // The safety copy protects the data being replaced by THIS restore, so it
+        // must be openable with the passphrase just entered for it — not with a
+        // different stored key the user may not even hold anymore.
+        insertMarkerSession()
+        repository.checkpointWal()
+        val backup = File(context.cacheDir, "backup-test-plain.db")
+        keyManager.exportDecryptedCopy(database.openHelper.writableDatabase, backup)
+        clearBackupPreferences()
+        runBlocking {
+            SomnPreferencesRepository(context, EncryptionUtils())
+                .updateBackupPassphrase("STORED-KEY-0001")
+        }
+        val destination = File(context.cacheDir, "backup-test-safety-entered.db.enc")
+        if (destination.exists()) destination.delete()
+
+        val result = repository.restoreDatabase(
+            Uri.fromFile(backup),
+            passphrase = "ENTERED-KEY-0002",
+            safetyCopyDestinationUri = Uri.fromFile(destination)
+        )
+
+        assertThat(result)
+            .isInstanceOf(BackupRepository.RestoreResult.SuccessRestartRequired::class.java)
+        val decrypted = File(context.cacheDir, "backup-test-safety-entered-plain.db")
+        destination.inputStream().use { input ->
+            decrypted.outputStream().use { output ->
+                portableCrypto.decrypt(input, output, "ENTERED-KEY-0002".toCharArray())
+            }
+        }
+        assertThat(header(decrypted))
+            .isEqualTo("SQLite format 3".toByteArray(Charsets.US_ASCII) + 0x00.toByte())
+        decrypted.delete()
+        Unit
+    }
+
     private fun schemaFixture(name: String, version: Int, withRequiredTables: Boolean): File {
         val fixture = File(context.cacheDir, name)
         if (fixture.exists()) fixture.delete()
