@@ -22,8 +22,8 @@ concurrency:
 permissions: {}
 
 jobs:
-  # Release gate (F-S6): the unit suites and the backup/restore instrumented suite
-  # must pass before anything is built, signed, or published. This job runs
+  # Release gate (F-S6): the unit suites and the backup/restore and app
+  # instrumented suites must pass before anything is built, signed, or published. This job runs
   # without the release environment, so no signing secrets are touched unless the
   # tests are green. Emulator setup mirrors nightly.yml.
   test:
@@ -94,6 +94,11 @@ jobs:
           ./gradlew :core:data:connectedStandaloneDebugAndroidTest \
             -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace
 
+      - name: Run update-restore instrumented suite (app)
+        run: |
+          ./gradlew :app:connectedStandaloneDebugAndroidTest \
+            -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace
+
       - name: Upload instrumented test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -102,6 +107,8 @@ jobs:
           path: |
             core/data/build/reports/androidTests/**
             core/data/build/outputs/androidTest-results/**
+            app/build/reports/androidTests/**
+            app/build/outputs/androidTest-results/**
           if-no-files-found: ignore
           retention-days: 14
 

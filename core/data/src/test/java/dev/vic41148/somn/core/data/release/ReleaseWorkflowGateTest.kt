@@ -38,6 +38,7 @@ class ReleaseWorkflowGateTest {
         assertThat(testJob).contains("testStandaloneDebugUnitTest")
         assertThat(testJob).contains("testDebugUnitTest")
         assertThat(testJob).contains(":core:data:connectedStandaloneDebugAndroidTest")
+        assertThat(testJob).contains(":app:connectedStandaloneDebugAndroidTest")
         assertThat(testJob).doesNotContain("SIGNING_KEY")
     }
 }
