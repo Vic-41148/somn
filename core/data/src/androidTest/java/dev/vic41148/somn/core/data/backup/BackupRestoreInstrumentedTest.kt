@@ -1361,6 +1361,22 @@ class BackupRestoreInstrumentedTest {
         Unit
     }
 
+    @Test
+    fun failedUserDataProbeIsAFailureNotNoData() = runBlocking {
+        // Dropping a probed table forces the per-table probe to throw. That must
+        // surface as a failure — reporting "no data" would silently skip the
+        // backup (and the worker would call it success).
+        database.openHelper.writableDatabase.execSQL("DROP TABLE tags")
+
+        org.junit.Assert.assertThrows(Exception::class.java) {
+            runBlocking { repository.hasUserData() }
+        }
+        val result = repository.performSilentBackup()
+        assertThat(result)
+            .isInstanceOf(BackupRepository.BackupResult.Failure::class.java)
+        Unit
+    }
+
     private fun schemaFixture(name: String, version: Int, withRequiredTables: Boolean): File {
         val fixture = File(context.cacheDir, name)
         if (fixture.exists()) fixture.delete()

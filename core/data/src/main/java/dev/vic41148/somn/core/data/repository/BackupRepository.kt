@@ -247,27 +247,21 @@ class BackupRepository @Inject constructor(
      * database) has none, and backing that up would overwrite history with an empty
      * database. `user_profile` does not count: onboarding writes that row on every
      * fresh install, so counting it would make this check never fire after onboarding.
-     * When the check itself fails, assume there is data: skipping a real backup is worse.
+     *
+     * A failed probe THROWS (never a quiet false/"no data"): every caller turns a
+     * throw into a backup/restore failure, whereas a swallowed false would skip a
+     * real backup and report success. Callers that must not throw (the update
+     * prompt's offer check) catch it themselves.
      */
     suspend fun hasUserData(): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val db = database.openHelper.writableDatabase
-            keyManager.knownTables
-                .filter { it != "user_profile" }
-                .any { table ->
-                    try {
-                        db.query("SELECT EXISTS(SELECT 1 FROM \"$table\")").use { cursor ->
-                            cursor.moveToFirst() && cursor.getInt(0) == 1
-                        }
-                    } catch (e: Exception) {
-                        Log.w(TAG, "hasUserData probe failed for $table", e)
-                        false
-                    }
+        val db = database.openHelper.writableDatabase
+        keyManager.knownTables
+            .filter { it != "user_profile" }
+            .any { table ->
+                db.query("SELECT EXISTS(SELECT 1 FROM \"$table\")").use { cursor ->
+                    cursor.moveToFirst() && cursor.getInt(0) == 1
                 }
-        } catch (e: Exception) {
-            Log.w(TAG, "hasUserData failed; assuming data exists", e)
-            true
-        }
+            }
     }
 
     /** Deletes older dated prefs copies; the legacy fixed-name file is never touched. */
