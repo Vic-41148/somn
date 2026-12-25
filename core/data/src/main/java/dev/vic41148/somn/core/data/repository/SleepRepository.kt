@@ -18,8 +18,11 @@ import dev.vic41148.somn.core.domain.model.SessionType
 import dev.vic41148.somn.core.domain.model.AudioEvent
 import dev.vic41148.somn.core.domain.model.AudioEventType
 import dev.vic41148.somn.core.domain.model.ExternalVitalsSnapshot
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -39,15 +42,21 @@ class SleepRepository @Inject constructor(
     suspend fun <R> inTransaction(block: suspend () -> R): R = database.withTransaction(block)
 
     /**
-     * Full wipe: every clip file on disk, then every table. Preferences are cleared
-     * separately by the caller (they live in another repository). The DB key file stays,
-     * a fresh empty database under the same key is exactly a fresh install.
+     * Full wipe of every table. Runs on IO: [clearAllTables] asserts not-main-thread
+     * and wipe callers run on the main dispatcher — the old version deleted every
+     * clip file first on the calling thread and then threw here, leaving all rows
+     * in place (F-X1). Clip files and app-storage backup copies are swept by the
+     * caller AFTER this succeeds, so a failure here leaves rows and files consistent
+     * with each other. Preferences are cleared separately by the caller. The DB key
+     * file stays; a fresh empty database under the same key is exactly a fresh install.
      */
-    suspend fun deleteAllData() {
-        audioEventDao.getEventsWithClips().forEach { entity ->
-            entity.clipPath?.let { path -> runCatching { java.io.File(path).delete() } }
-        }
+    suspend fun deleteAllData() = withContext(Dispatchers.IO) {
         database.clearAllTables()
+    }
+
+    /** Every alarm id currently stored, for cancelling before a wipe replaces the rows. */
+    suspend fun allAlarmIds(): List<Long> = withContext(Dispatchers.IO) {
+        database.alarmDao().observeAll().first().map { it.id }
     }
 
     // --- Sessions ---

@@ -18,6 +18,8 @@ import dev.vic41148.somn.core.domain.model.Alarm
 import dev.vic41148.somn.core.domain.repository.AlarmScheduler
 import dev.vic41148.somn.core.data.database.entity.UserProfileEntity
 import dev.vic41148.somn.core.data.repository.BackupRepository
+import dev.vic41148.somn.core.data.repository.SleepRepository
+import kotlinx.coroutines.Dispatchers
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import kotlinx.coroutines.runBlocking
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
@@ -565,6 +567,54 @@ class BackupRestoreInstrumentedTest {
 
         assertThat(repository.writePreUpdateSnapshot(dest)).isFalse()
         assertThat(dest.exists()).isFalse()
+    }
+
+    @Test
+    fun wipeDeleteAllDataOnMainThreadClearsTables() = runBlocking(Dispatchers.Main) {
+        // F-X1: the settings wipe runs on the main dispatcher. Room's clearAllTables
+        // asserts not-main-thread, so the old order (clip files first, tables second)
+        // deleted every recording and then deterministically threw, leaving all rows
+        // in place. deleteAllData must hop off the main thread itself.
+        insertMarkerSession()
+        val sleepRepository = SleepRepository(
+            database,
+            database.sleepSessionDao(),
+            database.sleepEpochDao(),
+            database.audioEventDao(),
+            database.externalVitalsDao()
+        )
+
+        sleepRepository.deleteAllData()
+
+        assertThat(markerRowsIn(repository.databaseFile())).isEqualTo(0)
+    }
+
+    @Test
+    fun wipeSweepDeletesAppStorageBackupCopiesAndClips() = runBlocking {
+        // F-X4: after a wipe, no backup copies may remain in app storage — the
+        // pre-update snapshot dir, its cache staging dir, restore staging temps,
+        // materialized visible copies, and clip files (referenced or orphaned).
+        val updateDir = File(context.filesDir, "update_backups").apply { mkdirs() }
+        val oldZip = File(updateDir, "somn-export-test.zip").apply { writeText("x") }
+        val preUpdateCache = File(context.cacheDir, "pre_update").apply { mkdirs() }
+        val snap = File(preUpdateCache, "somn-preupdate-test.db").apply { writeText("x") }
+        val staging = File(context.cacheDir, "restore-123.db").apply { writeText("x") }
+        val materialized = File(context.cacheDir, "somn-preupdate-20261225-120000.db.enc")
+            .apply { writeText("x") }
+        val keep = File(context.cacheDir, "keep-me.txt").apply { writeText("keep") }
+        val clipDir = File(context.filesDir, "sleep_talk").apply { mkdirs() }
+        val clip = File(clipDir, "clip.wav").apply { writeText("wav") }
+
+        repository.deleteAppStorageBackupCopies()
+
+        assertThat(oldZip.exists()).isFalse()
+        assertThat(snap.exists()).isFalse()
+        assertThat(staging.exists()).isFalse()
+        assertThat(materialized.exists()).isFalse()
+        assertThat(clip.exists()).isFalse()
+        assertThat(keep.exists()).isTrue()
+        keep.delete()
+        Unit
     }
 
     private fun schemaFixture(name: String, version: Int, withRequiredTables: Boolean): File {

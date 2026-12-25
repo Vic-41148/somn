@@ -148,7 +148,8 @@ class SettingsViewModel @Inject constructor(
     private val portableCrypto: PortableCrypto,
     private val userProfileRepository: dev.vic41148.somn.core.data.repository.UserProfileRepository,
     private val yamnetModelRepository: dev.vic41148.somn.core.data.model.YamnetModelRepository,
-    private val windDownScheduler: dev.vic41148.somn.core.notifications.WindDownReminderScheduler
+    private val windDownScheduler: dev.vic41148.somn.core.notifications.WindDownReminderScheduler,
+    private val alarmScheduler: dev.vic41148.somn.core.domain.repository.AlarmScheduler
 ) : ViewModel() {
 
     /**
@@ -717,10 +718,20 @@ class SettingsViewModel @Inject constructor(
     fun wipeEverything() {
         viewModelScope.launch {
             _clipDeletionStatus.value = try {
+                // Cancel armed alarms while their rows still exist (F-X5): AlarmManager
+                // PendingIntents are OS-held and survive a tables-only wipe.
+                sleepRepository.allAlarmIds().forEach { id ->
+                    runCatching { alarmScheduler.cancel(id) }
+                }
+                windDownScheduler.cancel()
+                // Tables first, files last (F-X1/X4): deleteAllData hops to IO itself,
+                // and the app-storage sweep runs only once the wipe has succeeded.
                 sleepRepository.deleteAllData()
+                backupRepository.deleteAppStorageBackupCopies()
                 preferencesRepository.clearAll()
                 "All data deleted"
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 "Failed to delete data: ${e.message}"
             }
         }

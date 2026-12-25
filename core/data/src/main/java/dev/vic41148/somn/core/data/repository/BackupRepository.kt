@@ -518,6 +518,32 @@ class BackupRepository @Inject constructor(
         }
     }
 
+    /**
+     * Deletes every backup copy held in app storage (F-X4): the pre-update snapshot
+     * dir, its cache staging dir, backup staging temps and materialized visible
+     * copies in cache, and all clip files (referenced or orphaned) in the clip dirs.
+     * Call after the database wipe so a failure before this point leaves rows and
+     * files consistent. Copies outside app storage — the user's chosen backup
+     * folder, NAS, Health Connect — are deliberately untouched: they are the user's
+     * own backups outside this install, and crash logs stay per PRIVACY.md.
+     */
+    suspend fun deleteAppStorageBackupCopies() = withContext(Dispatchers.IO) {
+        runCatching { File(context.filesDir, "update_backups").deleteRecursively() }
+        runCatching { File(context.cacheDir, "pre_update").deleteRecursively() }
+        listOf("sleep_talk", "sleep_snore", "sleep_cough", "sleep_events").forEach { name ->
+            runCatching { File(context.filesDir, name).deleteRecursively() }
+        }
+        val stagingPrefixes = listOf(
+            "backup-plain", "nas-db-plain", "pre-restore-plain", "restore-", "verify-",
+            "nas-db-snapshot", "preupdate-", "somn-preupdate-", "somn-export-", "play_"
+        )
+        context.cacheDir.listFiles()?.forEach { file ->
+            if (stagingPrefixes.any { file.name.startsWith(it) }) {
+                runCatching { file.delete() }
+            }
+        }
+    }
+
     /** Resolves the real on-disk database path. */
     internal fun databaseFile(): File = context.getDatabasePath(SleepDatabase.DATABASE_NAME)
 
