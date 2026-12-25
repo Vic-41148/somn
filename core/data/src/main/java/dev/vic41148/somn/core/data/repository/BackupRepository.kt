@@ -655,13 +655,16 @@ class BackupRepository @Inject constructor(
     }
 
     /**
-     * Deletes every backup copy held in app storage (F-X4): the pre-update snapshot
-     * dir, its cache staging dir, backup staging temps and materialized visible
-     * copies in cache, and all clip files (referenced or orphaned) in the clip dirs.
-     * Call after the database wipe so a failure before this point leaves rows and
-     * files consistent. Copies outside app storage — the user's chosen backup
-     * folder, NAS, Health Connect — are deliberately untouched: they are the user's
-     * own backups outside this install, and crash logs stay per PRIVACY.md.
+     * Deletes every backup copy Somn itself holds (F-X4, RV-M2): the pre-update
+     * snapshot dir, its cache staging dir, backup staging temps and materialized
+     * visible copies in cache, all clip files (referenced or orphaned) in the clip
+     * dirs, and the encrypted visible mirror in Downloads (`somn-preupdate-*` in
+     * `Download/Somn/`) that the update flow wrote — that one matters because the
+     * restore prompt would otherwise offer the wiped data straight back. Call after
+     * the database wipe so a failure before this point leaves rows and files
+     * consistent. Copies outside app storage that the user manages themselves —
+     * the chosen backup folder, NAS, Health Connect, their own Downloads exports —
+     * are deliberately untouched, and crash logs stay per PRIVACY.md.
      */
     suspend fun deleteAppStorageBackupCopies() = withContext(Dispatchers.IO) {
         runCatching { File(context.filesDir, "update_backups").deleteRecursively() }
@@ -677,6 +680,46 @@ class BackupRepository @Inject constructor(
             if (stagingPrefixes.any { file.name.startsWith(it) }) {
                 runCatching { file.delete() }
             }
+        }
+        deleteVisiblePreUpdateMirrors()
+    }
+
+    /** Deletes the visible-storage mirrors the update flow wrote (`somn-preupdate-*`). */
+    private fun deleteVisiblePreUpdateMirrors() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                val uri = android.provider.MediaStore.Downloads.getContentUri(
+                    android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY
+                )
+                val ids = mutableListOf<Long>()
+                context.contentResolver.query(
+                    uri,
+                    arrayOf(android.provider.MediaStore.Downloads._ID),
+                    "${android.provider.MediaStore.Downloads.RELATIVE_PATH} = ? AND " +
+                        "${android.provider.MediaStore.Downloads.DISPLAY_NAME} LIKE ?",
+                    arrayOf("Download/Somn/", "somn-preupdate-%"),
+                    null
+                )?.use { cursor ->
+                    while (cursor.moveToNext()) ids.add(cursor.getLong(0))
+                }
+                ids.forEach { id ->
+                    runCatching {
+                        context.contentResolver.delete(
+                            android.content.ContentUris.withAppendedId(uri, id), null, null
+                        )
+                    }
+                }
+            } else {
+                val base = android.os.Environment.getExternalStoragePublicDirectory(
+                    android.os.Environment.DIRECTORY_DOCUMENTS
+                ) ?: return
+                val dir = java.io.File(base, "Somn/update_backups")
+                dir.listFiles()
+                    ?.filter { it.name.startsWith(dev.vic41148.somn.core.data.backup.PreUpdateBackupFiles.SNAPSHOT_PREFIX) }
+                    ?.forEach { file -> runCatching { file.delete() } }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Visible mirror sweep failed (${e.javaClass.simpleName})")
         }
     }
 

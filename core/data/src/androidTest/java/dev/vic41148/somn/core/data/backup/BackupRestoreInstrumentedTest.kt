@@ -1233,6 +1233,60 @@ class BackupRestoreInstrumentedTest {
         return fixture
     }
 
+    @Test
+    fun wipeSweepDeletesTheDownloadsMirrorSomnWrote() = runBlocking {
+        // RV-M2 (X4): the encrypted visible mirror is auto-offered back by the
+        // update prompt, so a wipe that leaves it behind resurrects deleted data.
+        // The sweep must delete mirror files Somn wrote (somn-preupdate-*) while
+        // leaving the user's chosen folder and NAS alone.
+        val store = dev.vic41148.somn.core.data.update.UpdateBackupStore(
+            context,
+            SomnPreferencesRepository(context, EncryptionUtils()),
+            repository,
+            portableCrypto
+        )
+        val prefs = SomnPreferencesRepository(context, EncryptionUtils())
+        clearBackupPreferences()
+        insertMarkerSession()
+        repository.checkpointWal()
+        prefs.updateBackupPassphrase(passphrase)
+        File(context.filesDir, "update_backups").deleteRecursively()
+
+        var mirroredName: String? = null
+        try {
+            assertThat(store.mirrorEncryptedSnapshot()).isTrue()
+            mirroredName = store.findLatestPreUpdateBackup()?.name
+            assertThat(mirroredName).isNotNull()
+            assertThat(mirroredName!!.startsWith("somn-preupdate-")).isTrue()
+
+            repository.deleteAppStorageBackupCopies()
+
+            val uri = android.provider.MediaStore.Downloads.getContentUri(
+                android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY
+            )
+            val remaining = context.contentResolver.query(
+                uri,
+                arrayOf(android.provider.MediaStore.Downloads.DISPLAY_NAME),
+                "${android.provider.MediaStore.Downloads.DISPLAY_NAME} = ?",
+                arrayOf(mirroredName),
+                null
+            )?.use { it.count } ?: -1
+            assertThat(remaining).isEqualTo(0)
+        } finally {
+            val uri = android.provider.MediaStore.Downloads.getContentUri(
+                android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY
+            )
+            runCatching {
+                context.contentResolver.delete(
+                    uri,
+                    "${android.provider.MediaStore.Downloads.DISPLAY_NAME} LIKE ?",
+                    arrayOf("somn-preupdate-%")
+                )
+            }
+        }
+        Unit
+    }
+
     private fun schemaFixture(name: String, version: Int, withRequiredTables: Boolean): File {
         val fixture = File(context.cacheDir, name)
         if (fixture.exists()) fixture.delete()
