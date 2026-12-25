@@ -779,6 +779,78 @@ class BackupRestoreInstrumentedTest {
     }
 
     @Test
+    fun silentlyShortWrittenBackupFailsAndDoesNotPruneTheGoodOne() = runBlocking {
+        // RV-M4: a provider that silently short-writes must be caught by full-content
+        // verification — today only the header is checked, so the truncated file is
+        // reported successful and pruning then deletes the previous good backup.
+        val folder = File(context.cacheDir, "b3-shortwrite-saf").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        FakeDocumentsProvider.reset()
+        try {
+            clearBackupPreferences()
+            SomnPreferencesRepository(context, EncryptionUtils())
+                .updateBackupUri(grantFakeTree(folder).toString())
+            insertMarkerSession()
+            assertThat(repository.performSilentBackup())
+                .isInstanceOf(BackupRepository.BackupResult.Success::class.java)
+            val good = folder.listFiles().orEmpty()
+                .first { it.name.startsWith("somn-backup-") && it.name.endsWith(".db") }
+            val goodBytes = good.readBytes()
+
+            // Ensure the next backup gets a strictly later name timestamp.
+            Thread.sleep(1100)
+            database.sleepSessionDao().insert(
+                SleepSessionEntity(
+                    startTimeMillis = markerStart + 1000L,
+                    endTimeMillis = markerStart + 1000L + 28_800_000L,
+                    sleepDurationMinutes = 465,
+                    isCompleted = true
+                )
+            )
+            FakeDocumentsProvider.truncateWritesAfterBytes.set(1024)
+            val failed = repository.performSilentBackup()
+
+            assertThat(failed)
+                .isInstanceOf(BackupRepository.BackupResult.Failure::class.java)
+            assertThat(good.exists()).isTrue()
+            assertThat(good.readBytes()).isEqualTo(goodBytes)
+        } finally {
+            FakeDocumentsProvider.reset()
+            folder.deleteRecursively()
+        }
+        Unit
+    }
+
+    @Test
+    fun legacyPrefsBackupFileIsNeverOpenedForWriting() = runBlocking {
+        // RV-M4/N3: the fixed-name prefs copy used to be opened "wt" on every backup.
+        // It must stay byte-identical; new prefs copies get their own dated names.
+        val folder = File(context.cacheDir, "b3-prefs-saf").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        FakeDocumentsProvider.reset()
+        try {
+            val legacyPrefs = File(folder, "somn_prefs.preferences_pb")
+                .apply { writeBytes(byteArrayOf(7, 7, 7, 7)) }
+            clearBackupPreferences()
+            SomnPreferencesRepository(context, EncryptionUtils())
+                .updateBackupUri(grantFakeTree(folder).toString())
+            insertMarkerSession()
+
+            assertThat(repository.performSilentBackup())
+                .isInstanceOf(BackupRepository.BackupResult.Success::class.java)
+            assertThat(legacyPrefs.readBytes()).isEqualTo(byteArrayOf(7, 7, 7, 7))
+        } finally {
+            FakeDocumentsProvider.reset()
+            folder.deleteRecursively()
+        }
+        Unit
+    }
+
+    @Test
     fun concurrentBackupsAreSerialised() = runBlocking {
         // F-B3: overlapping backup calls must not write at the same time. The fake
         // provider delays every write open and records the peak number of writers.

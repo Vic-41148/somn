@@ -184,7 +184,10 @@ class BackupRepository @Inject constructor(
         val plain = File.createTempFile("backup-plain", ".db", context.cacheDir)
         try {
             exportDecryptedDatabase(plain)
-            val written = writeToDocumentTree(documentTree, name) { output ->
+            // RV-M4: always create a brand-new document — never open an existing
+            // backup "wt" — and verify the FULL content read back before anything
+            // (pruning included) may rely on this write.
+            val doc = createNewDocumentInTree(documentTree, name) { output ->
                 plain.inputStream().use { input ->
                     if (encrypted) {
                         portableCrypto.encrypt(
@@ -196,13 +199,8 @@ class BackupRepository @Inject constructor(
                     }
                 }
             }
-            val verified = written && documentLength(documentTree, name) > 0L &&
-                if (encrypted) {
-                    documentStartsWithMagic(documentTree, name)
-                } else {
-                    documentStartsWithSqliteHeader(documentTree, name)
-                }
-            if (!verified) {
+            if (doc == null || !verifyWrittenDocument(doc, encrypted, passphrase, plain.length())) {
+                doc?.let { runCatching { it.delete() } }
                 return if (encrypted) {
                     BackupResult.Failure(text(R.string.backup_encrypted_not_written))
                 } else {
@@ -215,12 +213,18 @@ class BackupRepository @Inject constructor(
 
         val prefsFile = File(context.filesDir, PREFS_RELATIVE_PATH)
         if (prefsFile.exists()) {
-            val prefsWritten = writeToDocumentTree(documentTree, PREFS_BACKUP_NAME) { output ->
+            // RV-M4: dated prefs copies — the legacy fixed-name file is never
+            // opened for writing again, and older dated copies are pruned only
+            // after this one verifies byte-for-byte.
+            val prefsName = BackupNaming.prefsName(java.time.Instant.now())
+            val prefsDoc = createNewDocumentInTree(documentTree, prefsName) { output ->
                 prefsFile.inputStream().use { it.copyTo(output) }
             }
-            if (!prefsWritten) {
+            if (prefsDoc == null || !verifyWrittenBytes(prefsDoc, prefsFile)) {
+                prefsDoc?.let { runCatching { it.delete() } }
                 return BackupResult.Failure(text(R.string.backup_preferences_not_written))
             }
+            pruneOldPrefsCopies(documentTree, prefsName)
         }
 
         pruneOwnBackups(documentTree, installId)
@@ -253,6 +257,94 @@ class BackupRepository @Inject constructor(
             Log.w(TAG, "hasUserData failed; assuming data exists", e)
             true
         }
+    }
+
+    /** Deletes older dated prefs copies; the legacy fixed-name file is never touched. */
+    private fun pruneOldPrefsCopies(tree: DocumentFile, keepName: String) {
+        try {
+            tree.listFiles().forEach { file ->
+                val name = file.name
+                if (name != null && name != keepName && BackupNaming.isDatedPrefsName(name)) {
+                    runCatching { file.delete() }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Old prefs-copy pruning failed (${e.javaClass.simpleName})")
+        }
+    }
+
+    /**
+     * Full-content verification of a just-created backup document (RV-M4): reads the
+     * whole document back, decrypts it when encrypted, and requires the exact plain
+     * length, a SQLite header, and a passing integrity check. A silently short
+     * write — header intact, body truncated — fails here instead of being reported
+     * successful and pruning the previous good backup.
+     */
+    private fun verifyWrittenDocument(
+        doc: DocumentFile,
+        encrypted: Boolean,
+        passphrase: String?,
+        expectedPlainLength: Long
+    ): Boolean {
+        val input = try {
+            context.contentResolver.openInputStream(doc.uri)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not reopen written backup for verification (${e.javaClass.simpleName})")
+            null
+        } ?: return false
+        return verifyDownloadedContent(input, encrypted, passphrase, expectedPlainLength)
+    }
+
+    private fun verifyDownloadedContent(
+        input: java.io.InputStream,
+        encrypted: Boolean,
+        passphrase: String?,
+        expectedPlainLength: Long
+    ): Boolean {
+        val tmp = File.createTempFile("verify-written-", ".db", context.cacheDir)
+        return try {
+            input.use { stream ->
+                val bounded = BoundedInputStream(stream, MAX_RESTORE_BYTES)
+                tmp.outputStream().use { output ->
+                    if (encrypted) {
+                        portableCrypto.decrypt(bounded, output, passphrase!!.toCharArray())
+                    } else {
+                        bounded.copyTo(output)
+                    }
+                }
+            }
+            tmp.length() == expectedPlainLength && looksLikeSqlite(tmp) &&
+                keyManager.passesIntegrityCheck(tmp, null)
+        } catch (e: Exception) {
+            Log.w(TAG, "Written backup failed full verification (${e.javaClass.simpleName})")
+            false
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    /** Byte-for-byte check of a just-written copy against its source file. */
+    private fun verifyWrittenBytes(doc: DocumentFile, source: File): Boolean {
+        return try {
+            val writtenDigest = context.contentResolver.openInputStream(doc.uri)?.use { input ->
+                digestOf(input)
+            } ?: return false
+            writtenDigest.contentEquals(digestOf(source.inputStream()))
+        } catch (e: Exception) {
+            Log.w(TAG, "Written copy failed byte verification (${e.javaClass.simpleName})")
+            false
+        }
+    }
+
+    private fun digestOf(input: java.io.InputStream): ByteArray {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(8192)
+        while (true) {
+            val read = input.read(buffer)
+            if (read == -1) break
+            digest.update(buffer, 0, read)
+        }
+        return digest.digest()
     }
 
     /** Deletes only this install's rotated-out files; a prune failure never fails the backup. */
@@ -642,10 +734,11 @@ class BackupRepository @Inject constructor(
                 val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
                     .format(java.util.Date())
                 val passphrase = preferencesRepository.getBackupPassphrase()
+                val unique = BackupNaming.uniqueSuffix()
                 val name = if (passphrase != null) {
-                    "somn-pre-restore-$stamp.db.enc"
+                    "somn-pre-restore-$stamp-$unique.db.enc"
                 } else {
-                    "somn-pre-restore-$stamp.db"
+                    "somn-pre-restore-$stamp-$unique.db"
                 }
                 val kek = passphrase?.let { portableCrypto.deriveKek(it.toCharArray()) }
 
@@ -668,7 +761,15 @@ class BackupRepository @Inject constructor(
                             Log.w(TAG, "Safety copy write to chosen file failed (${e.javaClass.simpleName})")
                             false
                         }
-                        return@withContext if (written && uriDocumentVerified(destinationUri, kek != null)) {
+                        val verified = written && try {
+                            val input = context.contentResolver.openInputStream(destinationUri)
+                            input != null && verifyDownloadedContent(
+                                input, kek != null, passphrase, plain.length()
+                            )
+                        } catch (e: Exception) {
+                            false
+                        }
+                        return@withContext if (verified) {
                             PreRestoreOutcome.Written("the file you chose")
                         } else {
                             PreRestoreOutcome.Failed
@@ -679,16 +780,14 @@ class BackupRepository @Inject constructor(
                         ?.let { DocumentFile.fromTreeUri(context, Uri.parse(it)) }
                         ?.takeIf { it.canWrite() }
                     if (tree != null) {
-                        val written = writeToDocumentTree(tree, name, writePayload)
-                        val verified = written && documentLength(tree, name) > 0L &&
-                            if (kek != null) {
-                                documentStartsWithMagic(tree, name)
-                            } else {
-                                documentStartsWithSqliteHeader(tree, name)
-                            }
+                        // RV-M4: create-new + full-content verification, as for backups.
+                        val doc = createNewDocumentInTree(tree, name, writePayload)
+                        val verified = doc != null &&
+                            verifyWrittenDocument(doc, kek != null, passphrase, plain.length())
                         if (verified) {
                             return@withContext PreRestoreOutcome.Written("your backup folder ($name)")
                         }
+                        doc?.let { runCatching { it.delete() } }
                         // Folder present but the write did not verify: offer a chosen
                         // file instead of aborting outright.
                     }
@@ -703,43 +802,6 @@ class BackupRepository @Inject constructor(
                 PreRestoreOutcome.Failed
             }
         }
-
-    /** Length of a document written through a single-file [uri], 0 when unknown/missing. */
-    private fun uriDocumentLength(uri: Uri): Long {
-        if (uri.scheme == "file") {
-            uri.path?.let { path -> File(path).length().takeIf { it > 0L }?.let { return it } }
-        }
-        return try {
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)
-                ?.use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else 0L } ?: 0L
-        } catch (e: Exception) {
-            0L
-        }
-    }
-
-    /** Re-opens a just-written single-file document and checks length plus header/magic. */
-    private fun uriDocumentVerified(uri: Uri, encrypted: Boolean): Boolean {
-        if (uriDocumentLength(uri) <= 0L) return false
-        return try {
-            val prefix = context.contentResolver.openInputStream(uri)?.use { input ->
-                val buffer = ByteArray(SQLITE_HEADER.size)
-                var offset = 0
-                while (offset < buffer.size) {
-                    val read = input.read(buffer, offset, buffer.size - offset)
-                    if (read <= 0) break
-                    offset += read
-                }
-                if (offset == buffer.size) buffer else null
-            } ?: return false
-            if (encrypted) {
-                portableCrypto.isPortableEnvelope(prefix)
-            } else {
-                prefix.contentEquals(SQLITE_HEADER)
-            }
-        } catch (e: Exception) {
-            false
-        }
-    }
 
     /**
      * Merges the write-ahead log into the main database file so a plain file copy is a complete,
@@ -773,87 +835,42 @@ class BackupRepository @Inject constructor(
     private fun looksLikeLegacyKeystoreBlob(prefix: ByteArray): Boolean =
         prefix.isNotEmpty() && prefix[0].toInt() == 12
 
-    private fun writeToDocumentTree(
+    /**
+     * Creates a brand-new document in [tree] and writes to it (RV-M4). An existing
+     * backup with the same requested name is never opened — SAF providers uniquify
+     * the new document's name instead, and the returned [DocumentFile] carries the
+     * actual name/uri callers must verify and prune by. On any write failure the
+     * just-created partial document is deleted and null is returned.
+     */
+    private fun createNewDocumentInTree(
         tree: DocumentFile,
         destName: String,
         write: (java.io.OutputStream) -> Unit
-    ): Boolean {
+    ): DocumentFile? {
+        val doc = try {
+            tree.createFile("application/octet-stream", destName)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed creating $destName in the backup tree (${e.javaClass.simpleName})")
+            null
+        } ?: run {
+            Log.e(TAG, "Could not create $destName in the backup tree")
+            return null
+        }
         return try {
-            val destDoc = tree.findFile(destName)
-                ?: tree.createFile("application/octet-stream", destName)
-            if (destDoc == null) {
-                Log.e(TAG, "Could not create $destName in the backup tree")
-                false
+            val stream = context.contentResolver.openOutputStream(doc.uri, "wt")
+            if (stream == null) {
+                Log.e(TAG, "Could not open $destName for writing")
+                runCatching { doc.delete() }
+                null
             } else {
-                val stream = context.contentResolver.openOutputStream(destDoc.uri, "wt")
-                if (stream == null) {
-                    Log.e(TAG, "Could not open $destName for writing")
-                    false
-                } else {
-                    stream.use(write)
-                    true
-                }
+                stream.use(write)
+                doc
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed writing to backup tree (${e.javaClass.simpleName})")
-            false
+            runCatching { doc.delete() }
+            null
         }
     }
 
-    /** Length of a just-written document, 0 when it is missing or unreadable. */
-    private fun documentLength(tree: DocumentFile, destName: String): Long =
-        try {
-            tree.findFile(destName)?.length() ?: 0L
-        } catch (e: Exception) {
-            Log.e(TAG, "Could not stat $destName (${e.javaClass.simpleName})")
-            0L
-        }
-
-    /** Re-opens a just-written plaintext backup and checks its SQLite header. */
-    private fun documentStartsWithSqliteHeader(tree: DocumentFile, destName: String): Boolean {
-        return try {
-            val doc = tree.findFile(destName)
-            if (doc == null) {
-                false
-            } else {
-                context.contentResolver.openInputStream(doc.uri)?.use { input ->
-                    val prefix = ByteArray(SQLITE_HEADER.size)
-                    var offset = 0
-                    while (offset < prefix.size) {
-                        val read = input.read(prefix, offset, prefix.size - offset)
-                        if (read <= 0) break
-                        offset += read
-                    }
-                    offset == prefix.size && prefix.contentEquals(SQLITE_HEADER)
-                } ?: false
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Could not verify $destName (${e.javaClass.simpleName})")
-            false
-        }
-    }
-
-    /** Re-opens a just-written encrypted backup and checks its SOMNBAK1 magic. */
-    private fun documentStartsWithMagic(tree: DocumentFile, destName: String): Boolean {
-        return try {
-            val doc = tree.findFile(destName)
-            if (doc == null) {
-                false
-            } else {
-                context.contentResolver.openInputStream(doc.uri)?.use { input ->
-                    val prefix = ByteArray(8)
-                    var offset = 0
-                    while (offset < prefix.size) {
-                        val read = input.read(prefix, offset, prefix.size - offset)
-                        if (read <= 0) break
-                        offset += read
-                    }
-                    offset == prefix.size && portableCrypto.isPortableEnvelope(prefix)
-                } ?: false
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Could not verify $destName (${e.javaClass.simpleName})")
-            false
-        }
-    }
 }

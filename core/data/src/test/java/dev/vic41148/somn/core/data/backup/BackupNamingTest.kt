@@ -13,12 +13,12 @@ class BackupNamingTest {
     private val otherInstallId = "fedcba9876543210fedcba9876543210"
     private val today = LocalDate.of(2026, 12, 25)
 
-    private fun name(install: String, dateTime: LocalDateTime, encrypted: Boolean = true): String =
-        BackupNaming.localName(
-            install,
-            instantAt(dateTime),
-            encrypted
-        )
+    // Fixed suffix: expected-value lists must name the exact files they built.
+    private fun name(install: String, dateTime: LocalDateTime, encrypted: Boolean = true): String {
+        val stamp = dateTime.format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
+        val base = "somn-backup-$install-$stamp-00000000.db"
+        return if (encrypted) "$base.enc" else base
+    }
 
     private fun instantAt(dateTime: LocalDateTime): Instant =
         dateTime.atZone(ZoneId.systemDefault()).toInstant()
@@ -85,10 +85,28 @@ class BackupNamingTest {
     }
 
     @Test
+    fun backupNamesAreUniqueWithinTheSameInstant() {
+        // RV-M4: two backups starting in the same second must never share a name,
+        // or the second opens the first's file "wt" and truncates it in place.
+        val instant = instantAt(LocalDateTime.of(2026, 12, 25, 8, 0, 0))
+        val localNames = (1..100).map { BackupNaming.localName(installId, instant, encrypted = true) }
+        assertThat(localNames.toSet()).hasSize(100)
+        val nasNames = (1..100).map { BackupNaming.nasSnapshotName(installId, instant) }
+        assertThat(nasNames.toSet()).hasSize(100)
+        // …and every generated name must still parse for pruning.
+        localNames.forEach { name ->
+            assertThat(BackupNaming.parseLocalName(name)?.installId).isEqualTo(installId)
+        }
+        assertThat(BackupNaming.parseLocalName(localNames.first())?.date)
+            .isEqualTo(LocalDate.of(2026, 12, 25))
+    }
+
+    @Test
     fun nasSnapshotNameCarriesInstallAndDate() {
         val noon = instantAt(LocalDateTime.of(2026, 12, 25, 12, 0, 0))
+        // RV-M4: exact equality no longer holds — a random suffix makes each name unique.
         assertThat(BackupNaming.nasSnapshotName(installId, noon))
-            .isEqualTo("somn-backup-$installId-20261225-120000.db.enc")
+            .matches("somn-backup-$installId-20261225-120000-[0-9a-f]+\\.db\\.enc")
         assertThat(BackupNaming.nasSnapshotName(otherInstallId, noon))
             .isNotEqualTo(BackupNaming.nasSnapshotName(installId, noon))
         assertThat(BackupNaming.nasSnapshotName(installId, instantAt(today.plusDays(1).atTime(12, 0, 0))))
@@ -103,7 +121,7 @@ class BackupNamingTest {
         val evening = instantAt(LocalDateTime.of(2026, 12, 25, 21, 30, 15))
 
         assertThat(BackupNaming.nasSnapshotName(installId, evening))
-            .isEqualTo("somn-backup-$installId-20261225-213015.db.enc")
+            .matches("somn-backup-$installId-20261225-213015-[0-9a-f]+\\.db\\.enc")
         assertThat(BackupNaming.nasSnapshotName(installId, morning))
             .isNotEqualTo(BackupNaming.nasSnapshotName(installId, evening))
     }

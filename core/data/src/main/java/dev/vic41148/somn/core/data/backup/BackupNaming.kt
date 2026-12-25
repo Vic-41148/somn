@@ -1,5 +1,6 @@
 package dev.vic41148.somn.core.data.backup
 
+import java.security.SecureRandom
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -9,11 +10,13 @@ import java.time.format.DateTimeFormatter
 /**
  * File names for local (SAF folder) and NAS database backups.
  *
- * Every name carries the install ID that wrote it plus a timestamp, so a fresh install
- * pointed at an old backup folder writes new files instead of overwriting history, and
- * retention only ever prunes files this install wrote. Legacy names
- * (`sleep_tracker.db`, `sleep_tracker.db.enc`) never match the patterns here and are
- * therefore never written, pruned, or deleted by current code.
+ * Every name carries the install ID that wrote it, a timestamp, and a random suffix
+ * (RV-M4), so a fresh install pointed at an old backup folder writes new files
+ * instead of overwriting history, two backups starting in the same second never
+ * share a name (and can therefore never open each other's file "wt"), and retention
+ * only ever prunes files this install wrote. Legacy names (`sleep_tracker.db`,
+ * `sleep_tracker.db.enc`, the fixed-name prefs copy) never match the patterns here
+ * and are therefore never written, pruned, or deleted by current code.
  */
 internal object BackupNaming {
 
@@ -24,25 +27,45 @@ internal object BackupNaming {
     private val dateFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd")
 
     private val localNameRegex =
-        Regex("""^somn-backup-([0-9a-f]+)-(\d{8})-(\d{6})\.db(\.enc)?$""")
+        Regex("""^somn-backup-([0-9a-f]+)-(\d{8})-(\d{6})-([0-9a-f]+)\.db(\.enc)?$""")
 
-    /** `somn-backup-<installId>-<yyyyMMdd-HHmmss>.db[.enc]` for [instant] in the local zone. */
+    private val datedPrefsRegex =
+        Regex("""^somn_prefs-\d{8}-\d{6}-[0-9a-f]+\.preferences_pb$""")
+
+    private val secureRandom = SecureRandom()
+
+    /** Random suffix making every generated name unique, even within one second. */
+    fun uniqueSuffix(): String {
+        val bytes = ByteArray(4)
+        secureRandom.nextBytes(bytes)
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    /** `somn-backup-<installId>-<yyyyMMdd-HHmmss>-<unique>.db[.enc]` for [instant] in the local zone. */
     fun localName(installId: String, instant: Instant, encrypted: Boolean): String {
         val local = LocalDateTime.ofInstant(instant, ZoneId.systemDefault())
-        val base = "somn-backup-$installId-${local.format(timestampFormat)}.db"
+        val base = "somn-backup-$installId-${local.format(timestampFormat)}-${uniqueSuffix()}.db"
         return if (encrypted) "$base.enc" else base
     }
 
     /**
      * NAS snapshot base name for one sync of one install:
-     * `somn-backup-<installId>-<yyyyMMdd-HHmmss>.db.enc`. The time of day is part of the
-     * name, so a second sync on the same day writes a new object instead of overwriting
-     * the first snapshot; other installs survive by their install ID (F-B2).
+     * `somn-backup-<installId>-<yyyyMMdd-HHmmss>-<unique>.db.enc`. Even a second sync
+     * in the same second writes a new object instead of overwriting the first one;
+     * other installs survive by their install ID (F-B2).
      */
     fun nasSnapshotName(installId: String, instant: Instant): String {
         val local = LocalDateTime.ofInstant(instant, ZoneId.systemDefault())
-        return "somn-backup-$installId-${local.format(timestampFormat)}.db.enc"
+        return "somn-backup-$installId-${local.format(timestampFormat)}-${uniqueSuffix()}.db.enc"
     }
+
+    /** Dated prefs-copy name for one backup run; only these are ever pruned. */
+    fun prefsName(instant: Instant): String {
+        val local = LocalDateTime.ofInstant(instant, ZoneId.systemDefault())
+        return "somn_prefs-${local.format(timestampFormat)}-${uniqueSuffix()}.preferences_pb"
+    }
+
+    fun isDatedPrefsName(name: String): Boolean = datedPrefsRegex.matches(name)
 
     data class Parsed(val installId: String, val date: LocalDate, val timestamp: String)
 

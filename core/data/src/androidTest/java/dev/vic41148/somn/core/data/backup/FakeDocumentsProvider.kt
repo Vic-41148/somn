@@ -20,6 +20,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * Flat only: root document "root" plus one level of file children whose docIds are
  * their file names. [failWrites] and [slowWrites] inject write failures/delays;
  * [activeWriters]/[maxConcurrentWriters] observe write concurrency.
+ * [truncateWritesAfterBytes] (>= 0) makes writes land in a staging file and only
+ * the first N bytes are copied to the real document when it is next read/listed,
+ * simulating a provider that silently short-writes.
  */
 class FakeDocumentsProvider : DocumentsProvider() {
 
@@ -32,6 +35,7 @@ class FakeDocumentsProvider : DocumentsProvider() {
     }
 
     override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor {
+        finalizeStagedWrites()
         val cursor = MatrixCursor(projection ?: DEFAULT_DOCUMENT_PROJECTION)
         addDocumentRow(cursor, documentId)
         return cursor
@@ -42,6 +46,7 @@ class FakeDocumentsProvider : DocumentsProvider() {
         projection: Array<out String>?,
         sortOrder: String?
     ): Cursor {
+        finalizeStagedWrites()
         val cursor = MatrixCursor(projection ?: DEFAULT_DOCUMENT_PROJECTION)
         rootDir.listFiles()?.sortedBy { it.name }?.forEach { file ->
             addDocumentRow(cursor, file.name)
@@ -68,11 +73,23 @@ class FakeDocumentsProvider : DocumentsProvider() {
         mode: String,
         signal: CancellationSignal?
     ): ParcelFileDescriptor {
+        if (!mode.contains("w")) finalizeStagedWrites()
         val file = fileFor(documentId)
         if (!file.exists()) throw FileNotFoundException("No such document: $documentId")
         val writing = mode.contains("w")
         if (writing && failWrites.get()) {
             throw FileNotFoundException("Injected write failure")
+        }
+        if (writing && truncateWritesAfterBytes.get() >= 0) {
+            val staging = stagingFileFor(file)
+            val flags = if (mode.contains("a")) {
+                ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_APPEND or
+                    ParcelFileDescriptor.MODE_CREATE
+            } else {
+                ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_TRUNCATE or
+                    ParcelFileDescriptor.MODE_CREATE
+            }
+            return ParcelFileDescriptor.open(staging, flags)
         }
         if (writing && slowWrites.get()) {
             Thread.sleep(WRITE_DELAY_MS)
@@ -92,6 +109,20 @@ class FakeDocumentsProvider : DocumentsProvider() {
             ParcelFileDescriptor.open(file, flags)
         }
     }
+
+    /** Copies truncated prefixes of staged writes into their real documents. */
+    private fun finalizeStagedWrites() {
+        val limit = truncateWritesAfterBytes.get()
+        if (limit < 0) return
+        rootDir.listFiles()?.filter { it.name.endsWith(STAGING_SUFFIX) }?.forEach { staging ->
+            val target = File(rootDir, staging.name.removeSuffix(STAGING_SUFFIX))
+            val bytes = staging.readBytes()
+            target.writeBytes(bytes.copyOf(minOf(limit, bytes.size)))
+            staging.delete()
+        }
+    }
+
+    private fun stagingFileFor(file: File): File = File(rootDir, file.name + STAGING_SUFFIX)
 
     override fun deleteDocument(documentId: String) {
         fileFor(documentId).let { file ->
@@ -172,14 +203,18 @@ class FakeDocumentsProvider : DocumentsProvider() {
         @Volatile
         var rootDir: File = File("/tmp")
 
+        private const val STAGING_SUFFIX = ".trunc-staging"
+
         val failWrites = AtomicBoolean(false)
         val slowWrites = AtomicBoolean(false)
+        val truncateWritesAfterBytes = AtomicInteger(-1)
         val activeWriters = AtomicInteger(0)
         val maxConcurrentWriters = AtomicInteger(0)
 
         fun reset() {
             failWrites.set(false)
             slowWrites.set(false)
+            truncateWritesAfterBytes.set(-1)
             activeWriters.set(0)
             maxConcurrentWriters.set(0)
         }

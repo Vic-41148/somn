@@ -159,7 +159,7 @@ class NasSyncWorkerInstrumentedTest {
         val today = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"))
         // Timestamped name: a second sync the same day writes a new object instead of
         // overwriting this snapshot.
-        val timestamped = Regex("""db/somn-backup-$installId-$today-\d{6}\.db\.enc""")
+        val timestamped = Regex("""db/somn-backup-$installId-$today-\d{6}-[0-9a-f]+\.db\.enc""")
         assertThat(nas.uploads.filter { it.startsWith("db/") }.any { timestamped.matches(it) })
             .isTrue()
     }
@@ -186,8 +186,8 @@ class NasSyncWorkerInstrumentedTest {
             .isInstanceOf(ListenableWorker.Result.Success::class.java)
 
         val today = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"))
-        val firstPattern = Regex("""db/somn-backup-$firstInstallId-$today-\d{6}\.db\.enc""")
-        val secondPattern = Regex("""db/somn-backup-$secondInstallId-$today-\d{6}\.db\.enc""")
+        val firstPattern = Regex("""db/somn-backup-$firstInstallId-$today-\d{6}-[0-9a-f]+\.db\.enc""")
+        val secondPattern = Regex("""db/somn-backup-$secondInstallId-$today-\d{6}-[0-9a-f]+\.db\.enc""")
         assertThat(nas.uploads.any { firstPattern.matches(it) }).isTrue()
         assertThat(nas.uploads.any { secondPattern.matches(it) }).isTrue()
     }
