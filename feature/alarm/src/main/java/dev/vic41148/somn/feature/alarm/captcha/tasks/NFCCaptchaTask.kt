@@ -22,6 +22,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import dev.vic41148.somn.feature.alarm.captcha.CaptchaTask
+import dev.vic41148.somn.feature.alarm.captcha.CaptchaTaskRegistry
+import kotlinx.coroutines.delay
 
 class NFCCaptchaTask : CaptchaTask {
     override val id: String = "nfc"
@@ -53,7 +55,9 @@ class NFCCaptchaTask : CaptchaTask {
         val context = LocalContext.current
         val lifecycleOwner = LocalLifecycleOwner.current
         val adapter = remember { NfcAdapter.getDefaultAdapter(context) }
-        var fellBackToMath by remember { mutableStateOf(adapter?.isEnabled != true) }
+        var fellBackToMath by remember {
+            mutableStateOf(CaptchaTaskRegistry.nfcLatchToMathRequired(adapter?.isEnabled == true))
+        }
         val fallbackMath = remember { MathCaptchaTask() }
 
         DisposableEffect(adapter) {
@@ -62,11 +66,11 @@ class NFCCaptchaTask : CaptchaTask {
             } else {
                 val receiver = object : BroadcastReceiver() {
                     override fun onReceive(receivedContext: Context?, intent: Intent?) {
-                        val state = intent?.getIntExtra(
-                            NfcAdapter.EXTRA_ADAPTER_STATE,
-                            NfcAdapter.STATE_OFF
-                        )
-                        if (state != NfcAdapter.STATE_ON) {
+                        // Re-check the adapter directly instead of trusting the
+                        // broadcast extras: the sender is the NFC app, and on
+                        // device the NOT_EXPORTED receiver alone never switched
+                        // the prompt (Test: NFC off mid-ring stayed locked).
+                        if (CaptchaTaskRegistry.nfcLatchToMathRequired(adapter.isEnabled)) {
                             fellBackToMath = true
                         }
                     }
@@ -75,7 +79,7 @@ class NFCCaptchaTask : CaptchaTask {
                     context,
                     receiver,
                     IntentFilter(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED),
-                    ContextCompat.RECEIVER_NOT_EXPORTED
+                    ContextCompat.RECEIVER_EXPORTED
                 )
                 onDispose {
                     runCatching { context.unregisterReceiver(receiver) }
@@ -88,12 +92,30 @@ class NFCCaptchaTask : CaptchaTask {
         // was away from the ringing screen.
         DisposableEffect(lifecycleOwner, adapter) {
             val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME && adapter?.isEnabled != true) {
+                if (event == Lifecycle.Event.ON_RESUME &&
+                    CaptchaTaskRegistry.nfcLatchToMathRequired(adapter?.isEnabled == true)
+                ) {
                     fellBackToMath = true
                 }
             }
             lifecycleOwner.lifecycle.addObserver(observer)
             onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+
+        // Poll the radio while ringing: the broadcast receiver above proved
+        // unreliable on device (prompt stayed locked with NFC off), so do not
+        // depend on a broadcast arriving. Latch to math as soon as the radio
+        // is observed off; never un-latch within this episode.
+        LaunchedEffect(adapter) {
+            while (!fellBackToMath) {
+                if (adapter == null ||
+                    CaptchaTaskRegistry.nfcLatchToMathRequired(adapter.isEnabled)
+                ) {
+                    fellBackToMath = true
+                    break
+                }
+                delay(CaptchaTaskRegistry.NFC_STATE_POLL_MS)
+            }
         }
 
         if (fellBackToMath) {

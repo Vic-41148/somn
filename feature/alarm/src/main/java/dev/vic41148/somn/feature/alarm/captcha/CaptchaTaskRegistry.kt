@@ -103,6 +103,18 @@ object CaptchaTaskRegistry {
     fun qrUsable(qrCodeValue: String?, cameraPermissionGranted: Boolean): Boolean =
         qrCodeValue != null && cameraPermissionGranted
 
+    /** How often the NFC task re-checks the radio while ringing (see below). */
+    const val NFC_STATE_POLL_MS: Long = 1000L
+
+    /**
+     * While-ringing latch decision for the NFC task: with the radio off a tag
+     * tap can never be delivered, so latch to math for this episode. Device
+     * repro showed trusting the adapter-state broadcast receiver alone was not
+     * enough (the prompt stayed locked with NFC off), so the NFC task also
+     * polls this while ringing and re-checks the adapter directly.
+     */
+    fun nfcLatchToMathRequired(nfcEnabled: Boolean): Boolean = !nfcEnabled
+
     /** Whether the camera permission needed by a QR captcha is currently granted. */
     fun isQrCameraAvailable(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==

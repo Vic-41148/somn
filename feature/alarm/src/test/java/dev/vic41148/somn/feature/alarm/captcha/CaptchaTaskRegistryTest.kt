@@ -219,6 +219,20 @@ class CaptchaTaskRegistryTest {
     }
 
     @Test
+    fun nfcLatchToMathRequired_radioOffWhileRinging_isTrue() {
+        // While-ringing latch: device repro (spare phone, NFC turned off mid-ring)
+        // showed the adapter-state receiver alone did not switch the prompt, so
+        // the NFC task polls this while ringing. Radio off must latch to math.
+        assertThat(CaptchaTaskRegistry.nfcLatchToMathRequired(nfcEnabled = false)).isTrue()
+    }
+
+    @Test
+    fun nfcLatchToMathRequired_radioOnWhileRinging_isFalse() {
+        // NFC on must keep asking for a tag: no latch, no free math bypass.
+        assertThat(CaptchaTaskRegistry.nfcLatchToMathRequired(nfcEnabled = true)).isFalse()
+    }
+
+    @Test
     fun perAlarmNFC_onDeviceWithoutNfc_globalQrWithoutValue_fallsBackToMath() {
         // The NFC fallback lands on the global "qrcode" task, but with no QR value configured
         // that is equally unsolvable, so the QR check must apply to the *final* task too.
