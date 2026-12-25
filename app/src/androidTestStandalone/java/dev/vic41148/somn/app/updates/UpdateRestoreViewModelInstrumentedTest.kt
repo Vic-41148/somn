@@ -115,7 +115,46 @@ class UpdateRestoreViewModelInstrumentedTest {
         Unit
     }
 
+    @Test
+    fun encryptedPromptRestoreAdoptsTheEnteredKeyBeforeShowingRestart() = runBlocking {
+        val enteredKey = "PROMPT-KEY-0001"
+        val snapshot = File(context.cacheDir, "vm-test-snapshot.db.enc").apply { delete() }
+        insertMarkerAndEncryptedSnapshot(snapshot, enteredKey)
+        database.clearAllTables()
+        assertThat(preferences.getBackupPassphrase()).isNull()
+
+        viewModel.restore(
+            UpdateRestoreViewModel.RestoreOffer(snapshot.name, snapshot),
+            enteredKey
+        )
+        awaitResultMessage()
+
+        // RV-M5: the result (with its Restart button) is shown only after the entered
+        // key has been persisted as the recovery key, so the restart cannot strand
+        // future backups in plaintext behind a key nobody stored.
+        assertThat(viewModel.restartRequired.value).isTrue()
+        assertThat(preferences.getBackupPassphrase()).isEqualTo(enteredKey)
+        Unit
+    }
+
+    private suspend fun insertMarkerAndEncryptedSnapshot(snapshot: File, passphrase: String) {
+        database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = markerStart,
+                endTimeMillis = markerStart + 28_800_000L,
+                sleepDurationMinutes = 465,
+                isCompleted = true
+            )
+        )
+        repository.writeEncryptedDatabaseSnapshot(
+            snapshot,
+            portableCrypto.deriveKek(passphrase.toCharArray())
+        )
+    }
+
     private suspend fun insertMarkerAndSnapshot(snapshot: File) {
+        snapshot.delete()
+        File("${snapshot.path}.writing").delete()
         database.sleepSessionDao().insert(
             SleepSessionEntity(
                 startTimeMillis = markerStart,

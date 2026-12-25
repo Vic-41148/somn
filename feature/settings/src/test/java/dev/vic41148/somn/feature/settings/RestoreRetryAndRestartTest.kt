@@ -3,6 +3,7 @@ package dev.vic41148.somn.feature.settings
 import dev.vic41148.somn.core.data.repository.BackupRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -75,6 +76,34 @@ class RestoreRetryAndRestartTest {
 
         assertFalse(pending.hasPending)
         assertNull(pending.consume())
+    }
+
+    @Test
+    fun adoptKeyIsPersistedBeforeTheRestartDialogCanAppear() {
+        // RV-M5 adopt race: the forced-restart dialog is gated on the adopt offer
+        // being cleared, so clearing it before the DataStore write commits would let
+        // a fast Restart tap kill the process with the key unpersisted. The persist
+        // call must come first in confirmAdoptRestoreKey.
+        var dir: java.io.File? = java.io.File(System.getProperty("user.dir"))
+        var source: String? = null
+        while (dir != null && source == null) {
+            val candidate = java.io.File(
+                dir,
+                "feature/settings/src/main/java/dev/vic41148/somn/feature/settings/SettingsViewModel.kt"
+            )
+            if (candidate.exists()) source = candidate.readText()
+            dir = dir.parentFile
+        }
+        assertNotNull("SettingsViewModel.kt not found walking up from user.dir", source)
+        val fn = source!!.substringAfter("fun confirmAdoptRestoreKey()")
+            .substringBefore("fun dismissAdoptRestoreKey()")
+        val persistAt = fn.indexOf("preferencesRepository.updateBackupPassphrase(key)")
+        val clearAt = fn.indexOf("_adoptRestoreKeyOffer.value = null")
+        assertTrue("persist call not found in confirmAdoptRestoreKey", persistAt >= 0)
+        assertTrue(
+            "adopt offer cleared before the key is persisted (restart race)",
+            clearAt > persistAt
+        )
     }
 
     @Test

@@ -843,9 +843,12 @@ class SettingsViewModel @Inject constructor(
     /** Adopts the restore key as the recovery passphrase (F-R4); only now is it persisted. */
     fun confirmAdoptRestoreKey() {
         val key = _adoptRestoreKeyOffer.value ?: return
-        _adoptRestoreKeyOffer.value = null
+        // RV-M5: persist FIRST and clear the offer only afterwards — the forced
+        // restart dialog is gated on the offer being gone, so clearing it first
+        // would let a fast Restart tap kill the process before the write commits.
         viewModelScope.launch {
             preferencesRepository.updateBackupPassphrase(key)
+            _adoptRestoreKeyOffer.value = null
             _exportStatus.value = "Recovery key saved"
         }
     }

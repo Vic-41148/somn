@@ -136,6 +136,15 @@ class UpdateRestoreViewModel @Inject constructor(
             when (result) {
                 is BackupRepository.RestoreResult.SuccessRestartRequired -> {
                     hapticsManager.backgroundComplete()
+                    // RV-M5: adopt a key the user entered for this restore (when it
+                    // differs from the stored one) BEFORE showing the result, so the
+                    // restart it demands can never strand future backups in plaintext.
+                    if (encrypted && result.usedPassphrase &&
+                        !enteredPassphrase.isNullOrBlank() &&
+                        enteredPassphrase != preferencesRepository.getBackupPassphrase()
+                    ) {
+                        preferencesRepository.updateBackupPassphrase(enteredPassphrase)
+                    }
                     if (outcome.deleteOfferFile) {
                         offer.file.delete()
                     }
