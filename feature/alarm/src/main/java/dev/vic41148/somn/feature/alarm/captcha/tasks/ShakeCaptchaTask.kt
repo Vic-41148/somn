@@ -1,30 +1,88 @@
 package dev.vic41148.somn.feature.alarm.captcha.tasks
 
 import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import dev.vic41148.somn.feature.alarm.R
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import dev.vic41148.somn.core.audio.sensor.AccelerometerCollector
+import dev.vic41148.somn.feature.alarm.R
 import dev.vic41148.somn.feature.alarm.captcha.CaptchaTask
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.launch
+import kotlin.math.sqrt
+
+/**
+ * Pure state machine for physical-shake progress (F-09).
+ *
+ * Real back-and-forth shaking crosses ~1g twice per oscillation cycle (every ~150-300ms).
+ * Bridging short sub-threshold dips within [GRACE_WINDOW_MS] of the latest >[SHAKE_THRESHOLD_G]
+ * peak lets normal shaking reach 100% in ~3 seconds, while stopping decays progress back to 0.
+ */
+internal class ShakeProgressTracker(
+    private val thresholdG: Float = SHAKE_THRESHOLD_G,
+    private val graceWindowMs: Long = GRACE_WINDOW_MS,
+    private val requiredShakeMs: Long = REQUIRED_SHAKE_MS
+) {
+    private var lastSampleMillis: Long = 0L
+    private var lastPeakMillis: Long = 0L
+    private var accumulatedMs: Long = 0L
+
+    val progress: Float
+        get() = (accumulatedMs.toFloat() / requiredShakeMs.toFloat()).coerceIn(0f, 1f)
+
+    fun reset() {
+        lastSampleMillis = 0L
+        lastPeakMillis = 0L
+        accumulatedMs = 0L
+    }
+
+    fun onSample(x: Float, y: Float, z: Float, timestampMillis: Long): Float {
+        val magnitudeG = sqrt(x * x + y * y + z * z) / GRAVITY_MPS2
+        val dt = if (lastSampleMillis == 0L) {
+            0L
+        } else {
+            (timestampMillis - lastSampleMillis).coerceIn(0L, MAX_SAMPLE_DT_MS)
+        }
+        lastSampleMillis = timestampMillis
+
+        if (magnitudeG >= thresholdG) {
+            lastPeakMillis = timestampMillis
+            accumulatedMs = (accumulatedMs + dt).coerceAtMost(requiredShakeMs)
+        } else if (lastPeakMillis > 0L && (timestampMillis - lastPeakMillis) <= graceWindowMs) {
+            accumulatedMs = (accumulatedMs + dt).coerceAtMost(requiredShakeMs)
+        } else {
+            accumulatedMs = (accumulatedMs - dt / 2L).coerceAtLeast(0L)
+        }
+        return progress
+    }
+
+    companion object {
+        const val GRAVITY_MPS2 = 9.81f
+        const val SHAKE_THRESHOLD_G = 2.2f
+        const val GRACE_WINDOW_MS = 600L
+        const val REQUIRED_SHAKE_MS = 3_000L
+        private const val MAX_SAMPLE_DT_MS = 250L
+    }
+}
 
 class ShakeCaptchaTask : CaptchaTask {
     override val id: String = "shake"
     override val displayName: String = "Hard Shake"
-    
+
+    private val tracker = ShakeProgressTracker()
     private var progress by mutableStateOf(0f)
     private var isSolved by mutableStateOf(false)
 
     override fun isComplete(): Boolean = isSolved
 
     override fun reset() {
+        tracker.reset()
         progress = 0f
         isSolved = false
     }
@@ -32,38 +90,44 @@ class ShakeCaptchaTask : CaptchaTask {
     @Composable
     override fun TaskUI(onComplete: () -> Unit) {
         val context = LocalContext.current
-        var startTime by remember { mutableLongStateOf(0L) }
-        
-        DisposableEffect(Unit) {
-            val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as android.hardware.SensorManager
-            val accelerometer = sensorManager.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)
-            
-            val listener = object : android.hardware.SensorEventListener {
-                override fun onSensorChanged(event: android.hardware.SensorEvent?) {
-                    if (event == null) return
-                    val x = event.values[0]
-                    val y = event.values[1]
-                    val z = event.values[2]
-                    val magnitude = kotlin.math.sqrt(x * x + y * y + z * z) / 9.81f
-                    
-                    if (magnitude > 2.5f) {
-                        if (startTime == 0L) startTime = System.currentTimeMillis()
-                        val duration = System.currentTimeMillis() - startTime
-                        progress = (duration / 3000f).coerceAtMost(1.0f)
-                        if (progress >= 1.0f) {
-                            isSolved = true
-                            onComplete()
-                        }
-                    } else {
-                        startTime = 0L
-                        progress = 0f
+        val sensorManager = remember(context) {
+            context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        }
+        val accelerometer = remember(sensorManager) {
+            sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        }
+
+        // Fail-open to math if a device lacks an accelerometer so Dismiss is never locked.
+        if (sensorManager == null || accelerometer == null) {
+            val fallbackMath = remember { MathCaptchaTask() }
+            fallbackMath.TaskUI(onComplete = {
+                isSolved = true
+                onComplete()
+            })
+            return
+        }
+
+        DisposableEffect(sensorManager, accelerometer) {
+            val listener = object : SensorEventListener {
+                override fun onSensorChanged(event: SensorEvent?) {
+                    if (event == null || isSolved) return
+                    val updated = tracker.onSample(
+                        x = event.values[0],
+                        y = event.values[1],
+                        z = event.values[2],
+                        timestampMillis = System.currentTimeMillis()
+                    )
+                    progress = updated
+                    if (updated >= 1.0f && !isSolved) {
+                        isSolved = true
+                        onComplete()
                     }
                 }
-                override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) {}
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
             }
-            
-            sensorManager.registerListener(listener, accelerometer, android.hardware.SensorManager.SENSOR_DELAY_UI)
-            
+
+            sensorManager.registerListener(listener, accelerometer, SensorManager.SENSOR_DELAY_UI)
+
             onDispose {
                 sensorManager.unregisterListener(listener)
             }
