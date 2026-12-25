@@ -52,6 +52,7 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        dev.vic41148.somn.feature.alarm.captcha.tasks.NfcAlarmDispatch.handleIntent(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

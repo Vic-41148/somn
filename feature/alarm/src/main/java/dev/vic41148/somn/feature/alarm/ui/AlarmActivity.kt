@@ -206,11 +206,10 @@ class AlarmActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         startAlarmServiceIfFallback(intent)
-        if (NfcAdapter.ACTION_NDEF_DISCOVERED == intent.action ||
-            NfcAdapter.ACTION_TAG_DISCOVERED == intent.action ||
-            NfcAdapter.ACTION_TECH_DISCOVERED == intent.action) {
-            (currentTask as? NFCCaptchaTask)?.onTagDiscovered()
-        }
+        dev.vic41148.somn.feature.alarm.captcha.tasks.NfcAlarmDispatch.handleIntent(
+            intent,
+            currentTask as? NFCCaptchaTask
+        )
     }
 
     private fun startAlarmServiceIfFallback(launchIntent: Intent?): Boolean {

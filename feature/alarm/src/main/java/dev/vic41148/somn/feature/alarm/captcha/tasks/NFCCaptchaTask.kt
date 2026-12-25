@@ -23,6 +23,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import dev.vic41148.somn.feature.alarm.captcha.CaptchaTask
 import dev.vic41148.somn.feature.alarm.captcha.CaptchaTaskRegistry
+import dev.vic41148.somn.feature.alarm.captcha.tasks.NfcAlarmDispatch.findActivity
 import kotlinx.coroutines.delay
 
 class NFCCaptchaTask : CaptchaTask {
@@ -121,6 +122,44 @@ class NFCCaptchaTask : CaptchaTask {
         if (fellBackToMath) {
             fallbackMath.TaskUI(onComplete = onComplete)
             return
+        }
+
+        // Register this task as the active NFC target and manage foreground dispatch on the
+        // host Activity (works for both AlarmActivity and MainActivity's alarm_firing route, F-10).
+        DisposableEffect(lifecycleOwner, context) {
+            NfcAlarmDispatch.setActiveTask(this@NFCCaptchaTask)
+            val hostActivity = context.findActivity()
+            var dispatchActive = false
+            fun enableIfResumed() {
+                if (hostActivity != null && !dispatchActive &&
+                    lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                ) {
+                    dispatchActive = NfcAlarmDispatch.enableForegroundDispatch(hostActivity)
+                }
+            }
+            enableIfResumed()
+            val observer = LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_RESUME -> enableIfResumed()
+                    Lifecycle.Event.ON_PAUSE -> {
+                        if (hostActivity != null && dispatchActive) {
+                            NfcAlarmDispatch.disableForegroundDispatch(hostActivity)
+                            dispatchActive = false
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+                if (hostActivity != null && dispatchActive) {
+                    NfcAlarmDispatch.disableForegroundDispatch(hostActivity)
+                }
+                if (NfcAlarmDispatch.activeTask.value === this@NFCCaptchaTask) {
+                    NfcAlarmDispatch.setActiveTask(null)
+                }
+            }
         }
 
         Column(
