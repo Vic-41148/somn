@@ -178,6 +178,12 @@ android {
             excludes += "**/libLiteRtClGlAccelerator.so"
         }
     }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
 }
 
 dependencies {
@@ -230,6 +236,9 @@ dependencies {
     debugImplementation(libs.leakcanary)
 
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.coroutines.test)
 
     // On-device ViewModel tests (update restore prompt) — real Room/SQLCipher/Keystore,
     // like the core:data backup suite. Standalone flavor only: the updater lives there.

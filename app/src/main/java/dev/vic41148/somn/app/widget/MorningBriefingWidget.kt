@@ -4,6 +4,7 @@ import dev.vic41148.somn.core.ui.localization.withAppLocale
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
@@ -17,10 +18,7 @@ import dev.vic41148.somn.core.data.database.dao.SleepSessionDao
 import dev.vic41148.somn.core.domain.model.SleepSession
 import dev.vic41148.somn.core.domain.usecase.assessReadiness
 import dev.vic41148.somn.core.domain.usecase.buildOutlook
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
+import dev.vic41148.somn.feature.tracking.service.SleepTrackingService
 
 /**
  * Home screen widget that displays the last sleep session's score
@@ -35,25 +33,35 @@ class MorningBriefingWidget : AppWidgetProvider() {
         fun sleepSessionDao(): SleepSessionDao
     }
 
-    private val widgetScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-
     override fun onUpdate(
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        for (appWidgetId in appWidgetIds) {
+        WidgetAsync.launch(this, appWidgetIds) { appWidgetId ->
             updateWidget(context, appWidgetManager, appWidgetId)
         }
     }
 
-    private fun updateWidget(
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == SleepTrackingService.ACTION_TRACKING_STATE_CHANGED) {
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(
+                ComponentName(context, MorningBriefingWidget::class.java)
+            )
+            onUpdate(context, manager, ids)
+        } else {
+            super.onReceive(context, intent)
+        }
+    }
+
+    private suspend fun updateWidget(
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetId: Int
     ) {
         val localized = context.withAppLocale()
-        widgetScope.launch {
+        run {
             val views = RemoteViews(context.packageName, R.layout.widget_morning_briefing)
             val launch = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or

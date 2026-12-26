@@ -42,14 +42,12 @@ class AlarmGlanceWidget : AppWidgetProvider() {
         fun preferencesRepository(): SomnPreferencesRepository
     }
 
-    private val widgetScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-
     override fun onUpdate(
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        for (appWidgetId in appWidgetIds) {
+        WidgetAsync.launch(this, appWidgetIds) { appWidgetId ->
             updateAlarm(context, appWidgetManager, appWidgetId)
         }
     }
@@ -66,13 +64,13 @@ class AlarmGlanceWidget : AppWidgetProvider() {
         }
     }
 
-    private fun updateAlarm(
+    private suspend fun updateAlarm(
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetId: Int
     ) {
         val localized = context.withAppLocale()
-        widgetScope.launch {
+        run {
             val views = RemoteViews(context.packageName, R.layout.widget_alarm_glance)
             views.setTextViewText(R.id.widget_alarm_title, localized.getString(R.string.widget_alarm_title))
             try {

@@ -42,14 +42,12 @@ class RhythmWidget : AppWidgetProvider() {
         fun preferencesRepository(): SomnPreferencesRepository
     }
 
-    private val widgetScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-
     override fun onUpdate(
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        for (appWidgetId in appWidgetIds) {
+        WidgetAsync.launch(this, appWidgetIds) { appWidgetId ->
             updateRhythm(context, appWidgetManager, appWidgetId)
         }
     }
@@ -66,13 +64,13 @@ class RhythmWidget : AppWidgetProvider() {
         }
     }
 
-    private fun updateRhythm(
+    private suspend fun updateRhythm(
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetId: Int
     ) {
         val localized = context.withAppLocale()
-        widgetScope.launch {
+        run {
             val views = RemoteViews(context.packageName, R.layout.widget_rhythm)
             views.setTextViewText(R.id.widget_rhythm_title, localized.getString(R.string.widget_rhythm_title))
             try {

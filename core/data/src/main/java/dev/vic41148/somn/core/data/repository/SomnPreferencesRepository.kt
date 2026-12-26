@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.vic41148.somn.core.data.widget.WidgetRefresher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
@@ -32,6 +33,10 @@ class SomnPreferencesRepository @Inject constructor(
 
         /** Sentinel for [clipRetentionDays] meaning "never prune". */
         const val CLIP_RETENTION_KEEP_FOREVER = 0
+    }
+
+    init {
+        WidgetRefresher.init(context)
     }
 
     /**
@@ -228,6 +233,7 @@ class SomnPreferencesRepository @Inject constructor(
     /** Full wipe support: drops every preference, onboarding-completed included. */
     suspend fun clearAll() {
         context.dataStore.edit { it.clear() }
+        WidgetRefresher.notifyAll(context)
     }
 
     suspend fun updateBackupUri(uri: String?) {
@@ -340,6 +346,7 @@ class SomnPreferencesRepository @Inject constructor(
 
     suspend fun updateTimeFormatPreference(pref: dev.vic41148.somn.core.domain.model.TimeFormatPreference) {
         context.dataStore.edit { it[PreferencesKeys.TIME_FORMAT_PREFERENCE] = pref.name }
+        WidgetRefresher.notifyAll(context)
     }
 
     /** R1: whether the Morning Ready verdict + Today outlook cards show on Home. */
@@ -361,6 +368,7 @@ class SomnPreferencesRepository @Inject constructor(
             if (sinceMillis == null) it.remove(PreferencesKeys.REST_MODE_SINCE)
             else it[PreferencesKeys.REST_MODE_SINCE] = sinceMillis
         }
+        WidgetRefresher.notifyAll(context)
     }
 
     /** Spec §6.6 gamification kill-switch, on by default so existing users see no change. */
@@ -370,6 +378,7 @@ class SomnPreferencesRepository @Inject constructor(
 
     suspend fun updateShowStreaksScores(enabled: Boolean) {
         context.dataStore.edit { it[PreferencesKeys.SHOW_STREAKS_SCORES] = enabled }
+        WidgetRefresher.notifyAll(context)
     }
 
     /** Spec §6.2 grace pool ledger. [recordGraceDates] is the only writer, it no-ops

@@ -56,6 +56,7 @@ class BootReceiver : BroadcastReceiver() {
             CoroutineScope(Dispatchers.IO).launch {
                 try {
                     rescheduleEnabledAlarms(alarmRepository.get(), alarmScheduler.get())
+                    dev.vic41148.somn.core.data.widget.WidgetRefresher.notifyAll(context)
                 } finally {
                     pendingResult.finish()
                 }

@@ -10,6 +10,7 @@ import dev.vic41148.somn.core.data.database.entity.SleepEpochEntity
 import dev.vic41148.somn.core.data.database.entity.SleepSessionEntity
 import dev.vic41148.somn.core.data.database.entity.AudioEventEntity
 import dev.vic41148.somn.core.data.database.entity.ExternalVitalsEntity
+import dev.vic41148.somn.core.data.widget.WidgetRefresher
 import dev.vic41148.somn.core.domain.model.SleepEpoch
 import dev.vic41148.somn.core.domain.model.SleepSession
 import dev.vic41148.somn.core.domain.model.SessionRange
@@ -52,6 +53,7 @@ class SleepRepository @Inject constructor(
      */
     suspend fun deleteAllData() = withContext(Dispatchers.IO) {
         database.clearAllTables()
+        WidgetRefresher.notifyAll()
     }
 
     /** Every alarm id currently stored, for cancelling before a wipe replaces the rows. */
@@ -90,6 +92,7 @@ class SleepRepository @Inject constructor(
 
     suspend fun completeSession(session: SleepSession) {
         sessionDao.update(session.toEntity())
+        WidgetRefresher.notifyAll()
     }
 
     /** Bounds of every completed session, used to keep CSV import idempotent (issue #113). */
@@ -98,10 +101,12 @@ class SleepRepository @Inject constructor(
 
     suspend fun updateSession(session: SleepSession) {
         sessionDao.update(session.toEntity())
+        WidgetRefresher.notifyAll()
     }
 
     suspend fun insertManualSession(session: SleepSession) {
         sessionDao.insert(session.toEntity())
+        WidgetRefresher.notifyAll()
     }
 
     suspend fun deleteSession(session: SleepSession) {
@@ -119,6 +124,7 @@ class SleepRepository @Inject constructor(
         // the DB forever, clip files got cleaned up above, but the rows themselves never did.
         audioEventDao.deleteBySession(session.id)
         sessionDao.delete(session.toEntity())
+        WidgetRefresher.notifyAll()
     }
 
     suspend fun getSession(id: Long): SleepSession? {

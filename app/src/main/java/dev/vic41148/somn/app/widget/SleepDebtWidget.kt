@@ -39,7 +39,6 @@ class SleepDebtWidget : AppWidgetProvider() {
         fun userProfileRepository(): UserProfileRepository
     }
 
-    private val widgetScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val debtUseCase = SleepDebtUseCase()
 
     override fun onUpdate(
@@ -47,7 +46,7 @@ class SleepDebtWidget : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        for (appWidgetId in appWidgetIds) {
+        WidgetAsync.launch(this, appWidgetIds) { appWidgetId ->
             updateDebt(context, appWidgetManager, appWidgetId)
         }
     }
@@ -64,13 +63,13 @@ class SleepDebtWidget : AppWidgetProvider() {
         }
     }
 
-    private fun updateDebt(
+    private suspend fun updateDebt(
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetId: Int
     ) {
         val localized = context.withAppLocale()
-        widgetScope.launch {
+        run {
             val views = RemoteViews(context.packageName, R.layout.widget_sleep_debt)
             views.setTextViewText(R.id.widget_debt_title, localized.getString(R.string.widget_debt_title))
             try {

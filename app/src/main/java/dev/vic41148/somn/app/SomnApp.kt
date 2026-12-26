@@ -61,6 +61,7 @@ class SomnApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        dev.vic41148.somn.core.data.widget.WidgetRefresher.init(this)
         // Debug-only tripwires: main-thread disk/network IO, leaked closables and
         // cursors, untagged sockets. penaltyLog, never penaltyDeath — a debug
         // watchdog must shout in logcat, not crash the session under test.

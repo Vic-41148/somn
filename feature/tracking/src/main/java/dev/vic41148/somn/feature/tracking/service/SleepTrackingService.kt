@@ -161,8 +161,9 @@ class SleepTrackingService : Service() {
         const val ACTION_TRACKING_STATE_CHANGED = "dev.vic41148.somn.action.TRACKING_STATE_CHANGED"
 
         fun notifyTrackingStateChanged(context: Context) {
-            context.sendBroadcast(
-                Intent(ACTION_TRACKING_STATE_CHANGED).setPackage(context.packageName)
+            dev.vic41148.somn.core.data.widget.WidgetRefresher.notifyAction(
+                context,
+                ACTION_TRACKING_STATE_CHANGED
             )
         }
 
