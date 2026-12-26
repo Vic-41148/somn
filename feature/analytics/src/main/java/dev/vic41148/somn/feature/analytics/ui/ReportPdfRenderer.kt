@@ -6,6 +6,7 @@ import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import dev.vic41148.somn.core.domain.usecase.ReportPdfModel
 import java.io.File
+import java.io.OutputStream
 
 /**
  * R3 Reports: on-device PDF export, the Tier-2 doctor-ready report, no cloud.
@@ -19,89 +20,103 @@ object ReportPdfRenderer {
     private const val MARGIN = 48f
     private const val CONTENT_W = PAGE_W - 2 * MARGIN
 
+    fun scoreTrendForExport(showScores: Boolean, scoreTrend: List<Int>): List<Int> =
+        if (showScores) scoreTrend else emptyList()
+
     fun render(
         context: Context,
         model: ReportPdfModel,
         scoreTrend: List<Int>,
         fileName: String
     ): File {
-        val doc = PdfDocument()
-        val titlePaint = Paint().apply {
-            color = 0xFF111111.toInt()
-            textSize = 20f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        val subPaint = Paint().apply {
-            color = 0xFF555555.toInt()
-            textSize = 11f
-        }
-        val headPaint = Paint().apply {
-            color = 0xFF111111.toInt()
-            textSize = 14f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        val rowPaint = Paint().apply {
-            color = 0xFF222222.toInt()
-            textSize = 11f
-        }
-        val barPaint = Paint().apply { color = 0xFF4CAF50.toInt() }
-        val barTrackPaint = Paint().apply { color = 0xFFE0E0E0.toInt() }
-        val linePaint = Paint().apply {
-            color = 0xFFCCCCCC.toInt()
-            strokeWidth = 1f
-        }
-
-        var page = startPage(doc)
-        var y = 64f
-
-        y = drawWrapped(page, model.title, MARGIN, y, CONTENT_W, titlePaint, 26f)
-        y = drawWrapped(page, model.subtitle, MARGIN, y + 4f, CONTENT_W, subPaint, 16f)
-        y += 12f
-
-        if (scoreTrend.isNotEmpty()) {
-            val (np, ny) = ensureSpace(doc, page, y, 96f, headPaint, subPaint)
-            page = np
-            y = ny
-            y = drawWrapped(page, "Nightly scores", MARGIN, y, CONTENT_W, headPaint, 20f)
-            y += 8f
-            val bars = scoreTrend.takeLast(30)
-            val barW = CONTENT_W / 30f
-            bars.forEachIndexed { i, score ->
-                val clamped = score.coerceIn(0, 100) / 100f
-                val x = MARGIN + i * barW + 1f
-                page.canvas.drawRect(x, y, x + barW - 2f, y + 44f, barTrackPaint)
-                page.canvas.drawRect(x, y + 44f * (1f - clamped), x + barW - 2f, y + 44f, barPaint)
-            }
-            y += 60f
-        }
-
-        model.sections.forEach { section ->
-            val (np, ny) = ensureSpace(doc, page, y, 64f, headPaint, subPaint)
-            page = np
-            y = ny
-            y = drawWrapped(page, section.heading, MARGIN, y, CONTENT_W, headPaint, 20f)
-            y += 4f
-            section.rows.forEach { (label, value) ->
-                // Reserve the row's actual wrapped height, not a fixed 40pt: a 3+ line row
-                // near a page break previously drew into the bottom margin/footer.
-                val text = "$label: $value"
-                val lineCount = wrappedLines(text, CONTENT_W, rowPaint).size.coerceAtLeast(1)
-                val (np2, ny2) = ensureSpace(doc, page, y, lineCount * 15f, headPaint, subPaint)
-                page = np2
-                y = ny2
-                y = drawWrapped(page, text, MARGIN, y, CONTENT_W, rowPaint, 15f)
-            }
-            page.canvas.drawLine(MARGIN, y + 4f, MARGIN + CONTENT_W, y + 4f, linePaint)
-            y += 16f
-        }
-
-        doc.finishPage(page)
-
         val dir = File(context.cacheDir, "reports").apply { mkdirs() }
         val out = File(dir, fileName)
-        out.outputStream().use { doc.writeTo(it) }
-        doc.close()
+        out.outputStream().use { renderToStream(model, scoreTrend, it) }
         return out
+    }
+
+    fun renderToStream(
+        model: ReportPdfModel,
+        scoreTrend: List<Int>,
+        output: OutputStream
+    ) {
+        val doc = PdfDocument()
+        try {
+            val titlePaint = Paint().apply {
+                color = 0xFF111111.toInt()
+                textSize = 20f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            val subPaint = Paint().apply {
+                color = 0xFF555555.toInt()
+                textSize = 11f
+            }
+            val headPaint = Paint().apply {
+                color = 0xFF111111.toInt()
+                textSize = 14f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            val rowPaint = Paint().apply {
+                color = 0xFF222222.toInt()
+                textSize = 11f
+            }
+            val barPaint = Paint().apply { color = 0xFF4CAF50.toInt() }
+            val barTrackPaint = Paint().apply { color = 0xFFE0E0E0.toInt() }
+            val linePaint = Paint().apply {
+                color = 0xFFCCCCCC.toInt()
+                strokeWidth = 1f
+            }
+
+            var page = startPage(doc)
+            var y = 64f
+
+            y = drawWrapped(page, model.title, MARGIN, y, CONTENT_W, titlePaint, 26f)
+            y = drawWrapped(page, model.subtitle, MARGIN, y + 4f, CONTENT_W, subPaint, 16f)
+            y += 12f
+
+            if (scoreTrend.isNotEmpty()) {
+                val (np, ny) = ensureSpace(doc, page, y, 96f, headPaint, subPaint)
+                page = np
+                y = ny
+                y = drawWrapped(page, "Nightly scores", MARGIN, y, CONTENT_W, headPaint, 20f)
+                y += 8f
+                val bars = scoreTrend.takeLast(30)
+                val barW = CONTENT_W / 30f
+                bars.forEachIndexed { i, score ->
+                    val clamped = score.coerceIn(0, 100) / 100f
+                    val x = MARGIN + i * barW + 1f
+                    page.canvas.drawRect(x, y, x + barW - 2f, y + 44f, barTrackPaint)
+                    page.canvas.drawRect(x, y + 44f * (1f - clamped), x + barW - 2f, y + 44f, barPaint)
+                }
+                y += 60f
+            }
+
+            model.sections.forEach { section ->
+                val (np, ny) = ensureSpace(doc, page, y, 64f, headPaint, subPaint)
+                page = np
+                y = ny
+                y = drawWrapped(page, section.heading, MARGIN, y, CONTENT_W, headPaint, 20f)
+                y += 4f
+                section.rows.forEach { (label, value) ->
+                    // Reserve the row's actual wrapped height, not a fixed 40pt: a 3+ line row
+                    // near a page break previously drew into the bottom margin/footer.
+                    val text = "$label: $value"
+                    val lineCount = wrappedLines(text, CONTENT_W, rowPaint).size.coerceAtLeast(1)
+                    val (np2, ny2) = ensureSpace(doc, page, y, lineCount * 15f, headPaint, subPaint)
+                    page = np2
+                    y = ny2
+                    y = drawWrapped(page, text, MARGIN, y, CONTENT_W, rowPaint, 15f)
+                }
+                page.canvas.drawLine(MARGIN, y + 4f, MARGIN + CONTENT_W, y + 4f, linePaint)
+                y += 16f
+            }
+
+            drawFooter(page, subPaint)
+            doc.finishPage(page)
+            doc.writeTo(output)
+        } finally {
+            doc.close()
+        }
     }
 
     private fun startPage(doc: PdfDocument): PdfDocument.Page =

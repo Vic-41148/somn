@@ -28,7 +28,9 @@ data class PeriodReport(
     /** Null when the window holds no usable nights, callers render the empty state. */
     val summary: ReportSummary?,
     /** Oldest→newest scores inside the window (cap applied by caller need), for PDF bars. */
-    val scoreTrend: List<Int>
+    val scoreTrend: List<Int>,
+    /** Session IDs belonging to this reporting window (respecting Rest Mode). */
+    val sessionIds: List<Long> = emptyList()
 )
 
 /**
@@ -48,6 +50,9 @@ fun buildPeriodReport(
     val inWindow = sessions.filter { it.isCompleted && it.startTimeMillis >= cutoff }
     val summary = summarizeSessions(inWindow, excludeSinceMillis)
     val nights = summary?.nights ?: 0
+    val activeInWindow = inWindow
+        .filter { excludeSinceMillis == null || it.startTimeMillis < excludeSinceMillis }
+        .sortedBy { it.startTimeMillis }
     return PeriodReport(
         window = window,
         nightsTracked = nights,
@@ -55,10 +60,8 @@ fun buildPeriodReport(
         calibration = if (locale.language == "ru") "$nights/${window.days} ночей"
         else "$nights/${window.days} nights",
         summary = summary,
-        scoreTrend = inWindow
-            .filter { excludeSinceMillis == null || it.startTimeMillis < excludeSinceMillis }
-            .sortedBy { it.startTimeMillis }
-            .map { it.sleepScore }
+        scoreTrend = activeInWindow.map { it.sleepScore },
+        sessionIds = activeInWindow.map { it.id }
     )
 }
 

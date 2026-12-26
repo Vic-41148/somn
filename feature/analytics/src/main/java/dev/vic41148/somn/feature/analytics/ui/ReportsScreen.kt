@@ -176,6 +176,36 @@ fun ReportsScreen(
                     )
                     }
                 }
+                val savePdfLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                    contract = androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/pdf")
+                ) { uri ->
+                    if (uri == null) {
+                        generating = false
+                        return@rememberLauncherForActivityResult
+                    }
+                    scope.launch {
+                        runCatching {
+                            val model = toReportPdfModel(
+                                report,
+                                viewModel.tagNamesFor(report.sessionIds),
+                                includeScores = showScores,
+                                locale = appLocale
+                            )
+                            val trend = ReportPdfRenderer.scoreTrendForExport(showScores, report.scoreTrend)
+                            withContext(Dispatchers.IO) {
+                                context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                                    ReportPdfRenderer.renderToStream(model, trend, out)
+                                } ?: error("Could not open destination")
+                            }
+                        }.onSuccess {
+                            status = "PDF saved."
+                            generating = false
+                        }.onFailure { e ->
+                            status = "The export failed: ${e.message}"
+                            generating = false
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -184,33 +214,7 @@ fun ReportsScreen(
                         onClick = {
                             generating = true
                             status = null
-                            scope.launch {
-                                runCatching {
-                                    val model = toReportPdfModel(
-                                        report,
-                                        viewModel.tagNamesFor(
-                                            sessions.filter { it.isCompleted }
-                                                .map { it.id }
-                                        ),
-                                        includeScores = showScores,
-                                        locale = appLocale
-                                    )
-                                    withContext(Dispatchers.IO) {
-                                        ReportPdfRenderer.render(
-                                            context,
-                                            model,
-                                            report.scoreTrend,
-                                            "somn-${window.name.lowercase()}-report.pdf"
-                                        )
-                                    }
-                                }.onSuccess {
-                                    status = "The app saved the file. Share it from any file manager. Or use Share below."
-                                    generating = false
-                                }.onFailure { e ->
-                                    status = "The export failed: ${e.message}"
-                                    generating = false
-                                }
-                            }
+                            savePdfLauncher.launch("somn-${window.name.lowercase()}-report.pdf")
                         },
                         enabled = !generating,
                         modifier = Modifier.weight(1f)
@@ -221,18 +225,16 @@ fun ReportsScreen(
                                 runCatching {
                                     val model = toReportPdfModel(
                                         report,
-                                        viewModel.tagNamesFor(
-                                            sessions.filter { it.isCompleted }
-                                                .map { it.id }
-                                        ),
+                                        viewModel.tagNamesFor(report.sessionIds),
                                         includeScores = showScores,
                                         locale = appLocale
                                     )
+                                    val trend = ReportPdfRenderer.scoreTrendForExport(showScores, report.scoreTrend)
                                     val file = withContext(Dispatchers.IO) {
                                         ReportPdfRenderer.render(
                                             context,
                                             model,
-                                            report.scoreTrend,
+                                            trend,
                                             "somn-${window.name.lowercase()}-report.pdf"
                                         )
                                     }
