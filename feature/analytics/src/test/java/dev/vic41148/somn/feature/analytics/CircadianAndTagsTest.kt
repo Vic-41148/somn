@@ -114,7 +114,8 @@ class CircadianAndTagsTest {
                 HealthConnectGatewayImpl(hcManager, hcRepo),
                 sleepRepository,
                 preferences
-            )
+            ),
+            healthConnectRepository = hcRepo
         )
         assertThat(tagRepository.observeAllTags().first()).isEmpty()
 

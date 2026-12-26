@@ -387,6 +387,15 @@ class SettingsViewModel @Inject constructor(
         collectInto(preferencesRepository.smartWakeEnabled) { state, enabled ->
             state.copy(smartWakeEnabled = enabled)
         }
+        collectInto(preferencesRepository.phonePlacement) { state, placement ->
+            state.copy(phonePlacement = placement)
+        }
+        collectInto(preferencesRepository.micSensitivityOffsetDb) { state, offset ->
+            state.copy(micSensitivityOffsetDb = offset)
+        }
+        collectInto(preferencesRepository.recordTalkAnomalyClips) { state, enabled ->
+            state.copy(recordTalkAnomalyClips = enabled)
+        }
     }
 
     /**
@@ -429,6 +438,13 @@ class SettingsViewModel @Inject constructor(
         val smartWakeMinMagnitude: Float = 0f,
         /** 3.10: master switch for smart early wake; per-alarm windows still apply when on. */
         val smartWakeEnabled: Boolean = true,
+        /** 3.1: phone placement preset scaling adaptive staging thresholds. */
+        val phonePlacement: dev.vic41148.somn.core.domain.model.PhonePlacement =
+            dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS,
+        /** 3.5 (#41): mic sensitivity offset in dB (-6..+6 slider, default 0). */
+        val micSensitivityOffsetDb: Float = 0f,
+        /** 4.3 (S5): opt-in WAV clip saving for TALK/ANOMALY events (default false). */
+        val recordTalkAnomalyClips: Boolean = false,
         /** Dock bubble pops on touch instead of only after a press-and-hold. */
         val dockBubbleOnPress: Boolean = true,
         /** THEME-01: whether Material You tints the app from the wallpaper on Android 12+. */
@@ -703,6 +719,18 @@ class SettingsViewModel @Inject constructor(
 
     fun updateSmartWakeEnabled(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.updateSmartWakeEnabled(enabled) }
+    }
+
+    fun updatePhonePlacement(placement: dev.vic41148.somn.core.domain.model.PhonePlacement) {
+        viewModelScope.launch { preferencesRepository.updatePhonePlacement(placement) }
+    }
+
+    fun updateMicSensitivityOffsetDb(offsetDb: Float) {
+        viewModelScope.launch { preferencesRepository.updateMicSensitivityOffsetDb(offsetDb) }
+    }
+
+    fun updateRecordTalkAnomalyClips(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateRecordTalkAnomalyClips(enabled) }
     }
 
     fun updateDockBubbleOnPress(enabled: Boolean) {

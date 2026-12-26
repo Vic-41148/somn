@@ -39,7 +39,13 @@ data class SleepSession(
     /** HEALTH-04: Health Connect record ID this session was written as, once synced, null until then. */
     val healthConnectRecordId: String? = null,
     /** Timestamp (epoch millis) when start/end times were manually edited via Session Detail (#144), null otherwise. */
-    val editedAtMillis: Long? = null
+    val editedAtMillis: Long? = null,
+    /** v16 (#114): stable Health Connect client record ID assigned at session creation. */
+    val healthConnectClientRecordId: String? = null,
+    /** v16 (#114): monotonically incremented Health Connect client record version for upserts. */
+    val healthConnectVersion: Long = 0L,
+    /** v16 (#114): explicit Health Connect sync state; null on legacy pre-v16 rows. */
+    val hcSyncState: HcSyncState? = null
 ) {
     val isTracking: Boolean get() = !isCompleted && endTimeMillis == 0L
 }

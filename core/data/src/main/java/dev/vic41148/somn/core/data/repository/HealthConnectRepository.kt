@@ -128,9 +128,13 @@ class HealthConnectRepository @Inject constructor(
         val spo2Records = readIfPermitted(OxygenSaturationRecord::class, granted, start, end)
         val skinTempRecords = readIfPermitted(SkinTemperatureRecord::class, granted, start, end)
 
+        val canReadHr = HealthPermission.getReadPermission(HeartRateRecord::class) in granted
+        val (aggAvgHr, aggMinHr) = if (canReadHr) {
+            healthConnectManager.aggregateHeartRate(start, end)
+        } else null to null
         val bpmSamples = heartRateRecords.flatMap { it.samples }.map { it.beatsPerMinute.toFloat() }
-        val avgHr = bpmSamples.takeIf { it.isNotEmpty() }?.average()?.toFloat()
-        val restingHr = bpmSamples.minOrNull()
+        val avgHr = aggAvgHr ?: bpmSamples.takeIf { it.isNotEmpty() }?.average()?.toFloat()
+        val restingHr = aggMinHr ?: bpmSamples.minOrNull()
 
         val hrvValues = hrvRecords.map { it.heartRateVariabilityMillis.toFloat() }
         val avgHrv = hrvValues.takeIf { it.isNotEmpty() }?.average()?.toFloat()
@@ -139,15 +143,21 @@ class HealthConnectRepository @Inject constructor(
         val avgSpo2 = spo2Values.takeIf { it.isNotEmpty() }?.average()?.toFloat()
         val minSpo2 = spo2Values.minOrNull()
 
-        // Temperature's Kotlin property is `inCelsius`, its getter carries @JvmName("getCelsius"),
-        // so `.getCelsius()` and `.celsius` both fail from Kotlin (the latter is the companion's
-        // factory function, not a property). baseline is nullable, hence mapNotNull.
-        val skinTempValues = skinTempRecords.mapNotNull { it.baseline?.inCelsius?.toFloat() }
+        // Skin temperature combines baseline plus recorded deltas when both exist.
+        val skinTempValues = skinTempRecords.mapNotNull { record ->
+            val base = record.baseline?.inCelsius ?: return@mapNotNull null
+            if (record.deltas.isEmpty()) {
+                base.toFloat()
+            } else {
+                (base + record.deltas.map { it.delta.inCelsius }.average()).toFloat()
+            }
+        }
         val avgSkinTemp = skinTempValues.takeIf { it.isNotEmpty() }?.average()?.toFloat()
 
         val sourceApp = heartRateRecords.firstOrNull()?.metadata?.dataOrigin?.packageName
             ?: hrvRecords.firstOrNull()?.metadata?.dataOrigin?.packageName
             ?: spo2Records.firstOrNull()?.metadata?.dataOrigin?.packageName
+            ?: skinTempRecords.firstOrNull()?.metadata?.dataOrigin?.packageName
 
         val snapshot = ExternalVitalsSnapshot(
             sessionId = sessionId,
@@ -163,6 +173,42 @@ class HealthConnectRepository @Inject constructor(
         if (snapshot.hasAnyData) {
             sleepRepository.upsertExternalVitals(snapshot)
         }
+    }
+
+    /**
+     * 4.7 (F09): reads raw timestamped HR and HRV samples for retrospective
+     * epoch-level confidence fusion. Returns empty when unavailable or unpermitted.
+     */
+    suspend fun readTimestampedVitalsForSession(
+        start: Instant,
+        end: Instant
+    ): List<dev.vic41148.somn.core.domain.usecase.TimestampedVitalSample> {
+        if (!healthConnectManager.isAvailable()) return emptyList()
+        val granted = healthConnectManager.getGrantedPermissions()
+        if (granted.isEmpty()) return emptyList()
+
+        val hrRecords = readIfPermitted(HeartRateRecord::class, granted, start, end)
+        val hrvRecords = readIfPermitted(HeartRateVariabilityRmssdRecord::class, granted, start, end)
+        val samples = mutableListOf<dev.vic41148.somn.core.domain.usecase.TimestampedVitalSample>()
+        for (record in hrRecords) {
+            for (sample in record.samples) {
+                samples.add(
+                    dev.vic41148.somn.core.domain.usecase.TimestampedVitalSample(
+                        timestampMillis = sample.time.toEpochMilli(),
+                        heartRateBpm = sample.beatsPerMinute.toFloat()
+                    )
+                )
+            }
+        }
+        for (record in hrvRecords) {
+            samples.add(
+                dev.vic41148.somn.core.domain.usecase.TimestampedVitalSample(
+                    timestampMillis = record.time.toEpochMilli(),
+                    hrvRmssdMs = record.heartRateVariabilityMillis.toFloat()
+                )
+            )
+        }
+        return samples
     }
 
 }

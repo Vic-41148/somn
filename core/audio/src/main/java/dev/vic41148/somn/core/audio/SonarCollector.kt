@@ -80,6 +80,7 @@ class SonarCollector(private val context: Context) {
     private var audioRecord: AudioRecord? = null
 
     @Volatile private var baselineAmplitude  = 0f
+    @Volatile private var calibrationStats: SonarCalibrationStats? = null
     @Volatile private var isCalibrating      = true
     private val calibrationSamples           = mutableListOf<Float>()
     @Volatile private var sessionStartMs     = 0L
@@ -98,6 +99,7 @@ class SonarCollector(private val context: Context) {
         sessionStartMs   = System.currentTimeMillis()
         isCalibrating    = true
         baselineAmplitude = 0f
+        calibrationStats = null
         calibrationSamples.clear()
         consecutiveLowSnrEpochs = 0
         epochWindowStart = System.currentTimeMillis()
@@ -241,8 +243,9 @@ class SonarCollector(private val context: Context) {
                     // Reset epoch window and discard calibration tail when entering active tracking
                     // so calibration duration never fires an immediate truncated epoch.
                     if (isCalibrating) {
-                        baselineAmplitude = if (calibrationSamples.isNotEmpty())
-                            calibrationSamples.average().toFloat() else 1f
+                        val stats = computeSonarCalibrationStats(calibrationSamples)
+                        calibrationStats = stats
+                        baselineAmplitude = stats.mean
                         calibrationSamples.clear()
                         isCalibrating = false
                         synchronized(epochLock) {
@@ -253,8 +256,11 @@ class SonarCollector(private val context: Context) {
                             SonarCalibrationState.READY, baselineAmplitude, null
                         )
                         _calibrationChannel.trySend(SonarCalibrationState.READY)
-                        android.util.Log.i("SonarCollector",
-                            "Calibration done - baseline=${baselineAmplitude}")
+                        android.util.Log.i(
+                            "SonarCollector",
+                            "Calibration done - mean=${stats.mean} std=${stats.stdDev} " +
+                                "p10=${stats.p10} p90=${stats.p90}"
+                        )
                     }
 
                     synchronized(epochLock) {
@@ -290,7 +296,14 @@ class SonarCollector(private val context: Context) {
         if (peaks.isEmpty()) return
 
         val meanPeak  = peaks.average().toFloat()
-        val deviation = abs(meanPeak - baselineAmplitude)
+        val stats     = calibrationStats ?: SonarCalibrationStats(
+            mean = baselineAmplitude,
+            stdDev = 0f,
+            p10 = baselineAmplitude,
+            p90 = baselineAmplitude,
+            sampleCount = 0
+        )
+        val zScore    = computeSonarZScore(meanPeak, stats)
 
         // SNR check - if mean peak is far below baseline the mic/speaker path is broken
         val snr = if (baselineAmplitude > 0f) meanPeak / baselineAmplitude else 0f
@@ -311,16 +324,18 @@ class SonarCollector(private val context: Context) {
             consecutiveLowSnrEpochs = 0
         }
 
-        // Variability = std-dev of per-second peaks within this epoch window
+        // Variability = std-dev of per-second peaks within this epoch window,
+        // normalized on the same calibration spread as movementMagnitude.
         val mean     = peaks.average().toFloat()
         val variance = peaks.map { (it - mean) * (it - mean) }.average().toFloat()
         val stdDev   = sqrt(variance.toDouble()).toFloat()
+        val normVariability = stdDev / maxOf(stats.stdDev, 0.005f)
 
         _epochChannel.trySend(
             SonarEpochData(
                 timestampMillis     = nowMs - EPOCH_MS,
-                movementMagnitude   = deviation,
-                movementVariability = stdDev
+                movementMagnitude   = zScore,
+                movementVariability = normVariability
             )
         )
     }

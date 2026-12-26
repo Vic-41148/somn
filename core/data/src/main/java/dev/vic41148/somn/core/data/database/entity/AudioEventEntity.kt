@@ -14,5 +14,10 @@ data class AudioEventEntity(
     val type: String, // String representation of AudioEventType
     val intensityDecibels: Int,
     val clipPath: String? = null,
-    val syncedToNas: Boolean = false
+    val syncedToNas: Boolean = false,
+    val confidence: Float? = null,
+    val snoreProbability: Float? = null,
+    val rawLabel: String? = null,
+    val userLabel: String? = null,
+    val excludedFromStats: Boolean = false
 )

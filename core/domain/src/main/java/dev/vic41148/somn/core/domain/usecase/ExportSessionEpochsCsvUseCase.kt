@@ -31,7 +31,10 @@ class ExportSessionEpochsCsvUseCase {
             sb.append(csvField(timestamp)).append(',')
                 .append(csvField(epoch.stage.name)).append(',')
                 .append(csvField(String.format(Locale.US, "%f", epoch.movementMagnitude))).append(',')
-                .append(csvField(String.format(Locale.US, "%f", epoch.movementVariability)))
+                .append(csvField(String.format(Locale.US, "%f", epoch.movementVariability))).append(',')
+                .append(csvField(epoch.vecRms?.let { String.format(Locale.US, "%f", it) } ?: "")).append(',')
+                .append(csvField(epoch.deltaThetaMaxDeg?.let { String.format(Locale.US, "%f", it) } ?: "")).append(',')
+                .append(csvField(epoch.featureVersion?.toString() ?: ""))
                 .append(CRLF)
         }
         return sb.toString()
@@ -45,7 +48,7 @@ class ExportSessionEpochsCsvUseCase {
         }
 
     private companion object {
-        const val HEADER = "timestamp_iso_with_offset,stage,movement_magnitude,movement_variability"
+        const val HEADER = "timestamp_iso_with_offset,stage,movement_magnitude,movement_variability,vec_rms,delta_theta_max_deg,feature_version"
         const val CRLF = "\r\n"
     }
 }
