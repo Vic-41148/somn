@@ -361,6 +361,16 @@ class SettingsViewModel @Inject constructor(
         collectInto(preferencesRepository.allowSleepDetailScreenshots) { state, enabled ->
             state.copy(allowSleepDetailScreenshots = enabled)
         }
+        // 1.12: last automatic-backup story for the Data Export & Backup screen.
+        collectInto(preferencesRepository.lastBackupSuccessMillis) { state, millis ->
+            state.copy(lastBackupSuccessMillis = millis)
+        }
+        collectInto(preferencesRepository.lastBackupError) { state, error ->
+            state.copy(lastBackupError = error)
+        }
+        collectInto(preferencesRepository.consecutiveBackupFailures) { state, failures ->
+            state.copy(consecutiveBackupFailures = failures)
+        }
     }
 
     /**
@@ -446,6 +456,12 @@ class SettingsViewModel @Inject constructor(
         val backupPassphraseSet: Boolean = false,
         /** The folder still holds the pre-naming plaintext `sleep_tracker.db`; warn, never delete. */
         val legacyPlaintextBackupPresent: Boolean = false,
+        /** 1.12: when the last automatic backup succeeded, null until the first one does. */
+        val lastBackupSuccessMillis: Long? = null,
+        /** 1.12: why the last automatic backup failed, null after a success/skipped run. */
+        val lastBackupError: String? = null,
+        /** 1.12: how many automatic backups failed in a row; skipped runs leave it unchanged. */
+        val consecutiveBackupFailures: Int = 0,
         // NAS
         val nasEnabled: Boolean = false,
         val nasHost: String = "",

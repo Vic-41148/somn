@@ -7,8 +7,11 @@ import android.provider.OpenableColumns
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.vic41148.somn.core.data.backup.BackupFailureNotifier
 import dev.vic41148.somn.core.data.backup.BackupNaming
+import dev.vic41148.somn.core.data.backup.BackupOutcome
 import dev.vic41148.somn.core.data.backup.BoundedInputStream
+import dev.vic41148.somn.core.data.backup.nextBackupStatus
 import dev.vic41148.somn.core.data.backup.PortableCrypto
 import dev.vic41148.somn.core.data.backup.RecoveryKeyInput
 import dev.vic41148.somn.core.data.backup.LocalBackupWorker
@@ -37,7 +40,10 @@ class BackupRepository @Inject constructor(
     private val database: SleepDatabase,
     private val portableCrypto: PortableCrypto,
     private val keyManager: dev.vic41148.somn.core.data.database.DatabaseKeyManager,
-    private val alarmScheduler: AlarmScheduler
+    private val alarmScheduler: AlarmScheduler,
+    // Bound in core:notifications (which depends on this module, not the reverse);
+    // the default keeps manually-constructed repositories in tests notifier-free.
+    private val backupFailureNotifier: BackupFailureNotifier = BackupFailureNotifier.NONE
 ) {
     companion object {
         private const val TAG = "BackupRepository"
@@ -137,13 +143,51 @@ class BackupRepository @Inject constructor(
     suspend fun performSilentBackup(): BackupResult = withContext(Dispatchers.IO) {
         // Every failure is a Failure result, never an exception (F-B8): callers include the
         // alarm-dismiss path, where a throw crashes the app right after the alarm stops.
-        try {
+        val result = try {
             backupMutex.withLock { performSilentBackupLocked() }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Backup failed (${e.javaClass.simpleName})", e)
             BackupResult.Failure(text(R.string.backup_not_written))
+        }
+        // 1.12: this is the single choke point, so the persisted last-backup story
+        // (and the rate-limited 3-failure alert) is recorded here for every caller.
+        recordBackupOutcome(result)
+        result
+    }
+
+    /**
+     * Folds one finished backup outcome into the persisted [BackupStatus] - success
+     * timestamps and resets the streak, skipped empty/no-target writes change
+     * nothing, failures increment - and fires the notifier when the alert is due.
+     * Recording never throws into the caller: a status-write failure must not turn
+     * a finished backup into a crash on the alarm-dismiss path.
+     */
+    private suspend fun recordBackupOutcome(result: BackupResult) {
+        try {
+            val outcome = when (result) {
+                BackupResult.Success -> BackupOutcome.Success
+                is BackupResult.Failure -> BackupOutcome.Failure(result.message)
+                BackupResult.NoTarget, BackupResult.SkippedEmpty -> BackupOutcome.Skipped
+            }
+            val current = preferencesRepository.getBackupStatus()
+            val (next, shouldAlert) = nextBackupStatus(
+                current, outcome, System.currentTimeMillis()
+            )
+            if (next != current) {
+                preferencesRepository.recordBackupStatus(next)
+            }
+            if (shouldAlert) {
+                runCatching { backupFailureNotifier.onRepeatedBackupFailures(next.consecutiveFailures) }
+                    .onFailure { error ->
+                        Log.w(TAG, "Backup failure alert failed (${error.javaClass.simpleName})")
+                    }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not record backup status (${e.javaClass.simpleName})")
         }
     }
 

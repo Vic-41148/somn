@@ -87,6 +87,9 @@
     <string name="health_connect_update_required">Health Connect нужно обновить</string>
     <string name="health_connect_update_required_action">Обновить Health Connect</string>
     <string name="restore_blocked_tracking_active">Сначала остановите отслеживание сна, затем восстанавливайте резервную копию.</string>
+    <string name="last_backup_success">Последняя резервная копия: %1$s</string>
+    <string name="last_backup_never">Успешных резервных копий на этом устройстве ещё не было.</string>
+    <string name="last_backup_error">Резервная копия требует внимания: %1$d неудач подряд. Последняя ошибка: %2$s</string>
     <string name="nas_test_connected">Подключено</string>
     <string name="nas_test_failed_auth">Ошибка подключения: сервер отклонил учётные данные (HTTP %1$d)</string>
     <string name="nas_test_failed_mkcol">Ошибка подключения: сервер отказался создать папку для резервных копий (HTTP %1$d)</string>

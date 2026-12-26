@@ -21,4 +21,6 @@
     <string name="notification_wind_down_title">Time to wind down</string>
     <string name="notification_wind_down_with_time">Your usual bedtime is around %1$s. Screens off, lights low, a short wind-down beats scrolling.</string>
     <string name="notification_wind_down">Screens off, lights low. A short wind-down now beats scrolling.</string>
+    <string name="notification_backup_failure_title">Automatic backup is failing</string>
+    <string name="notification_backup_failure_content">The last %1$d backups did not finish. Open Data Export &amp; Backup in Settings to check your backup folder.</string>
 </resources>

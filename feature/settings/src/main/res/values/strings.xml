@@ -89,6 +89,9 @@
     <string name="health_connect_update_required">Health Connect needs an update</string>
     <string name="health_connect_update_required_action">Update Health Connect</string>
     <string name="restore_blocked_tracking_active">Stop sleep tracking before restoring a backup.</string>
+    <string name="last_backup_success">Last backup: %1$s</string>
+    <string name="last_backup_never">No successful backup yet on this device.</string>
+    <string name="last_backup_error">Backup needs attention: %1$d failed in a row. Last error: %2$s</string>
     <string name="nas_test_connected">Connected</string>
     <string name="nas_test_failed_auth">Connection failed: the server rejected the credentials (HTTP %1$d)</string>
     <string name="nas_test_failed_mkcol">Connection failed: the server refused to create the backup folder (HTTP %1$d)</string>

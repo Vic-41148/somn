@@ -21,4 +21,6 @@
     <string name="notification_wind_down_title">Пора готовиться ко сну</string>
     <string name="notification_wind_down_with_time">Обычно вы ложитесь около %1$s. Выключите экраны, приглушите свет и немного подготовьтесь ко сну.</string>
     <string name="notification_wind_down">Выключите экраны, приглушите свет. Небольшая подготовка ко сну лучше листания ленты.</string>
+    <string name="notification_backup_failure_title">Автоматическое резервное копирование не проходит</string>
+    <string name="notification_backup_failure_content">Последние %1$d резервные копии не завершились. Откройте «Экспорт и резервное копирование» в настройках и проверьте папку резервных копий.</string>
 </resources>
