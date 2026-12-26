@@ -406,8 +406,10 @@ class SleepTrackingService : Service() {
 
         activeScope.launch {
             alarmRepository.observeAlarms().collect { alarms ->
+                if (_trackingState.value != TrackingState.TRACKING) return@collect
                 val nowMillis = System.currentTimeMillis()
                 val next = alarms.filter { it.isEnabled }.minByOrNull { it.nextTriggerMillis(nowMillis) }
+                if (_trackingState.value != TrackingState.TRACKING) return@collect
                 nextAlarm = next
                 // Honors repeatDays: a weekday-only alarm must not be watched on the wrong day,
                 // and mid-night alarm edits/deletes immediately update smart-wake tracking.
@@ -822,6 +824,11 @@ class SleepTrackingService : Service() {
                 }
             }
         }
+        _trackingState.value = TrackingState.IDLE
+        sessionJob?.cancel()
+        sessionJob = null
+        collectionJob?.cancel()
+        audioJob?.cancel()
         pendingRawEpoch = null
         prevPrevStage   = null
         prevStage       = null
@@ -830,13 +837,8 @@ class SleepTrackingService : Service() {
         accelerometerCollector.stop()
         audioCollector.stop()
         sonarCollector.stop()
-        sessionJob?.cancel()
-        sessionJob = null
-        collectionJob?.cancel()
-        audioJob?.cancel()
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
-        _trackingState.value = TrackingState.IDLE
         notifyTrackingStateChanged(this)
         _currentSessionId.value = null
         _currentAvgBrpm.value = null
