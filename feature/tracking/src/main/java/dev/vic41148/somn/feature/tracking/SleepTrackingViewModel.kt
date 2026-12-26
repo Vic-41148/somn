@@ -296,7 +296,11 @@ class SleepTrackingViewModel @Inject constructor(
             sessionId = session.id,
             epochs = rawEpochs,
             sleepRepository = sleepRepository,
-            mode = SleepTrackingService.activeTrackingMode.value,
+            mode = if (SleepTrackingService.sessionUsedSonar.value) {
+                TrackingMode.SONAR
+            } else {
+                TrackingMode.ACCELEROMETER
+            },
             placement = placement
         )
         val audioEventsForSession = sleepRepository.getAudioEvents(session.id)
@@ -332,7 +336,11 @@ class SleepTrackingViewModel @Inject constructor(
             sessionId = session.id,
             epochs = rawEpochs,
             sleepRepository = sleepRepository,
-            mode = SleepTrackingService.activeTrackingMode.value,
+            mode = if (SleepTrackingService.sessionUsedSonar.value) {
+                TrackingMode.SONAR
+            } else {
+                TrackingMode.ACCELEROMETER
+            },
             placement = placement
         )
         val audioEventsForSession = sleepRepository.getAudioEvents(session.id)
@@ -496,7 +504,11 @@ class SleepTrackingViewModel @Inject constructor(
             sessionId = session.id,
             epochs = epochs,
             sleepRepository = sleepRepository,
-            mode = SleepTrackingService.activeTrackingMode.value,
+            mode = if (SleepTrackingService.sessionUsedSonar.value) {
+                TrackingMode.SONAR
+            } else {
+                TrackingMode.ACCELEROMETER
+            },
             placement = placement
         )
 

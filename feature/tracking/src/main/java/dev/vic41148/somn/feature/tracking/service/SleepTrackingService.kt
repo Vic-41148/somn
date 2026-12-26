@@ -215,6 +215,10 @@ class SleepTrackingService : Service() {
         private val _activeTrackingMode = MutableStateFlow(TrackingMode.ACCELEROMETER)
         val activeTrackingMode: StateFlow<TrackingMode> = _activeTrackingMode.asStateFlow()
 
+        // 3.3: true only when the session tracked via Sonar without falling back to accelerometer.
+        private val _sessionUsedSonar = MutableStateFlow(false)
+        val sessionUsedSonar: StateFlow<Boolean> = _sessionUsedSonar.asStateFlow()
+
         private val _sonarCalibrationState = MutableStateFlow(
             SonarCollector.SonarCalibrationState.IDLE)
         val sonarCalibrationState: StateFlow<SonarCollector.SonarCalibrationState> =
@@ -425,6 +429,7 @@ class SleepTrackingService : Service() {
         notifyTrackingStateChanged(this)
         _currentAvgBrpm.value   = null
         _activeTrackingMode.value = effectiveMode
+        _sessionUsedSonar.value = (effectiveMode == TrackingMode.SONAR)
         _audioRecordingFailed.value = false
         resetDroppedBumpAudioEvents()
         synchronized(motionSpikeLock) { recentMotionSpikes.clear() }
@@ -555,6 +560,7 @@ class SleepTrackingService : Service() {
                 collectionJob = null
                 sonarCollector.stop()
                 _activeTrackingMode.value = TrackingMode.ACCELEROMETER
+                _sessionUsedSonar.value = false
                 startAccelerometerCollection(sessionId, activeScope)
             }
         }
@@ -996,7 +1002,7 @@ class SleepTrackingService : Service() {
             sessionId = session.id,
             epochs = rawEpochs,
             sleepRepository = sleepRepository,
-            mode = _activeTrackingMode.value,
+            mode = if (_sessionUsedSonar.value) TrackingMode.SONAR else TrackingMode.ACCELEROMETER,
             placement = placement
         )
         val now = System.currentTimeMillis()
