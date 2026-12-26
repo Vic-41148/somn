@@ -39,11 +39,21 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+
+/**
+ * Computes each segment's width inside [SlidingPillSelector]. [BoxWithConstraints]
+ * applies `.padding(4.dp)` before measuring its content, so [paddedContentWidth]
+ * already matches the inner `Row`'s full width.
+ */
+internal fun pillSegmentWidth(paddedContentWidth: Dp, optionCount: Int): Dp =
+    if (optionCount <= 0) 0.dp else paddedContentWidth / optionCount
 
 /**
  * The standardized big pill: one sliding thumb in primary/onPrimary (the dock
@@ -85,11 +95,10 @@ fun SlidingPillSelector(
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .padding(4.dp)
     ) {
-        // Segments split the padded content width: maxWidth still spans the 4.dp
-        // padding on both sides, so dividing it raw made the thumb a touch too
-        // wide per segment and drift right, clipping flat against the pill edge
-        // on the last option.
-        val segmentWidth = (maxWidth - 8.dp) / options.size
+        // maxWidth already excludes the outer 4.dp horizontal padding applied to
+        // BoxWithConstraints, so dividing maxWidth directly aligns each thumb slot
+        // with the Row's weight(1f) text cells (#213).
+        val segmentWidth = pillSegmentWidth(maxWidth, options.size)
         val segmentWidthPx = with(density) { segmentWidth.toPx() }
         val glide = spring<Float>(
             dampingRatio = Spring.DampingRatioNoBouncy,
@@ -207,14 +216,15 @@ fun SlidingPillSelector(
                                 role = Role.Tab
                             ) { onSelect(index) }
                             .semantics { this.selected = selected }
-                            .padding(vertical = 10.dp)
+                            .padding(horizontal = 4.dp, vertical = 10.dp)
                     ) {
                         Text(
                             text = label,
                             style = MaterialTheme.typography.titleSmall,
-                            fontSize = 13.sp,
+                            fontSize = if (options.size >= 5) 12.sp else 13.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                             color = labelColor,
+                            textAlign = TextAlign.Center,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
