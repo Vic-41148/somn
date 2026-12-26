@@ -30,13 +30,20 @@ import java.util.TimeZone
 class ImportSleepAsAndroidUseCase {
 
     operator fun invoke(csv: String): ImportResult {
-        val lines = csv.lines().filter { it.isNotBlank() }
-        if (lines.isEmpty()) {
+        val cleaned = csv.removePrefix("\uFEFF")
+        if (cleaned.isBlank()) {
             return ImportResult(emptyList(), 0, listOf("File is empty."))
         }
 
-        val delimiter = if (lines.first().count { it == ';' } >= lines.first().count { it == ',' }) ';' else ','
-        val header = splitRow(lines.first(), delimiter).map { it.trim().lowercase(Locale.US) }
+        val firstPhysicalLine = cleaned.lineSequence().firstOrNull { it.isNotBlank() }
+            ?: return ImportResult(emptyList(), 0, listOf("File is empty."))
+        val delimiter = if (firstPhysicalLine.count { it == ';' } >= firstPhysicalLine.count { it == ',' }) ';' else ','
+        val records = splitRecords(cleaned, delimiter)
+        if (records.isEmpty()) {
+            return ImportResult(emptyList(), 0, listOf("File is empty."))
+        }
+
+        val header = records.first().map { it.trim().lowercase(Locale.US) }
         val headerFirstCell = header.firstOrNull()
 
         val fromIndex = header.indexOfFirst { it == "from" }
@@ -50,7 +57,7 @@ class ImportSleepAsAndroidUseCase {
         if (fromIndex == -1 || toIndex == -1) {
             return ImportResult(
                 emptyList(),
-                lines.size - 1,
+                records.size - 1,
                 listOf(
                     "Couldn't find 'From'/'To' columns in the header. This doesn't look like a " +
                         "Sleep as Android sleep-export.csv, or its format has changed since this " +
@@ -64,8 +71,7 @@ class ImportSleepAsAndroidUseCase {
         var repeatedHeaderRows = 0
         val warnings = mutableListOf<String>()
 
-        for ((rowNumber, line) in lines.drop(1).withIndex()) {
-            val cols = splitRow(line, delimiter)
+        for ((rowNumber, cols) in records.drop(1).withIndex()) {
 
             // Real Sleep as Android exports interleave a repeated header row before each record
             // block, not just once at the top of the file. Skip those without counting them as
@@ -101,7 +107,7 @@ class ImportSleepAsAndroidUseCase {
             // sleepEfficiency = 100f unconditionally, which fabricated a perfect night for every
             // imported row and fed a real, persisted, inflated sleep score into the scoring
             // engine for every import.
-            val hoursAsleep = hoursIndex.takeIf { it >= 0 }?.let { cols.getOrNull(it)?.toFloatOrNull() }
+            val hoursAsleep = hoursIndex.takeIf { it >= 0 }?.let { parseDecimalFloat(cols.getOrNull(it)) }
                 ?.takeIf { it >= 0f }
             val sleepDurationMinutes: Int
             val sleepEfficiency: Float
@@ -118,12 +124,12 @@ class ImportSleepAsAndroidUseCase {
                 sleepEfficiency = 0f
             }
 
-            val rating = ratingIndex.takeIf { it >= 0 }?.let { cols.getOrNull(it)?.toFloatOrNull() }
+            val rating = ratingIndex.takeIf { it >= 0 }?.let { parseDecimalFloat(cols.getOrNull(it)) }
             // Sleep as Android's rating is a 0.0-5.0 float. Somn's moodRating is a 1-5 int scale.
             val moodRating = rating?.let { Math.round(it).coerceIn(0, 5) } ?: 0
             val comment = commentIndex.takeIf { it >= 0 }?.let { cols.getOrNull(it) }?.trim().orEmpty()
             val deepSleepPercent = deepSleepIndex.takeIf { it >= 0 }
-                ?.let { cols.getOrNull(it)?.toFloatOrNull() }
+                ?.let { parseDecimalFloat(cols.getOrNull(it)) }
                 ?.takeIf { it in 0f..100f } ?: 0f
 
             sessions.add(
@@ -167,45 +173,82 @@ class ImportSleepAsAndroidUseCase {
             ?: TimeZone.getDefault().id
 
     /**
-     * Minimal RFC4180-style CSV row splitter, quote-aware, so a delimiter character inside a
-     * quoted field does not split it. Verified against a real Urbandroid-published sample export
-     * (urbandroid-team/sleep-csv-to-json): every field is double-quoted, and long diary-style
-     * `Comment` fields routinely contain literal commas ("...v dobe komunismu, jsme s nejakyma
-     * kamaradkama na ostrove, kolem nehoz..."), the earlier naive `line.split(delimiter)` (this
-     * parser's own doc comment claimed "Sleep as Android does not quote fields," which was wrong)
-     * would have sheared every such row into misaligned columns. Handles doubled `""` inside a
-     * quoted field as an escaped literal quote, per RFC4180.
+     * Parses floats formatted with either '.' or European decimal ','. If both appear (e.g.
+     * "1,234.5" or "1.234,5"), normalizes the decimal separator safely before parsing.
      */
-    private fun splitRow(line: String, delimiter: Char): List<String> {
-        val fields = mutableListOf<String>()
-        val current = StringBuilder()
+    private fun parseDecimalFloat(raw: String?): Float? {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        val normalized = when {
+            ',' in trimmed && '.' in trimmed -> {
+                if (trimmed.lastIndexOf(',') > trimmed.lastIndexOf('.')) {
+                    trimmed.replace(".", "").replace(',', '.')
+                } else {
+                    trimmed.replace(",", "")
+                }
+            }
+            ',' in trimmed -> trimmed.replace(',', '.')
+            else -> trimmed
+        }
+        return normalized.toFloatOrNull()
+    }
+
+    /**
+     * RFC4180 CSV record splitter that supports quoted multi-line fields, embedded delimiters,
+     * and doubled `""` quotes without shearing records mid-comment.
+     */
+    private fun splitRecords(text: String, delimiter: Char): List<List<String>> {
+        val records = mutableListOf<List<String>>()
+        var fields = mutableListOf<String>()
+        var current = StringBuilder()
         var inQuotes = false
         var i = 0
-        while (i < line.length) {
-            val c = line[i]
+
+        fun finishRecord() {
+            fields.add(current.toString())
+            current = StringBuilder()
+            if (fields.any { it.isNotBlank() }) {
+                records.add(fields)
+            }
+            fields = mutableListOf()
+        }
+
+        while (i < text.length) {
+            val c = text[i]
             when {
-                inQuotes && c == '"' && i + 1 < line.length && line[i + 1] == '"' -> {
+                inQuotes && c == '"' && i + 1 < text.length && text[i + 1] == '"' -> {
                     current.append('"')
-                    i++ // consume both quote characters of the escaped pair
+                    i++
                 }
                 c == '"' -> inQuotes = !inQuotes
                 c == delimiter && !inQuotes -> {
                     fields.add(current.toString())
-                    current.clear()
+                    current = StringBuilder()
+                }
+                (c == '\n' || c == '\r') && !inQuotes -> {
+                    if (c == '\r' && i + 1 < text.length && text[i + 1] == '\n') {
+                        i++
+                    }
+                    finishRecord()
                 }
                 else -> current.append(c)
             }
             i++
         }
-        fields.add(current.toString())
-        return fields
+        if (current.isNotEmpty() || fields.isNotEmpty()) {
+            finishRecord()
+        }
+        return records
     }
 
     private val dateFormats = listOf(
         "yyyy-MM-dd HH:mm:ss",
+        "yyyy-MM-dd H:mm:ss",
         "yyyy-MM-dd'T'HH:mm:ss",
         "yyyy-MM-dd'T'HH:mm:ssXXX",
-        "dd. MM. yyyy HH:mm"
+        "dd. MM. yyyy H:mm",
+        "d. M. yyyy H:mm",
+        "dd.MM.yyyy H:mm"
     )
 
     /** [zone] is the row's own resolved timezone. Parsing in the importing device's zone instead would silently shift every imported timestamp whenever the two differ. */

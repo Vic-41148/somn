@@ -532,14 +532,14 @@ fun DataExportBackupScreen(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 val importLauncher = rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.GetContent()
+                    contract = ActivityResultContracts.OpenDocument()
                 ) { uri ->
                     if (uri != null) {
                         viewModel.importSleepAsAndroidFile(context, uri)
                     }
                 }
                 Button(
-                    onClick = { importLauncher.launch("text/*") },
+                    onClick = { importLauncher.launch(arrayOf("*/*")) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.outlinedButtonColors()
                 ) {

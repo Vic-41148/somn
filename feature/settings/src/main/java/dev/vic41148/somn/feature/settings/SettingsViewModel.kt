@@ -1016,12 +1016,14 @@ class SettingsViewModel @Inject constructor(
     fun exportCsvTo(context: Context, uri: android.net.Uri) {
         viewModelScope.launch {
             try {
-                val sessions = sleepRepository.getRecentSessions(1000)
-                val csv = exportCsv(sessions)
-                context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                    out.write(csv.toByteArray(Charsets.UTF_8))
-                } ?: error("Could not open the destination")
-                deleteLegacyCacheExports(context)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val sessions = sleepRepository.getRecentSessions(1000)
+                    val csv = exportCsv(sessions)
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                        out.write(csv.toByteArray(Charsets.UTF_8))
+                    } ?: error("Could not open the destination")
+                    deleteLegacyCacheExports(context)
+                }
                 _exportStatus.value = "Export saved."
             } catch (e: Exception) {
                 _exportStatus.value = "Export failed: ${e.message}"
@@ -1038,22 +1040,24 @@ class SettingsViewModel @Inject constructor(
     fun exportAllDataZipTo(context: Context, uri: android.net.Uri) {
         viewModelScope.launch {
             try {
-                val sessions = sleepRepository.getRecentSessions(1000)
-                val csv = exportCsv(sessions)
-                val json = exportJson(sessions)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val sessions = sleepRepository.getRecentSessions(1000)
+                    val csv = exportCsv(sessions)
+                    val json = exportJson(sessions)
 
-                context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                    java.util.zip.ZipOutputStream(out).use { zip ->
-                        zip.putNextEntry(java.util.zip.ZipEntry("sleep_data_export.csv"))
-                        zip.write(csv.toByteArray(Charsets.UTF_8))
-                        zip.closeEntry()
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                        java.util.zip.ZipOutputStream(out).use { zip ->
+                            zip.putNextEntry(java.util.zip.ZipEntry("sleep_data_export.csv"))
+                            zip.write(csv.toByteArray(Charsets.UTF_8))
+                            zip.closeEntry()
 
-                        zip.putNextEntry(java.util.zip.ZipEntry("sleep_data_export.json"))
-                        zip.write(json.toByteArray(Charsets.UTF_8))
-                        zip.closeEntry()
-                    }
-                } ?: error("Could not open the destination")
-                deleteLegacyCacheExports(context)
+                            zip.putNextEntry(java.util.zip.ZipEntry("sleep_data_export.json"))
+                            zip.write(json.toByteArray(Charsets.UTF_8))
+                            zip.closeEntry()
+                        }
+                    } ?: error("Could not open the destination")
+                    deleteLegacyCacheExports(context)
+                }
                 _exportStatus.value = "Export saved."
             } catch (e: Exception) {
                 _exportStatus.value = "Export failed: ${e.message}"
@@ -1077,46 +1081,46 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             _importStatus.value = "Importing..."
             try {
-                val csv = context.contentResolver.openInputStream(uri)
-                    ?.readBoundedText(MAX_CSV_IMPORT_BYTES, Charsets.UTF_8)
-                    ?: run {
-                        _importStatus.value = "Import failed: couldn't read the selected file."
-                        return@launch
+                val summary = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val csv = context.contentResolver.openInputStream(uri)
+                        ?.readBoundedText(MAX_CSV_IMPORT_BYTES, Charsets.UTF_8)
+                        ?: return@withContext "Import failed: couldn't read the selected file."
+
+                    val result = importSleepAsAndroid(csv)
+
+                    // Score first (pure CPU), then insert atomically: a crash mid-import rolls
+                    // back to zero rows instead of a half-imported history.
+                    val scored = result.sessions.map { session ->
+                        session.copy(sleepScore = calculateScore(session).totalScore)
+                    }
+                    var importedCount = 0
+                    var duplicateCount = 0
+                    sleepRepository.inTransaction {
+                        val existing = sleepRepository.getCompletedSessionRanges()
+                        val filtered = filterDuplicateSessions(scored, existing)
+                        duplicateCount = filtered.duplicateCount
+                        for (session in filtered.sessions) {
+                            val newId = sleepRepository.createSession(
+                                session.startTimeMillis,
+                                session.timezoneId,
+                                session.sessionType
+                            )
+                            sleepRepository.completeSession(session.copy(id = newId))
+                            importedCount++
+                        }
                     }
 
-                val result = importSleepAsAndroid(csv)
-
-                // Score first (pure CPU), then insert atomically: a crash mid-import rolls
-                // back to zero rows instead of a half-imported history.
-                val scored = result.sessions.map { session ->
-                    session.copy(sleepScore = calculateScore(session).totalScore)
-                }
-                var importedCount = 0
-                var duplicateCount = 0
-                sleepRepository.inTransaction {
-                    val existing = sleepRepository.getCompletedSessionRanges()
-                    val filtered = filterDuplicateSessions(scored, existing)
-                    duplicateCount = filtered.duplicateCount
-                    for (session in filtered.sessions) {
-                        val newId = sleepRepository.createSession(
-                            session.startTimeMillis,
-                            session.timezoneId,
-                            session.sessionType
-                        )
-                        sleepRepository.completeSession(session.copy(id = newId))
-                        importedCount++
+                    buildString {
+                        append("Imported $importedCount session(s).")
+                        if (duplicateCount > 0) {
+                            append(" $duplicateCount duplicate session(s) skipped.")
+                        }
+                        if (result.skippedRowCount > 0) {
+                            append(" ${result.skippedRowCount} row(s) skipped due to invalid or missing timestamps.")
+                        }
                     }
                 }
-
-                _importStatus.value = buildString {
-                    append("Imported $importedCount session(s).")
-                    if (duplicateCount > 0) {
-                        append(" $duplicateCount duplicate session(s) skipped.")
-                    }
-                    if (result.skippedRowCount > 0) {
-                        append(" ${result.skippedRowCount} row(s) skipped (see below).")
-                    }
-                }
+                _importStatus.value = summary
             } catch (e: Exception) {
                 _importStatus.value = "Import failed: ${e.message}"
             }
