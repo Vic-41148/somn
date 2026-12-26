@@ -9,6 +9,7 @@ import dev.vic41148.somn.core.data.repository.UserProfileRepository
 import dev.vic41148.somn.core.domain.model.ChronotypeAssessment
 import dev.vic41148.somn.core.domain.model.SeasonalAnalysis
 import dev.vic41148.somn.core.domain.model.SocialJetLag
+import dev.vic41148.somn.core.domain.model.TimeFormatPreference
 import dev.vic41148.somn.core.domain.usecase.ChronotypeAssessmentUseCase
 import dev.vic41148.somn.core.domain.usecase.SeasonalAnalysisUseCase
 import dev.vic41148.somn.core.domain.usecase.SocialJetLagUseCase
@@ -45,6 +46,9 @@ class CircadianViewModel @Inject constructor(
 
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
+
+    val timeFormatPreference: StateFlow<TimeFormatPreference> = preferencesRepository.timeFormatPreference
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TimeFormatPreference.SYSTEM)
 
     init {
         loadData()

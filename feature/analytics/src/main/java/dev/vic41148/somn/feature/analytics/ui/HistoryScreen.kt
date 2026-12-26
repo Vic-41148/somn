@@ -323,6 +323,7 @@ fun HistoryScreen(
                             dateFormat = historyDateFormat,
                             timeFormat = historyTimeFormat,
                             isSelected = isSelected,
+                            showScores = showStreaksScores,
                             onLongClick = { viewModel.toggleSelection(session.id) },
                             onClick = {
                                 if (selectedIds.isNotEmpty()) {
@@ -488,6 +489,7 @@ private fun SessionRow(
     dateFormat: SimpleDateFormat,
     timeFormat: SimpleDateFormat,
     isSelected: Boolean,
+    showScores: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -543,19 +545,30 @@ private fun SessionRow(
             }
 
             Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = "${session.sleepScore}",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = scoreColor(session.sleepScore)
-                )
-                if (session.moodRating > 0) {
-                    val moods = listOf("", "Exhausted", "Tired", "Okay", "Good", "Great")
+                if (showScores) {
                     Text(
-                        text = moods.getOrElse(session.moodRating) { "" },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "${session.sleepScore}",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = scoreColor(session.sleepScore)
                     )
+                }
+                if (session.moodRating > 0) {
+                    val moodText = when (session.moodRating) {
+                        1 -> stringResource(R.string.mood_exhausted)
+                        2 -> stringResource(R.string.mood_tired)
+                        3 -> stringResource(R.string.mood_okay)
+                        4 -> stringResource(R.string.mood_good)
+                        5 -> stringResource(R.string.mood_great)
+                        else -> ""
+                    }
+                    if (moodText.isNotEmpty()) {
+                        Text(
+                            text = moodText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }

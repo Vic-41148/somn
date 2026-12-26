@@ -591,7 +591,7 @@ fun AudioRecordingsCard(
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Show more (${events.size - visibleCount} more)")
+                        Text(stringResource(R.string.show_more_clips, events.size - visibleCount))
                     }
                 }
             }

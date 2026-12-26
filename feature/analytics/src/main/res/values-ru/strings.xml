@@ -116,4 +116,16 @@
     <string name="deep_band_note">Заштрихованная полоса показывает цель глубокого сна для вашего возраста (%1$s%% ± 5).</string>
     <string name="report_nights_calibration">%1$s · %2$s</string>
     <string name="circadian_progress">Ночей без будильника: %1$d из %2$d. Продолжайте отслеживание — результат по данным появится здесь.</string>
+    <string name="mood_exhausted">Нет сил</string>
+    <string name="mood_tired">Усталость</string>
+    <string name="mood_okay">Нормально</string>
+    <string name="mood_good">Хорошо</string>
+    <string name="mood_great">Отлично</string>
+    <string name="show_more_clips">Показать ещё (%1$d)</string>
+    <string name="trends_need_more_nights">Отслеживайте сон ещё несколько ночей, чтобы увидеть тенденции.</string>
+    <string name="trend_target">Цель</string>
+    <string name="trend_latest">Последняя</string>
+    <string name="trend_average">Среднее</string>
+    <string name="trend_best">Лучшая</string>
+    <string name="trend_change">Изменение</string>
 </resources>

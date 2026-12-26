@@ -19,6 +19,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -36,12 +37,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dagger.hilt.android.AndroidEntryPoint
 import dev.vic41148.somn.core.domain.model.AlarmPreferences
+import dev.vic41148.somn.core.domain.model.ThemeMode
 import dev.vic41148.somn.feature.alarm.captcha.CaptchaTaskRegistry
 import dev.vic41148.somn.feature.alarm.captcha.tasks.NFCCaptchaTask
 import dev.vic41148.somn.feature.alarm.service.AlarmService
 import dev.vic41148.somn.feature.alarm.R
 import android.text.format.DateFormat
 import dev.vic41148.somn.core.ui.localization.resolve24h
+import dev.vic41148.somn.core.ui.theme.SomnTheme
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlinx.coroutines.flow.first
@@ -87,7 +90,16 @@ class AlarmActivity : AppCompatActivity() {
         })
 
         setContent {
-            MaterialTheme {
+            // Direct Boot safety (F-03): DataStore is read only when unlocked inside LaunchedEffect,
+            // defaulting safely to system theme until unlock completes.
+            var themeMode by remember { mutableStateOf(ThemeMode.SYSTEM) }
+            var useDynamicColor by remember { mutableStateOf(true) }
+            val darkTheme = when (themeMode) {
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+            }
+            SomnTheme(darkTheme = darkTheme, dynamicColor = useDynamicColor) {
                 // Reading DataStore synchronously (runBlocking) here would block onCreate on the
                 // highest-stakes screen in the app. Load it asynchronously instead. The same
                 // LaunchedEffect sets this class's `currentTask` field (needed synchronously
@@ -99,6 +111,12 @@ class AlarmActivity : AppCompatActivity() {
                 LaunchedEffect(Unit) {
                     val unlocked = dev.vic41148.somn.feature.alarm.service.DirectBootAlarmStore
                         .isUserUnlocked(this@AlarmActivity)
+                    if (unlocked) {
+                        themeMode = runCatching { preferencesRepository.get().themeMode.first() }
+                            .getOrDefault(ThemeMode.SYSTEM)
+                        useDynamicColor = runCatching { preferencesRepository.get().useDynamicColor.first() }
+                            .getOrDefault(true)
+                    }
                     val perAlarmType = AlarmService.currentCaptchaType.first()
                     val globalTaskId = if (unlocked) {
                         preferencesRepository.get().selectedCaptchaTaskId.first()

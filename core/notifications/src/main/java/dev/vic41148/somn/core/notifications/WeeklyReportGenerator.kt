@@ -69,7 +69,7 @@ class WeeklyReportGenerator @AssistedInject constructor(
                 // 2002, NOT 2001: same rationale as the sibling call above (alarm FGS owns 2001).
                 id = 2002,
                 channelId = NotificationEngine.CHANNEL_REPORTS,
-                title = "Weekly Sleep Report",
+                title = notificationEngine.text(R.string.notification_weekly_title),
                 content = content
             )
 

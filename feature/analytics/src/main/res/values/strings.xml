@@ -116,4 +116,16 @@
     <string name="deep_band_note">The shaded band shows your deep sleep target for your age (%1$s%% ± 5).</string>
     <string name="report_nights_calibration">%1$s · %2$s</string>
     <string name="circadian_progress">%1$d/%2$d alarm-free nights so far. Keep tracking. The data-driven result unlocks here.</string>
+    <string name="mood_exhausted">Exhausted</string>
+    <string name="mood_tired">Tired</string>
+    <string name="mood_okay">Okay</string>
+    <string name="mood_good">Good</string>
+    <string name="mood_great">Great</string>
+    <string name="show_more_clips">Show more (%1$d more)</string>
+    <string name="trends_need_more_nights">Track a few more nights to see trends over time.</string>
+    <string name="trend_target">Target</string>
+    <string name="trend_latest">Latest</string>
+    <string name="trend_average">Average</string>
+    <string name="trend_best">Best</string>
+    <string name="trend_change">Change</string>
 </resources>

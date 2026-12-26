@@ -30,8 +30,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.text.format.DateFormat
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import dev.vic41148.somn.core.ui.localization.formatClock
+import dev.vic41148.somn.core.ui.localization.resolve24h
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -56,6 +60,12 @@ fun CircadianInsightsScreen(
     val seasonalAnalysis by viewModel.seasonalAnalysis.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
+    val timeFormatPref by viewModel.timeFormatPreference.collectAsState()
+    val locale = LocalConfiguration.current.locales[0]
+    val use24h = resolve24h(timeFormatPref, locale, DateFormat.is24HourFormat(LocalContext.current))
+    val formatMidpoint: (java.time.LocalTime) -> String = { time ->
+        formatClock(time.hour, time.minute, locale, use24h)
+    }
 
     // Previous code caught and silently discarded any exception in chronotype/social-jetlag/seasonal
     // analysis (`// Ignore for now`). The screen then showed only stale/empty state forever.
@@ -102,9 +112,9 @@ fun CircadianInsightsScreen(
                     }
                 }
             }
-            chronotype?.let { ChronotypeCard(it) }
+            chronotype?.let { ChronotypeCard(it, formatMidpoint) }
             val lag = socialJetLag
-            if (lag != null) SocialJetLagCard(lag) else SocialJetLagPendingCard()
+            if (lag != null) SocialJetLagCard(lag, formatMidpoint) else SocialJetLagPendingCard()
             seasonalAnalysis?.let { SeasonalAnalysisCard(it) }
             if (!isLoading && chronotype == null && socialJetLag == null && seasonalAnalysis == null) {
                 SleepCard(title = stringResource(R.string.not_enough_nights)) {
@@ -123,7 +133,10 @@ fun CircadianInsightsScreen(
 }
 
 @Composable
-fun ChronotypeCard(assessment: ChronotypeAssessment) {
+fun ChronotypeCard(
+    assessment: ChronotypeAssessment,
+    formatMidpoint: (java.time.LocalTime) -> String = { it.toString() }
+) {
     SleepCard(title = stringResource(R.string.chronotype)) {
             Text(stringResource(R.string.chronotype_base, assessment.questionnaireBased.displayName.localized().lowercaseFirst()), style = MaterialTheme.typography.bodyLarge)
 
@@ -131,7 +144,7 @@ fun ChronotypeCard(assessment: ChronotypeAssessment) {
             if (assessment.confidence != AssessmentConfidence.INSUFFICIENT) {
                 Text(stringResource(R.string.chronotype_data_driven, assessment.dataDriven?.displayName?.localized()?.lowercaseFirst() ?: stringResource(R.string.unknown)))
                 assessment.dataDrivenMidpoint?.let {
-                    Text(stringResource(R.string.natural_midpoint, it))
+                    Text(stringResource(R.string.natural_midpoint, formatMidpoint(it)))
                 }
                 Text(stringResource(R.string.confidence_nights, assessment.confidence.displayName.localized().lowercaseFirst(), nightsLabel(assessment.alarmFreeNightsUsed)))
                 Text(stringResource(R.string.agreement, assessment.agreementStatus.displayName.localized().lowercaseFirst()))
@@ -156,15 +169,18 @@ fun ChronotypeCard(assessment: ChronotypeAssessment) {
 }
 
 @Composable
-fun SocialJetLagCard(lag: SocialJetLag) {
+fun SocialJetLagCard(
+    lag: SocialJetLag,
+    formatMidpoint: (java.time.LocalTime) -> String = { it.toString() }
+) {
     SleepCard(title = stringResource(R.string.social_jet_lag)) {
             Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.weekday_midpoint))
-                Text("${lag.weekdayMidpoint}")
+                Text(formatMidpoint(lag.weekdayMidpoint))
             }
             Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.weekend_midpoint))
-                Text("${lag.weekendMidpoint}")
+                Text(formatMidpoint(lag.weekendMidpoint))
             }
             Spacer(modifier = Modifier.height(8.dp))
             Text(stringResource(R.string.difference_minutes, lag.jetLagMinutes), fontWeight = FontWeight.Bold)

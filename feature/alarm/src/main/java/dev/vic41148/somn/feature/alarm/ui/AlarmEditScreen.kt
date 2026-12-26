@@ -221,13 +221,13 @@ fun AlarmEditScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val days = listOf(
-                    java.util.Calendar.MONDAY to "M",
-                    java.util.Calendar.TUESDAY to "T",
-                    java.util.Calendar.WEDNESDAY to "W",
-                    java.util.Calendar.THURSDAY to "T",
-                    java.util.Calendar.FRIDAY to "F",
-                    java.util.Calendar.SATURDAY to "S",
-                    java.util.Calendar.SUNDAY to "S"
+                    java.util.Calendar.MONDAY to stringResource(R.string.day_initial_mon),
+                    java.util.Calendar.TUESDAY to stringResource(R.string.day_initial_tue),
+                    java.util.Calendar.WEDNESDAY to stringResource(R.string.day_initial_wed),
+                    java.util.Calendar.THURSDAY to stringResource(R.string.day_initial_thu),
+                    java.util.Calendar.FRIDAY to stringResource(R.string.day_initial_fri),
+                    java.util.Calendar.SATURDAY to stringResource(R.string.day_initial_sat),
+                    java.util.Calendar.SUNDAY to stringResource(R.string.day_initial_sun)
                 )
                 days.forEach { (calendarDay, initial) ->
                     val isSelected = repeatDays.contains(calendarDay)
@@ -245,6 +245,10 @@ fun AlarmEditScreen(
                             MaterialTheme.colorScheme.onSurfaceVariant,
                         label = "dayToggleContent"
                     )
+                    val toggleLabel = stringResource(
+                        if (isSelected) R.string.remove_repeat_day else R.string.add_repeat_day,
+                        initial
+                    )
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -254,7 +258,7 @@ fun AlarmEditScreen(
                             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                             .clip(CircleShape)
                             .clickable(
-                                onClickLabel = (if (isSelected) "Remove $initial" else "Repeat on $initial").localized(),
+                                onClickLabel = toggleLabel,
                                 role = androidx.compose.ui.semantics.Role.Checkbox
                             ) {
                                 repeatDays = if (isSelected) {

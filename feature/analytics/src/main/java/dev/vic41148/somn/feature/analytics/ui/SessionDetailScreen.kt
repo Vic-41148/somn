@@ -96,6 +96,7 @@ fun SessionDetailScreen(
     }
 
     val timeFormatPref by viewModel.timeFormatPreference.collectAsState()
+    val showScores by viewModel.showStreaksScores.collectAsState()
     val locale = LocalConfiguration.current.locales[0]
     val use24h = resolve24h(timeFormatPref, locale, DateFormat.is24HourFormat(LocalContext.current))
     val dateFormat = remember(locale) { SimpleDateFormat("EEEE, MMM d, yyyy", locale) }
@@ -155,9 +156,10 @@ fun SessionDetailScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Score
-            SleepScoreRing(score = session.sleepScore, size = 120.dp, strokeWidth = 10.dp)
-
-            Spacer(modifier = Modifier.height(8.dp))
+            if (showScores) {
+                SleepScoreRing(score = session.sleepScore, size = 120.dp, strokeWidth = 10.dp)
+                Spacer(modifier = Modifier.height(8.dp))
+            }
 
             Text(
                 text = "${timeFormat.format(Date(session.startTimeMillis))} → ${timeFormat.format(Date(session.endTimeMillis))}",
