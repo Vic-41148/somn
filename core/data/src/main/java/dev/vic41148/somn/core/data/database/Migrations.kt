@@ -222,6 +222,39 @@ val MIGRATION_14_15 = object : Migration(14, 15) {
 }
 
 /**
+ * v15 → v16 (4.1): coordinated additive schema upgrade serving Health Connect
+ * durable sync + tombstones (4.2), YAMNet metadata (4.3), signal quality &
+ * external-audio gating (4.4), and shadow-mode vector movement features (4.5).
+ * Nullable columns stay NULL for historical rows (honest unknown, never 0).
+ */
+val MIGRATION_15_16 = object : Migration(15, 16) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `sleep_sessions` ADD COLUMN `healthConnectClientRecordId` TEXT")
+        db.execSQL("ALTER TABLE `sleep_sessions` ADD COLUMN `healthConnectVersion` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `sleep_sessions` ADD COLUMN `hcSyncState` TEXT")
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `hc_tombstones` (
+                `clientRecordId` TEXT NOT NULL,
+                `version` INTEGER NOT NULL,
+                `deletedAt` INTEGER NOT NULL,
+                PRIMARY KEY(`clientRecordId`)
+            )
+            """.trimIndent()
+        )
+        db.execSQL("ALTER TABLE `audio_events` ADD COLUMN `confidence` REAL")
+        db.execSQL("ALTER TABLE `audio_events` ADD COLUMN `snoreProbability` REAL")
+        db.execSQL("ALTER TABLE `audio_events` ADD COLUMN `rawLabel` TEXT")
+        db.execSQL("ALTER TABLE `audio_events` ADD COLUMN `userLabel` TEXT")
+        db.execSQL("ALTER TABLE `audio_events` ADD COLUMN `excludedFromStats` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `sleep_epochs` ADD COLUMN `vecRms` REAL")
+        db.execSQL("ALTER TABLE `sleep_epochs` ADD COLUMN `deltaThetaMaxDeg` REAL")
+        db.execSQL("ALTER TABLE `sleep_epochs` ADD COLUMN `audioMarginDb` REAL")
+        db.execSQL("ALTER TABLE `sleep_epochs` ADD COLUMN `featureVersion` INTEGER")
+    }
+}
+
+/**
  * Every migration, in order. Pass to `RoomDatabase.Builder.addMigrations`.
  *
  * There is no path from v1: that schema predates `exportSchema` and was never captured,
@@ -240,5 +273,6 @@ val ALL_MIGRATIONS: Array<Migration> = arrayOf(
     MIGRATION_11_12,
     MIGRATION_12_13,
     MIGRATION_13_14,
-    MIGRATION_14_15
+    MIGRATION_14_15,
+    MIGRATION_15_16
 )

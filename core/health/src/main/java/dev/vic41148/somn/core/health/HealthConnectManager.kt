@@ -12,6 +12,7 @@ import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.SkinTemperatureRecord
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -151,6 +152,30 @@ open class HealthConnectManager @Inject constructor(
     open suspend fun deleteRecord(recordType: KClass<out Record>, recordId: String) {
         val client = clientOrNull() ?: return
         client.deleteRecords(recordType = recordType, recordIdsList = listOf(recordId), clientRecordIdsList = emptyList())
+    }
+
+    /** 4.2 (#114): deletes a Health Connect record by its stable clientRecordId. */
+    open suspend fun deleteRecordByClientId(recordType: KClass<out Record>, clientRecordId: String) {
+        val client = clientOrNull() ?: return
+        client.deleteRecords(
+            recordType = recordType,
+            recordIdsList = emptyList(),
+            clientRecordIdsList = listOf(clientRecordId)
+        )
+    }
+
+    /** 4.2 (#114): aggregates average and minimum heart rate over [start, end). */
+    open suspend fun aggregateHeartRate(start: Instant, end: Instant): Pair<Float?, Float?> {
+        val client = clientOrNull() ?: return null to null
+        val result = runCatching {
+            client.aggregate(
+                AggregateRequest(
+                    metrics = setOf(HeartRateRecord.BPM_AVG, HeartRateRecord.BPM_MIN),
+                    timeRangeFilter = TimeRangeFilter.between(start, end)
+                )
+            )
+        }.getOrNull() ?: return null to null
+        return result[HeartRateRecord.BPM_AVG]?.toFloat() to result[HeartRateRecord.BPM_MIN]?.toFloat()
     }
 }
 

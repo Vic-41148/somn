@@ -97,7 +97,7 @@ class DatabaseKeyManager @Inject constructor(
     /** Tables a restore candidate may contain, besides Room/SQLite system objects. */
     val knownTables: Set<String> = setOf(
         "alarm_events", "alarms", "audio_events", "external_vitals", "habit_logs",
-        "session_tags", "sleep_epochs", "sleep_sessions", "tags", "user_profile"
+        "hc_tombstones", "session_tags", "sleep_epochs", "sleep_sessions", "tags", "user_profile"
     )
 
     /**
@@ -112,10 +112,11 @@ class DatabaseKeyManager @Inject constructor(
             "lightSleepPercent", "remSleepPercent", "sleepScore", "moodRating", "notes",
             "isCompleted", "timezoneId", "isHomeSleep", "alarmUsed", "avgBreathingRateBrpm",
             "coughEventCount", "isPartial", "sessionType", "isOversleep", "healthConnectRecordId",
-            "editedAtMillis"
+            "editedAtMillis", "healthConnectClientRecordId", "healthConnectVersion", "hcSyncState"
         ),
         "sleep_epochs" to setOf(
-            "id", "sessionId", "timestampMillis", "stage", "movementMagnitude", "movementVariability"
+            "id", "sessionId", "timestampMillis", "stage", "movementMagnitude", "movementVariability",
+            "vecRms", "deltaThetaMaxDeg", "audioMarginDb", "featureVersion"
         ),
         "alarms" to setOf(
             "id", "hour", "minute", "label", "isEnabled", "repeatDays", "wakeWindowMinutes",
@@ -138,8 +139,10 @@ class DatabaseKeyManager @Inject constructor(
         ),
         "audio_events" to setOf(
             "id", "sessionId", "timestampMillis", "durationSeconds", "type", "intensityDecibels",
-            "clipPath", "syncedToNas"
+            "clipPath", "syncedToNas", "confidence", "snoreProbability", "rawLabel", "userLabel",
+            "excludedFromStats"
         ),
+        "hc_tombstones" to setOf("clientRecordId", "version", "deletedAt"),
         "external_vitals" to setOf(
             "sessionId", "avgHeartRateBpm", "restingHeartRateBpm", "avgHeartRateVariabilityMs",
             "avgSpo2Percent", "minSpo2Percent", "avgSkinTemperatureCelsius", "sourceApp"

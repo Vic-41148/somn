@@ -253,10 +253,75 @@ class MigrationTest {
     }
 
     @Test
-    fun migrateAll_2To15_inOneShot() {
+    fun migrate15To16_addsV16ColumnsAndHcTombstonesTable() {
+        helper.createDatabase(TEST_DB, 15).apply {
+            execSQL(
+                "INSERT INTO sleep_sessions " +
+                    "(id, startTimeMillis, endTimeMillis, sleepDurationMinutes, timeInBedMinutes, " +
+                    "sleepEfficiency, sleepOnsetMinutes, wakeEvents, deepSleepPercent, lightSleepPercent, " +
+                    "remSleepPercent, sleepScore, moodRating, notes, isCompleted, timezoneId, isHomeSleep, " +
+                    "alarmUsed, coughEventCount, isPartial, sessionType, isOversleep) " +
+                    "VALUES (1, 1000, 2000, 0, 0, 0.0, 0, 0, 0.0, 0.0, 0.0, 0, 0, '', 1, 'UTC', 1, 0, 0, 0, 'MAIN_SLEEP', 0)"
+            )
+            execSQL(
+                "INSERT INTO sleep_epochs (id, sessionId, timestampMillis, stage, movementMagnitude, movementVariability) " +
+                    "VALUES (10, 1, 1000, 'LIGHT', 0.02, 0.01)"
+            )
+            execSQL(
+                "INSERT INTO audio_events (id, sessionId, timestampMillis, durationSeconds, type, intensityDecibels, syncedToNas) " +
+                    "VALUES (20, 1, 1000, 2, 'SNORE', 60, 0)"
+            )
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(TEST_DB, 16, true, MIGRATION_15_16)
+
+        val sessionCursor = db.query(
+            "SELECT healthConnectClientRecordId, healthConnectVersion, hcSyncState FROM sleep_sessions WHERE id = 1"
+        )
+        assertThat(sessionCursor.moveToFirst()).isTrue()
+        assertThat(sessionCursor.isNull(0)).isTrue()
+        assertThat(sessionCursor.getLong(1)).isEqualTo(0L)
+        assertThat(sessionCursor.isNull(2)).isTrue()
+        sessionCursor.close()
+
+        val epochCursor = db.query(
+            "SELECT vecRms, deltaThetaMaxDeg, audioMarginDb, featureVersion FROM sleep_epochs WHERE id = 10"
+        )
+        assertThat(epochCursor.moveToFirst()).isTrue()
+        assertThat(epochCursor.isNull(0)).isTrue()
+        assertThat(epochCursor.isNull(1)).isTrue()
+        assertThat(epochCursor.isNull(2)).isTrue()
+        assertThat(epochCursor.isNull(3)).isTrue()
+        epochCursor.close()
+
+        val eventCursor = db.query(
+            "SELECT confidence, snoreProbability, rawLabel, userLabel, excludedFromStats FROM audio_events WHERE id = 20"
+        )
+        assertThat(eventCursor.moveToFirst()).isTrue()
+        assertThat(eventCursor.isNull(0)).isTrue()
+        assertThat(eventCursor.isNull(1)).isTrue()
+        assertThat(eventCursor.isNull(2)).isTrue()
+        assertThat(eventCursor.isNull(3)).isTrue()
+        assertThat(eventCursor.getInt(4)).isEqualTo(0)
+        eventCursor.close()
+
+        db.execSQL(
+            "INSERT INTO hc_tombstones (clientRecordId, version, deletedAt) VALUES ('cid-1', 2, 3000)"
+        )
+        val tombstoneCursor = db.query("SELECT clientRecordId, version, deletedAt FROM hc_tombstones")
+        assertThat(tombstoneCursor.moveToFirst()).isTrue()
+        assertThat(tombstoneCursor.getString(0)).isEqualTo("cid-1")
+        assertThat(tombstoneCursor.getLong(1)).isEqualTo(2L)
+        assertThat(tombstoneCursor.getLong(2)).isEqualTo(3000L)
+        tombstoneCursor.close()
+    }
+
+    @Test
+    fun migrateAll_2To16_inOneShot() {
         helper.createDatabase(TEST_DB, 2).apply { close() }
 
-        helper.runMigrationsAndValidate(TEST_DB, 15, true, *ALL_MIGRATIONS)
+        helper.runMigrationsAndValidate(TEST_DB, 16, true, *ALL_MIGRATIONS)
     }
 
     companion object {

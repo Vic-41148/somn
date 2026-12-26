@@ -37,6 +37,7 @@ import dev.vic41148.somn.core.audio.sensor.AccelerometerCollector
 import dev.vic41148.somn.core.audio.sensor.overlapsMotionSpike
 import dagger.hilt.android.AndroidEntryPoint
 import dev.vic41148.somn.feature.tracking.buildCompletedSession
+import dev.vic41148.somn.feature.tracking.finalizeEpochsAdaptively
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -91,6 +92,15 @@ class SleepTrackingService : Service() {
 
     private var brpmSum = 0
     private var brpmCount = 0
+
+    // 4.6: per-epoch breathing estimates buffered between epochs for corroboration.
+    private val epochBreathLock = Any()
+    private var epochBrpmSum = 0.0
+    private var epochBrpmCount = 0
+    private var epochCvSum = 0.0
+    private var epochCvCount = 0
+    private var epochConfSum = 0.0
+    private var epochConfCount = 0
     private var lastMotionEpochInsertMillis = 0L
     private var skipNextEpoch = false
 
@@ -203,8 +213,41 @@ class SleepTrackingService : Service() {
         private val _lowBreathRateSummary = MutableStateFlow<LowBreathRateSummary?>(null)
         val lowBreathRateSummary: StateFlow<LowBreathRateSummary?> = _lowBreathRateSummary.asStateFlow()
 
+        // 3.1: set when adaptive finalization detects a flat, nightstand-like signal.
+        private val _lowMovementSignalSessionId = MutableStateFlow<Long?>(null)
+        val lowMovementSignalSessionId: StateFlow<Long?> = _lowMovementSignalSessionId.asStateFlow()
+
+        internal fun reportLowMovementSignal(sessionId: Long) {
+            _lowMovementSignalSessionId.value = sessionId
+        }
+
+        // 4.6: per-epoch breathing corroboration snapshots collected during tracking.
+        private val epochCorroborationBySession =
+            java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.ConcurrentHashMap<Long, dev.vic41148.somn.core.domain.usecase.EpochCorroborationSignal>>()
+
+        internal fun recordEpochCorroboration(
+            sessionId: Long,
+            signal: dev.vic41148.somn.core.domain.usecase.EpochCorroborationSignal
+        ) {
+            epochCorroborationBySession
+                .computeIfAbsent(sessionId) { java.util.concurrent.ConcurrentHashMap() }[signal.timestampMillis] = signal
+        }
+
+        internal fun consumeEpochCorroboration(
+            sessionId: Long
+        ): Map<Long, dev.vic41148.somn.core.domain.usecase.EpochCorroborationSignal> =
+            epochCorroborationBySession.remove(sessionId)?.toMap() ?: emptyMap()
+
+        internal fun clearEpochCorroboration(sessionId: Long) {
+            epochCorroborationBySession.remove(sessionId)
+        }
+
         private val _activeTrackingMode = MutableStateFlow(TrackingMode.ACCELEROMETER)
         val activeTrackingMode: StateFlow<TrackingMode> = _activeTrackingMode.asStateFlow()
+
+        // 3.3: true only when the session tracked via Sonar without falling back to accelerometer.
+        private val _sessionUsedSonar = MutableStateFlow(false)
+        val sessionUsedSonar: StateFlow<Boolean> = _sessionUsedSonar.asStateFlow()
 
         private val _sonarCalibrationState = MutableStateFlow(
             SonarCollector.SonarCalibrationState.IDLE)
@@ -416,6 +459,7 @@ class SleepTrackingService : Service() {
         notifyTrackingStateChanged(this)
         _currentAvgBrpm.value   = null
         _activeTrackingMode.value = effectiveMode
+        _sessionUsedSonar.value = (effectiveMode == TrackingMode.SONAR)
         _audioRecordingFailed.value = false
         resetDroppedBumpAudioEvents()
         synchronized(motionSpikeLock) { recentMotionSpikes.clear() }
@@ -424,6 +468,12 @@ class SleepTrackingService : Service() {
         lastMotionEpochInsertMillis = 0L
         brpmSum       = 0
         brpmCount     = 0
+        synchronized(epochBreathLock) {
+            epochBrpmSum = 0.0; epochBrpmCount = 0
+            epochCvSum = 0.0; epochCvCount = 0
+            epochConfSum = 0.0; epochConfCount = 0
+        }
+        clearEpochCorroboration(sessionId)
         breathingRateEstimator.reset()
         skipNextEpoch = false
         pendingRawEpoch = null
@@ -483,18 +533,23 @@ class SleepTrackingService : Service() {
                     } else {
                         null
                     }
+                    val micSensitivityOffset = runCatching {
+                        preferencesRepository.micSensitivityOffsetDb.first()
+                    }.getOrDefault(0f)
                     audioEventClassifier = if (yamnetModelFile != null) {
                         val classifier = YamnetAudioClassifier(yamnetModelFile)
                         synchronized(yamnetLock) {
                             yamnetClassifier = classifier
                         }
-                        AudioEventClassifier(yamnetClassify = { pcm ->
-                            synchronized(yamnetLock) {
-                                yamnetClassifier?.classify(pcm)
-                            }
-                        })
+                        AudioEventClassifier(
+                            yamnetClassifyDetailed = { pcm ->
+                                val classifier = synchronized(yamnetLock) { yamnetClassifier }
+                                classifier?.classifyDetailed(pcm)
+                            },
+                            sensitivityOffsetDb = micSensitivityOffset
+                        )
                     } else {
-                        AudioEventClassifier()
+                        AudioEventClassifier(sensitivityOffsetDb = micSensitivityOffset)
                     }
 
                     audioCollector.start()
@@ -546,6 +601,7 @@ class SleepTrackingService : Service() {
                 collectionJob = null
                 sonarCollector.stop()
                 _activeTrackingMode.value = TrackingMode.ACCELEROMETER
+                _sessionUsedSonar.value = false
                 startAccelerometerCollection(sessionId, activeScope)
             }
         }
@@ -629,12 +685,35 @@ class SleepTrackingService : Service() {
 
     private suspend fun handleEpoch(epochData: AccelerometerCollector.EpochData, sessionId: Long) {
         val stage = classifyStage(epochData.movementMagnitude, epochData.movementVariability)
+        val breathingSnapshot = synchronized(epochBreathLock) {
+            val sig = if (epochBrpmCount > 0 || epochCvCount > 0) {
+                dev.vic41148.somn.core.domain.usecase.EpochCorroborationSignal(
+                    timestampMillis = epochData.timestampMillis,
+                    breathingRateBrpm = if (epochBrpmCount > 0) (epochBrpmSum / epochBrpmCount).toFloat() else null,
+                    breathingIntervalCv = if (epochCvCount > 0) (epochCvSum / epochCvCount).toFloat() else null,
+                    breathingConfidence = if (epochConfCount > 0) (epochConfSum / epochConfCount).toFloat() else null
+                )
+            } else {
+                null
+            }
+            epochBrpmSum = 0.0; epochBrpmCount = 0
+            epochCvSum = 0.0; epochCvCount = 0
+            epochConfSum = 0.0; epochConfCount = 0
+            sig
+        }
+        if (breathingSnapshot != null) {
+            recordEpochCorroboration(sessionId, breathingSnapshot)
+        }
         val rawEpoch = SleepEpoch(
             sessionId           = sessionId,
             timestampMillis     = epochData.timestampMillis,
             stage               = stage,
             movementMagnitude   = epochData.movementMagnitude,
-            movementVariability = epochData.movementVariability
+            movementVariability = epochData.movementVariability,
+            vecRms              = epochData.vecRms,
+            deltaThetaMaxDeg    = epochData.deltaThetaMaxDeg,
+            featureVersion      = epochData.featureVersion,
+            audioMarginDb       = audioEventClassifier.consumeEpochAudioMarginDb()
         )
 
         // Stage smoothing: the epoch before this one now has a successor, so it can be written
@@ -707,37 +786,77 @@ class SleepTrackingService : Service() {
             } else {
             // Persist a playable WAV clip for every event type (not just talk) - the session
             // detail audio player replays snore, cough, talk and anomaly clips from these files.
-            val clipDirName = when (event.type) {
-                dev.vic41148.somn.core.domain.model.AudioEventType.TALK -> "sleep_talk"
-                dev.vic41148.somn.core.domain.model.AudioEventType.SNORE -> "sleep_snore"
-                dev.vic41148.somn.core.domain.model.AudioEventType.COUGH -> "sleep_cough"
-                else -> "sleep_events"
+            val saveTalkAnomalyClips = runCatching {
+                preferencesRepository.recordTalkAnomalyClips.first()
+            }.getOrDefault(false)
+            val isSensitiveAudio = event.type == dev.vic41148.somn.core.domain.model.AudioEventType.TALK ||
+                event.type == dev.vic41148.somn.core.domain.model.AudioEventType.ANOMALY
+            val shouldSaveClip = !isSensitiveAudio || saveTalkAnomalyClips
+            val clipPath = if (shouldSaveClip) {
+                val clipDirName = when (event.type) {
+                    dev.vic41148.somn.core.domain.model.AudioEventType.TALK -> "sleep_talk"
+                    dev.vic41148.somn.core.domain.model.AudioEventType.SNORE -> "sleep_snore"
+                    dev.vic41148.somn.core.domain.model.AudioEventType.COUGH -> "sleep_cough"
+                    else -> "sleep_events"
+                }
+                val dir = java.io.File(filesDir, clipDirName)
+                if (!dir.exists()) dir.mkdirs()
+                audioClipStore.writeClip(
+                    dir,
+                    "${event.type.name.lowercase()}_${sessionId}_${event.timestampMillis}.wav",
+                    encodeWavBytes(rawBuffer, AudioCollector.SAMPLE_RATE)
+                ).absolutePath
+            } else {
+                null
             }
-            val dir = java.io.File(filesDir, clipDirName)
-            if (!dir.exists()) dir.mkdirs()
-            // Sealed at rest (.enc), legacy plaintext clips keep working until retention prunes them.
-            val wavFile = audioClipStore.writeClip(
-                dir,
-                "${event.type.name.lowercase()}_${sessionId}_${event.timestampMillis}.wav",
-                encodeWavBytes(rawBuffer, AudioCollector.SAMPLE_RATE)
-            )
+            val isMusicActive = runCatching {
+                (getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager)?.isMusicActive == true
+            }.getOrDefault(false)
+            val syllabicScore = dev.vic41148.somn.core.audio.ExternalAudioDetector
+                .computeSyllabicModulationIndex(rawBuffer, AudioCollector.SAMPLE_RATE)
+            val currentStage = pendingRawEpoch?.stage ?: prevStage
+            val excludedFromStats = dev.vic41148.somn.core.domain.usecase.SignalQualityUseCase
+                .shouldExcludeAudioEventFromStats(
+                    event = event,
+                    midpointStage = currentStage,
+                    isExternalMusicActive = isMusicActive,
+                    syllabicModulationScore = syllabicScore
+                )
             kotlinx.coroutines.withContext(Dispatchers.IO) {
-                event = event.copy(clipPath = wavFile.absolutePath)
+                event = event.copy(clipPath = clipPath, excludedFromStats = excludedFromStats)
                 sleepRepository.insertAudioEvent(event)
             }
-            if (event.type == dev.vic41148.somn.core.domain.model.AudioEventType.SNORE && snoreNudgeEnabled) {
+            if (
+                !event.excludedFromStats &&
+                event.type == dev.vic41148.somn.core.domain.model.AudioEventType.SNORE &&
+                snoreNudgeEnabled
+            ) {
                 snoringNudgeController.nudge()
             }
             }
         }
 
-        val brpm = breathingRateEstimator.estimateBrpm(buffer)
-        if (brpm != null) {
+        val estimate = breathingRateEstimator.estimateDetailed(buffer)
+        if (estimate != null) {
+            val brpm = estimate.brpm
             brpmSum   += brpm
             brpmCount++
+            synchronized(epochBreathLock) {
+                epochBrpmSum += brpm
+                epochBrpmCount++
+                estimate.intervalCv?.let {
+                    epochCvSum += it
+                    epochCvCount++
+                }
+                epochConfSum += estimate.confidence
+                epochConfCount++
+            }
             _currentAvgBrpm.value = brpmSum.toFloat() / brpmCount
-            android.util.Log.i("SleepTrackingService",
-                "BRPM: $brpm / avg=${_currentAvgBrpm.value}")
+            android.util.Log.i(
+                "SleepTrackingService",
+                "BRPM: $brpm (conf=${"%.2f".format(estimate.confidence)}, " +
+                    "cv=${estimate.intervalCv?.let { "%.2f".format(it) } ?: "n/a"}) / avg=${_currentAvgBrpm.value}"
+            )
             // D4: an unvalidated audio estimate under 8 bpm no longer wakes the user.
             // Count the minute for Morning Review and say so there in the morning.
             lowBreathMinutesCounter.record(brpm, System.currentTimeMillis())
@@ -980,9 +1099,20 @@ class SleepTrackingService : Service() {
             _finalEpoch.value = null
         }
 
-        val epochs = sleepRepository.getEpochs(session.id)
-        val now = System.currentTimeMillis()
+        val rawEpochs = sleepRepository.getEpochs(session.id)
         val audioEvents = sleepRepository.getAudioEvents(session.id)
+        val placement = runCatching { preferencesRepository.phonePlacement.first() }
+            .getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
+        val epochs = finalizeEpochsAdaptively(
+            sessionId = session.id,
+            epochs = rawEpochs,
+            sleepRepository = sleepRepository,
+            mode = if (_sessionUsedSonar.value) TrackingMode.SONAR else TrackingMode.ACCELEROMETER,
+            placement = placement,
+            audioEvents = audioEvents,
+            breathingCorroboration = consumeEpochCorroboration(session.id)
+        )
+        val now = System.currentTimeMillis()
         val profile = userProfileRepository.getProfile()
         val cyclePhase = userProfileRepository.getCurrentCyclePhase()
         val targetSleepMinutes = ((profile?.targetSleepHours ?: 8.0f) * 60).toInt()
@@ -991,7 +1121,9 @@ class SleepTrackingService : Service() {
         val completedSession = buildCompletedSession(
             session = session,
             epochs = epochs,
-            coughCount = audioEvents.count { it.type == dev.vic41148.somn.core.domain.model.AudioEventType.COUGH },
+            coughCount = audioEvents.count {
+                it.type == dev.vic41148.somn.core.domain.model.AudioEventType.COUGH && !it.excludedFromStats
+            },
             endTimeMillis = now,
             avgBrpm = avgBrpm,
             isPartial = false,

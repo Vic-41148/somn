@@ -11,13 +11,24 @@ class ExportSessionEpochsCsvUseCaseTest {
 
     private val useCase = ExportSessionEpochsCsvUseCase()
 
-    private fun epoch(timestampMillis: Long, stage: SleepStage, magnitude: Float, variability: Float) =
+    private fun epoch(
+        timestampMillis: Long,
+        stage: SleepStage,
+        magnitude: Float,
+        variability: Float,
+        vecRms: Float? = null,
+        deltaThetaMaxDeg: Float? = null,
+        featureVersion: Int? = null
+    ) =
         SleepEpoch(
             sessionId = 7L,
             timestampMillis = timestampMillis,
             stage = stage,
             movementMagnitude = magnitude,
-            movementVariability = variability
+            movementVariability = variability,
+            vecRms = vecRms,
+            deltaThetaMaxDeg = deltaThetaMaxDeg,
+            featureVersion = featureVersion
         )
 
     @Test
@@ -25,7 +36,7 @@ class ExportSessionEpochsCsvUseCaseTest {
         val csv = useCase(emptyList())
 
         assertThat(csv).isEqualTo(
-            "timestamp_iso_with_offset,stage,movement_magnitude,movement_variability\r\n"
+            "timestamp_iso_with_offset,stage,movement_magnitude,movement_variability,vec_rms,delta_theta_max_deg,feature_version\r\n"
         )
     }
 
@@ -35,7 +46,7 @@ class ExportSessionEpochsCsvUseCaseTest {
         val earlier = Instant.parse("2026-01-15T10:00:00Z").toEpochMilli()
         val csv = useCase(
             listOf(
-                epoch(later, SleepStage.LIGHT, 0.0738f, 0.0215f),
+                epoch(later, SleepStage.LIGHT, 0.0738f, 0.0215f, vecRms = 0.25f, deltaThetaMaxDeg = 12.5f, featureVersion = 1),
                 epoch(earlier, SleepStage.AWAKE, 0.2f, 0.05f)
             ),
             ZoneId.of("UTC")
@@ -44,12 +55,12 @@ class ExportSessionEpochsCsvUseCaseTest {
         val lines = csv.removeSuffix("\r\n").split("\r\n")
         assertThat(lines).hasSize(3)
         assertThat(lines[0]).isEqualTo(
-            "timestamp_iso_with_offset,stage,movement_magnitude,movement_variability"
+            "timestamp_iso_with_offset,stage,movement_magnitude,movement_variability,vec_rms,delta_theta_max_deg,feature_version"
         )
-        assertThat(lines[1]).isEqualTo("2026-01-15T10:00:00Z,AWAKE,0.200000,0.050000")
-        assertThat(lines[2]).isEqualTo("2026-01-15T10:00:30.123Z,LIGHT,0.073800,0.021500")
-        // Every row has exactly four comma-separated fields, decimals use a dot.
-        lines.forEach { line -> assertThat(line.split(",")).hasSize(4) }
+        assertThat(lines[1]).isEqualTo("2026-01-15T10:00:00Z,AWAKE,0.200000,0.050000,,,")
+        assertThat(lines[2]).isEqualTo("2026-01-15T10:00:30.123Z,LIGHT,0.073800,0.021500,0.250000,12.500000,1")
+        // Every row has exactly seven comma-separated fields, decimals use a dot.
+        lines.forEach { line -> assertThat(line.split(",")).hasSize(7) }
         assertThat(csv.endsWith("\r\n")).isTrue()
         assertThat(csv).doesNotContain("\n\n")
     }

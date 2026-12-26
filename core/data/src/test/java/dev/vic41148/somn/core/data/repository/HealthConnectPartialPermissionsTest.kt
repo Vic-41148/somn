@@ -83,7 +83,12 @@ class HealthConnectPartialPermissionsTest {
                         time = start.plusSeconds(60),
                         zoneOffset = ZoneOffset.UTC,
                         percentage = Percentage(97.0),
-                        metadata = Metadata(id = "spo2-1")
+                        metadata = Metadata.autoRecorded(
+                            device = androidx.health.connect.client.records.metadata.Device(
+                                type = androidx.health.connect.client.records.metadata.Device.TYPE_PHONE
+                            ),
+                            clientRecordId = "spo2-1"
+                        )
                     )
                 ) as List<T>
                 else -> emptyList()

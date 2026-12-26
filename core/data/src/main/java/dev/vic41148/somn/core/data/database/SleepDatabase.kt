@@ -21,6 +21,8 @@ import dev.vic41148.somn.core.data.database.entity.ExternalVitalsEntity
 import dev.vic41148.somn.core.data.database.dao.ExternalVitalsDao
 import dev.vic41148.somn.core.data.database.entity.AlarmEventEntity
 import dev.vic41148.somn.core.data.database.dao.AlarmEventDao
+import dev.vic41148.somn.core.data.database.entity.HcTombstoneEntity
+import dev.vic41148.somn.core.data.database.dao.HcTombstoneDao
 
 @Database(
     entities = [
@@ -33,9 +35,10 @@ import dev.vic41148.somn.core.data.database.dao.AlarmEventDao
         HabitLogEntity::class,
         AudioEventEntity::class,
         ExternalVitalsEntity::class,
-        AlarmEventEntity::class
+        AlarmEventEntity::class,
+        HcTombstoneEntity::class
     ],
-    version = 15,  // sleep_sessions.editedAtMillis column (#144), keep SCHEMA_VERSION below in sync
+    version = 16,  // coordinated v16: HC sync/tombstones, YAMNet metadata, audio margin, shadow vector cols
     exportSchema = true
 )
 abstract class SleepDatabase : RoomDatabase() {
@@ -48,6 +51,7 @@ abstract class SleepDatabase : RoomDatabase() {
     abstract fun audioEventDao(): AudioEventDao
     abstract fun externalVitalsDao(): ExternalVitalsDao
     abstract fun alarmEventDao(): AlarmEventDao
+    abstract fun hcTombstoneDao(): HcTombstoneDao
 
     companion object {
         const val DATABASE_NAME = "sleep_tracker.db"
@@ -55,6 +59,6 @@ abstract class SleepDatabase : RoomDatabase() {
          Ad-hoc SQLCipher handles (verify, copy) stamp this version instead of a
          placeholder, Room validates the identity hash against it on open.
          */
-        const val SCHEMA_VERSION = 15
+        const val SCHEMA_VERSION = 16
     }
 }

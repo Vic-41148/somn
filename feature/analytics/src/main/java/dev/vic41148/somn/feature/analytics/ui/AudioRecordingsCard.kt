@@ -319,8 +319,9 @@ private fun speedLabel(speed: Float): String =
 private fun typeIcon(type: AudioEventType) = when (type) {
     AudioEventType.TALK -> Icons.Default.RecordVoiceOver
     AudioEventType.SNORE -> Icons.Default.Bedtime
-    AudioEventType.COUGH -> Icons.Default.Air
-    AudioEventType.ANOMALY -> Icons.Default.Warning
+    AudioEventType.COUGH, AudioEventType.SNEEZE, AudioEventType.BREATHING -> Icons.Default.Air
+    AudioEventType.MOVEMENT, AudioEventType.AMBIENT, AudioEventType.DEVICE_NOISE, AudioEventType.ANOMALY ->
+        Icons.Default.Warning
 }
 
 /**

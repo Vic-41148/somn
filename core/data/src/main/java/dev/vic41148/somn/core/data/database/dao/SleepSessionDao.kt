@@ -80,12 +80,21 @@ interface SleepSessionDao {
     @Query("SELECT COUNT(*) FROM sleep_sessions WHERE isCompleted = 1")
     suspend fun getTotalCompletedCount(): Int
 
-    /** HEALTH-04: completed sessions that never reached Health Connect, either not yet synced, or silently skipped by the cross-source dedup check in HealthConnectSync. Sessions under 10 minutes never export (accidental starts, see exportableSleepStages), so they stay out of the count or it could never reach zero. */
-    @Query("SELECT COUNT(*) FROM sleep_sessions WHERE isCompleted = 1 AND healthConnectRecordId IS NULL AND (endTimeMillis - startTimeMillis) >= 600000")
+    /** HEALTH-04 / #114: completed sessions pending Health Connect export (excludes SKIPPED_OVERLAP and <10 min). */
+    @Query(
+        "SELECT COUNT(*) FROM sleep_sessions WHERE isCompleted = 1 " +
+            "AND (endTimeMillis - startTimeMillis) >= 600000 " +
+            "AND (hcSyncState IN ('PENDING', 'FAILED') OR (healthConnectRecordId IS NULL AND hcSyncState IS NULL))"
+    )
     fun observeUnsyncedToHealthConnectCount(): Flow<Int>
 
-    /** PR 2 sync queue: the database is the queue, no separate table. Completed, unexported, ended at/after the cutoff, oldest first. */
-    @Query("SELECT * FROM sleep_sessions WHERE isCompleted = 1 AND healthConnectRecordId IS NULL AND endTimeMillis >= :endedAfterMillis ORDER BY endTimeMillis ASC")
+    /** PR 2 / #114 sync queue: completed sessions awaiting initial export or edited re-upsert. */
+    @Query(
+        "SELECT * FROM sleep_sessions WHERE isCompleted = 1 " +
+            "AND endTimeMillis >= :endedAfterMillis " +
+            "AND (hcSyncState IN ('PENDING', 'FAILED') OR (healthConnectRecordId IS NULL AND hcSyncState IS NULL)) " +
+            "ORDER BY endTimeMillis ASC"
+    )
     suspend fun getUnsyncedCompletedSessions(endedAfterMillis: Long): List<SleepSessionEntity>
 
     /** Vitals re-read window: every completed session ended at/after the cutoff, exported or not. */
@@ -95,6 +104,24 @@ interface SleepSessionDao {
     /** Column-only on purpose: a full-row update from a stale copy would clobber notes/mood edited while sync was in flight. */
     @Query("UPDATE sleep_sessions SET healthConnectRecordId = :recordId WHERE id = :sessionId")
     suspend fun updateHealthConnectRecordId(sessionId: Long, recordId: String)
+
+    /** v16 (#114): column-only sync-state + client-identity update. */
+    @Query(
+        "UPDATE sleep_sessions SET healthConnectRecordId = :recordId, " +
+            "healthConnectClientRecordId = :clientRecordId, " +
+            "healthConnectVersion = :version, hcSyncState = :syncState " +
+            "WHERE id = :sessionId"
+    )
+    suspend fun updateHealthConnectSync(
+        sessionId: Long,
+        recordId: String?,
+        clientRecordId: String?,
+        version: Long,
+        syncState: String
+    )
+
+    @Query("UPDATE sleep_sessions SET hcSyncState = :syncState WHERE id = :sessionId")
+    suspend fun updateHealthConnectSyncState(sessionId: Long, syncState: String)
 
     @Query("UPDATE sleep_sessions SET notes = :notes WHERE id = :sessionId")
     suspend fun updateNotes(sessionId: Long, notes: String)

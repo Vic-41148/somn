@@ -71,7 +71,11 @@ class HealthConnectExportStagesTest {
             endZoneOffset = ZoneOffset.UTC,
             title = "Somn Sleep Session",
             stages = hcStages,
-            metadata = Metadata(),
+            metadata = Metadata.autoRecorded(
+                device = androidx.health.connect.client.records.metadata.Device(
+                    type = androidx.health.connect.client.records.metadata.Device.TYPE_PHONE
+                )
+            ),
         )
 
         assertThat(record.stages).isNotEmpty()

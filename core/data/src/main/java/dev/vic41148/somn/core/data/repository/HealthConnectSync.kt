@@ -1,6 +1,7 @@
 package dev.vic41148.somn.core.data.repository
 
 import android.util.Log
+import dev.vic41148.somn.core.domain.model.HcSyncState
 import dev.vic41148.somn.core.domain.model.SleepEpoch
 import dev.vic41148.somn.core.domain.model.SleepSession
 import dev.vic41148.somn.core.domain.usecase.ExportableSleepStages
@@ -28,6 +29,23 @@ interface HealthConnectSyncStore {
 
     /** Column-only write of the Health Connect record ID; must not overwrite any other field. */
     suspend fun saveRecordId(sessionId: Long, recordId: String)
+
+    /** v16 (#114): full sync result write (column-only). */
+    suspend fun saveSyncResult(
+        sessionId: Long,
+        recordId: String?,
+        clientRecordId: String,
+        version: Long,
+        state: HcSyncState
+    ) {
+        if (recordId != null) saveRecordId(sessionId, recordId)
+    }
+
+    suspend fun saveSyncState(sessionId: Long, state: HcSyncState) {}
+
+    suspend fun tombstones(): List<String> = emptyList()
+
+    suspend fun clearTombstone(clientRecordId: String) {}
 }
 
 /** The preference surface [HealthConnectSync] needs (toggle + sync window). */
@@ -48,6 +66,19 @@ private class SleepRepositorySyncStore(
     override suspend fun epochs(sessionId: Long): List<SleepEpoch> = sleepRepository.getEpochs(sessionId)
     override suspend fun saveRecordId(sessionId: Long, recordId: String) =
         sleepRepository.updateHealthConnectRecordId(sessionId, recordId)
+    override suspend fun saveSyncResult(
+        sessionId: Long,
+        recordId: String?,
+        clientRecordId: String,
+        version: Long,
+        state: HcSyncState
+    ) = sleepRepository.updateHealthConnectSync(sessionId, recordId, clientRecordId, version, state)
+    override suspend fun saveSyncState(sessionId: Long, state: HcSyncState) =
+        sleepRepository.updateHealthConnectSyncState(sessionId, state)
+    override suspend fun tombstones(): List<String> =
+        sleepRepository.getHcTombstones().map { it.clientRecordId }
+    override suspend fun clearTombstone(clientRecordId: String) =
+        sleepRepository.deleteHcTombstone(clientRecordId)
 }
 
 private class PreferencesSyncAdapter(
@@ -117,6 +148,19 @@ class HealthConnectSync internal constructor(
             try {
                 if (!prefs.enabled()) return@withLock
                 val now = nowMillis()
+                // 4.2 (#114): reconcile pending deletion tombstones before upserts.
+                if (gateway.isAuthorized()) {
+                    for (clientRecordId in store.tombstones()) {
+                        try {
+                            gateway.deleteByClientRecordId(clientRecordId)
+                            store.clearTombstone(clientRecordId)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Failed to reconcile tombstone $clientRecordId; will retry", e)
+                        }
+                    }
+                }
                 val cutoff = cutoffMillis(now, initialize = true)
                 for (session in store.pendingSessions(cutoff)) {
                     try {
@@ -164,7 +208,10 @@ class HealthConnectSync internal constructor(
 
     private suspend fun syncOne(session: SleepSession, cutoffMillis: Long) {
         if (!session.isCompleted) return
-        if (session.healthConnectRecordId != null) return
+        val needsUpsert = session.healthConnectRecordId == null ||
+            session.hcSyncState == HcSyncState.PENDING ||
+            session.hcSyncState == HcSyncState.FAILED
+        if (!needsUpsert) return
         if (session.endTimeMillis < cutoffMillis) {
             Log.w(
                 TAG,
@@ -188,6 +235,7 @@ class HealthConnectSync internal constructor(
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Export failed for session ${session.id}; a later pass will retry", e)
+            runCatching { store.saveSyncState(session.id, HcSyncState.FAILED) }
         }
     }
 
@@ -205,7 +253,8 @@ class HealthConnectSync internal constructor(
 
         val start = session.startTimeMillis
         val end = session.endTimeMillis
-        val clientRecordId = clientRecordIdFor(start)
+        val clientRecordId = session.healthConnectClientRecordId ?: clientRecordIdFor(start)
+        val isEditedUpsert = session.hcSyncState == HcSyncState.PENDING && session.healthConnectVersion > 0L
 
         // Query a day before the session and filter true overlaps in code; the other
         // source's records and our own previous insert are both in this window.
@@ -213,17 +262,24 @@ class HealthConnectSync internal constructor(
             .filter { it.startMillis < end && it.endMillis > start }
 
         val own = overlapping.firstOrNull { it.clientRecordId == clientRecordId }
-        if (own != null) {
+        if (own != null && !isEditedUpsert) {
             Log.w(TAG, "Session ${session.id} already in Health Connect as ${own.recordId}; adopting it")
-            store.saveRecordId(session.id, own.recordId)
+            store.saveSyncResult(
+                session.id,
+                own.recordId,
+                clientRecordId,
+                maxOf(1L, session.healthConnectVersion),
+                HcSyncState.SYNCED
+            )
             return
         }
-        val foreign = overlapping.firstOrNull()
+        val foreign = overlapping.firstOrNull { it.clientRecordId != clientRecordId }
         if (foreign != null) {
             Log.w(
                 TAG,
                 "Not exporting session ${session.id} to Health Connect: overlapping record from ${foreign.packageName}",
             )
+            store.saveSyncState(session.id, HcSyncState.SKIPPED_OVERLAP)
             return
         }
 
@@ -236,15 +292,18 @@ class HealthConnectSync internal constructor(
             Log.w(TAG, "Not exporting session ${session.id} to Health Connect: ${exportable.reason}")
             return
         }
-        val stages = (exportable as ExportableSleepStages.Ready).stages.map { window ->
-            PreparedStage(
-                startMillis = window.startMillis,
-                endMillis = window.endMillis,
-                stage = window.stage,
-            )
-        }
+        val stages = coalesceAdjacentStages(
+            (exportable as ExportableSleepStages.Ready).stages.map { window ->
+                PreparedStage(
+                    startMillis = window.startMillis,
+                    endMillis = window.endMillis,
+                    stage = window.stage,
+                )
+            }
+        )
 
         val zoneId = runCatching { ZoneId.of(session.timezoneId) }.getOrDefault(ZoneId.of("UTC"))
+        val nextVersion = maxOf(1L, session.healthConnectVersion + 1L)
         val prepared = PreparedSleepRecord(
             startMillis = start,
             endMillis = end,
@@ -252,12 +311,27 @@ class HealthConnectSync internal constructor(
             endOffsetTotalSeconds = zoneId.rules.getOffset(Instant.ofEpochMilli(end)).totalSeconds,
             stages = stages,
             clientRecordId = clientRecordId,
-            clientRecordVersion = nowMillis(),
+            clientRecordVersion = nextVersion,
             title = "Somn Sleep Session",
         )
 
         val recordId = gateway.insertSleepRecord(prepared)
-        store.saveRecordId(session.id, recordId)
+        store.saveSyncResult(session.id, recordId, clientRecordId, nextVersion, HcSyncState.SYNCED)
+    }
+
+    internal fun coalesceAdjacentStages(stages: List<PreparedStage>): List<PreparedStage> {
+        if (stages.size < 2) return stages
+        val out = mutableListOf(stages.first())
+        for (i in 1 until stages.size) {
+            val prev = out.last()
+            val cur = stages[i]
+            if (cur.stage == prev.stage && cur.startMillis == prev.endMillis) {
+                out[out.lastIndex] = prev.copy(endMillis = cur.endMillis)
+            } else {
+                out.add(cur)
+            }
+        }
+        return out
     }
 
     companion object {

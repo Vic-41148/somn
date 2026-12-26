@@ -15,6 +15,7 @@ import dev.vic41148.somn.core.data.database.dao.UserProfileDao
 import dev.vic41148.somn.core.data.database.dao.AudioEventDao
 import dev.vic41148.somn.core.data.database.dao.ExternalVitalsDao
 import dev.vic41148.somn.core.data.database.dao.AlarmEventDao
+import dev.vic41148.somn.core.data.database.dao.HcTombstoneDao
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -74,6 +75,9 @@ object DataModule {
 
     @Provides
     fun provideAlarmEventDao(db: SleepDatabase): AlarmEventDao = db.alarmEventDao()
+
+    @Provides
+    fun provideHcTombstoneDao(db: SleepDatabase): HcTombstoneDao = db.hcTombstoneDao()
 
     @Provides
     @Singleton
