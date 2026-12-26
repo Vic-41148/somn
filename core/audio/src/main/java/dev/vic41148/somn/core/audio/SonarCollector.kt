@@ -11,6 +11,9 @@ import dev.vic41148.somn.core.audio.sensor.AccelerometerCollector
 import org.jtransforms.fft.FloatFFT_1D
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -45,7 +48,8 @@ class SonarCollector(private val context: Context) {
         private const val BAND_HIGH_HZ       = 19_500f
         private const val EPOCH_MS           = 30_000L
         private const val CALIBRATION_MS     = 60_000L
-        private const val SNR_THRESHOLD      = 0.2f
+        /** Minimum epoch SNR (mean peak / baseline) for sonar to be viable. */
+        const val SNR_THRESHOLD      = 0.2f
         private const val SNR_FALLBACK_EPOCHS = 3
         const val EVENT_TAG_FALLBACK          = "TrackingModeSwitch"
     }
@@ -56,6 +60,14 @@ class SonarCollector(private val context: Context) {
 
     private val _calibrationChannel = Channel<SonarCalibrationState>(Channel.CONFLATED)
     val calibrationFlow: Flow<SonarCalibrationState> = _calibrationChannel.receiveAsFlow()
+
+    // 3.9: baseline/SNR snapshot for the sensor-test probe. The tracking service
+    // keeps using calibrationFlow; this only adds the numbers the probe prints.
+    private val _calibrationSnapshot = MutableStateFlow(
+        SonarCalibrationSnapshot(SonarCalibrationState.IDLE, 0f, null)
+    )
+    val calibrationSnapshot: StateFlow<SonarCalibrationSnapshot> =
+        _calibrationSnapshot.asStateFlow()
 
     /** Fires once when SNR has been poor for [SNR_FALLBACK_EPOCHS] consecutive epochs. */
     private val _fallbackChannel = Channel<Unit>(Channel.CONFLATED)
@@ -89,6 +101,8 @@ class SonarCollector(private val context: Context) {
         calibrationSamples.clear()
         consecutiveLowSnrEpochs = 0
         epochWindowStart = System.currentTimeMillis()
+        _calibrationSnapshot.value =
+            SonarCalibrationSnapshot(SonarCalibrationState.CALIBRATING, 0f, null)
         _calibrationChannel.trySend(SonarCalibrationState.CALIBRATING)
         startEmitter()
         startRecorder()
@@ -114,6 +128,8 @@ class SonarCollector(private val context: Context) {
         audioRecord   = null
         emitterThread = null
         recordThread  = null
+        _calibrationSnapshot.value =
+            SonarCalibrationSnapshot(SonarCalibrationState.IDLE, 0f, null)
         _calibrationChannel.trySend(SonarCalibrationState.IDLE)
     }
 
@@ -233,6 +249,9 @@ class SonarCollector(private val context: Context) {
                             epochBuffer.clear()
                             epochWindowStart = nowMs
                         }
+                        _calibrationSnapshot.value = SonarCalibrationSnapshot(
+                            SonarCalibrationState.READY, baselineAmplitude, null
+                        )
                         _calibrationChannel.trySend(SonarCalibrationState.READY)
                         android.util.Log.i("SonarCollector",
                             "Calibration done - baseline=${baselineAmplitude}")
@@ -275,6 +294,9 @@ class SonarCollector(private val context: Context) {
 
         // SNR check - if mean peak is far below baseline the mic/speaker path is broken
         val snr = if (baselineAmplitude > 0f) meanPeak / baselineAmplitude else 0f
+        _calibrationSnapshot.value = SonarCalibrationSnapshot(
+            SonarCalibrationState.READY, baselineAmplitude, snr
+        )
         if (snr < SNR_THRESHOLD) {
             consecutiveLowSnrEpochs++
             android.util.Log.w("SonarCollector",
@@ -331,6 +353,13 @@ class SonarCollector(private val context: Context) {
         val timestampMillis:     Long,
         val movementMagnitude:   Float,
         val movementVariability: Float
+    )
+
+    /** Latest calibration numbers for the sensor-test probe (3.9). */
+    data class SonarCalibrationSnapshot(
+        val state: SonarCalibrationState,
+        val baselineAmplitude: Float,
+        val lastSnr: Float?
     )
 
     enum class SonarCalibrationState { IDLE, CALIBRATING, READY }

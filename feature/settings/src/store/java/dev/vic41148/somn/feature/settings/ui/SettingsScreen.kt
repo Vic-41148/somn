@@ -99,7 +99,8 @@ fun SettingsScreen(
     onNavigateToCognitiveWindDown: () -> Unit = {},
     onNavigateToADHDCooldown: () -> Unit = {},
     onNavigateToMenoSurvey: () -> Unit = {},
-    onNavigateToLicenses: () -> Unit = {}
+    onNavigateToLicenses: () -> Unit = {},
+    onNavigateToSensorTest: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsState()
@@ -599,6 +600,13 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Button(
+                        onClick = onNavigateToSensorTest,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(stringResource(dev.vic41148.somn.feature.settings.R.string.sensor_test_entry))
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
                     HorizontalDivider()
                     Spacer(modifier = Modifier.height(4.dp))

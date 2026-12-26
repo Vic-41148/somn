@@ -86,6 +86,7 @@
     <string name="allow_sleep_detail_screenshots_description">Выключено — снимки экрана и запись экрана на экране деталей сна запрещены, а его миниатюра в переключателе приложений скрыта, чтобы аудиозаписи сна оставались приватными. Экран резервных копий всегда остаётся заблокированным.</string>
     <string name="health_connect_update_required">Health Connect нужно обновить</string>
     <string name="health_connect_update_required_action">Обновить Health Connect</string>
+    <string name="sensor_test_entry">Проверить размещение телефона и датчики</string>
     <string name="free_running_schedule_title">Свободный ритм сна</string>
     <string name="free_running_schedule_description">Для сна без будильника, который каждый день сдвигается позже (стиль SuperMemo Sleep Chart). Регулярность оценивается вокруг вашего дрейфующего времени отхода ко сну, а не вокруг фиксированного времени.</string>
     <string name="health_connect_sync_title">Синхронизировать с Health Connect</string>
