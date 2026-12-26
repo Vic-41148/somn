@@ -166,7 +166,14 @@ class UpdatesViewModel @Inject constructor(
         _statusMessage.value = null
     }
 
+    /**
+     * Nightly channel (build-derived from package name): the nightly app updates from the rolling
+     * nightly prerelease only, so stable release history is hidden there.
+     */
+    val isNightlyChannel: Boolean = context.packageName.endsWith(".nightly")
+
     fun loadHistory() {
+        if (isNightlyChannel) return
         if (_historyLoading.value) return
         _historyLoading.value = true
         _historyError.value = null

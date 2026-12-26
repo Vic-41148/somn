@@ -43,14 +43,32 @@ class UpdateCheckWorker @AssistedInject constructor(
 
         val currentVersion = currentVersionName()
         val skipped = preferencesRepository.updateSkippedVersion.first()
+        val isNightly = applicationContext.packageName.endsWith(".nightly")
+        val installedCode = installedVersionCode()
 
         return runUpdateCheck(
             updateRepository = updateRepository,
             preferencesRepository = preferencesRepository,
             hapticsManager = hapticsManager,
             currentVersion = currentVersion,
-            skippedTag = skipped
+            skippedTag = skipped,
+            isNightlyChannel = isNightly,
+            installedVersionCode = installedCode
         )
+    }
+
+    private fun installedVersionCode(): Long {
+        return try {
+            val info = applicationContext.packageManager
+                .getPackageInfo(applicationContext.packageName, 0)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                info.longVersionCode
+            } else {
+                @Suppress("DEPRECATION") info.versionCode.toLong()
+            }
+        } catch (e: Exception) {
+            0L
+        }
     }
 
     private fun currentVersionName(): String {
@@ -78,13 +96,20 @@ internal suspend fun runUpdateCheck(
     preferencesRepository: SomnPreferencesRepository,
     hapticsManager: dev.vic41148.somn.core.domain.haptic.HapticsManager,
     currentVersion: String,
-    skippedTag: String?
+    skippedTag: String?,
+    isNightlyChannel: Boolean = false,
+    installedVersionCode: Long = 0L
 ): androidx.work.ListenableWorker.Result {
     return try {
         when (val result = updateRepository.checkForUpdate()) {
             is UpdateRepository.UpdateCheckResult.Available -> {
                 val release = result.release
-                val isNewer = VersionCompare.isNewer(release.versionName, currentVersion)
+                // Nightly channel orders by embedded versionCode (commit minutes), not versionName.
+                val isNewer = if (isNightlyChannel) {
+                    release.versionCode.toLong() > installedVersionCode
+                } else {
+                    VersionCompare.isNewer(release.versionName, currentVersion)
+                }
                 val isSkipped = release.tag == skippedTag
                 if (isNewer && !isSkipped) {
                     preferencesRepository.updateUpdateStagedRelease(

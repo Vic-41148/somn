@@ -13,13 +13,16 @@ class ReleaseParserTest {
         prerelease: Boolean = false,
         apkAsset: Boolean = true,
         checksumAsset: Boolean = false,
-        body: String = ""
+        body: String = "",
+        apkName: String = "somn-release.apk",
+        digest: String? = null
     ): String {
         val assets = org.json.JSONArray().apply {
             if (apkAsset) {
                 put(org.json.JSONObject().apply {
-                    put("name", "somn-release.apk")
-                    put("browser_download_url", "https://github.com/x/somn/releases/download/$tag/somn-release.apk")
+                    put("name", apkName)
+                    put("browser_download_url", "https://github.com/x/somn/releases/download/$tag/$apkName")
+                    if (digest != null) put("digest", digest)
                 })
             }
             if (checksumAsset) {
@@ -202,5 +205,52 @@ class ReleaseParserTest {
             put("body", body)
             put("assets", assets)
         }.toString()
+    }
+
+    @Test
+    fun `asset digest is used as checksum when body has none`() {
+        val hex = "a".repeat(64)
+        val release = ReleaseParser.parseLatest(releaseJson(digest = "sha256:$hex"))
+        assertEquals(hex, release.checksumSha256)
+    }
+
+    @Test
+    fun `nightly asset name parses version code and digest`() {
+        val hex = "b".repeat(64)
+        val release = ReleaseParser.parseLatest(
+            releaseJson(
+                tag = "nightly",
+                prerelease = true,
+                apkName = "Somn-nightly-20261225-29900042-abc1234.apk",
+                digest = "sha256:$hex"
+            ),
+            supportedAbis = listOf("arm64-v8a", "armeabi-v7a")
+        )
+        assertEquals(29900042, release.versionCode)
+        assertEquals("nightly.29900042", release.versionName)
+        assertEquals(hex, release.checksumSha256)
+        assertTrue(release.isPrerelease)
+    }
+
+    @Test
+    fun `nightly without digest or body checksum stays null`() {
+        val release = ReleaseParser.parseLatest(
+            releaseJson(
+                tag = "nightly",
+                prerelease = true,
+                apkName = "Somn-nightly-20261225-29900042-abc1234.apk"
+            ),
+            supportedAbis = listOf("arm64-v8a")
+        )
+        assertEquals(29900042, release.versionCode)
+        assertNull(release.checksumSha256)
+    }
+
+    @Test
+    fun `invalid non-hex digest is rejected`() {
+        val release = ReleaseParser.parseLatest(
+            releaseJson(digest = "sha256:${"z".repeat(64)}")
+        )
+        assertNull(release.checksumSha256)
     }
 }

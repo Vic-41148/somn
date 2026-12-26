@@ -30,15 +30,22 @@ open class UpdateRepository @Inject constructor(
         get() = context.cacheDir
 
     /**
-     * Fetches the latest non-prerelease release and resolves its APK checksum (preferring the
-     * checksums.txt asset over anything embedded in the body). Returns null when there is no
-     * release, or when [UpdateConfig.repoOwner]/[UpdateConfig.repoName] point nowhere.
+     * Channel is build-derived from the package name: the nightly app
+     * (`dev.vic41148.somn.nightly`) tracks the rolling nightly prerelease, while every other
+     * standalone build tracks stable releases only.
+     */
+    private val isNightlyChannel: Boolean
+        get() = context.packageName.endsWith(".nightly")
+
+    /**
+     * Fetches the latest non-prerelease release (or the rolling nightly tag on nightly builds)
+     * and resolves its APK checksum (preferring the checksums.txt asset over body/digest).
      */
     open suspend fun checkForUpdate(): UpdateCheckResult = withContext(Dispatchers.IO) {
+        if (isNightlyChannel) return@withContext checkNightlyForUpdate()
         val latest = try {
             val body = httpGet("${UpdateConfig.apiBase}/releases/latest")
             ReleaseParser.parseLatest(body)
-                ?: return@withContext UpdateCheckResult.NoUpdate
         } catch (e: UpdateHttpException) {
             return@withContext if (e.status == HttpURLConnection.HTTP_NOT_FOUND) {
                 UpdateCheckResult.NoUpdate
@@ -69,11 +76,57 @@ open class UpdateRepository @Inject constructor(
         }
     }
 
-    /** Fetches release history (including prereleases) for the version list screen. */
+    /**
+     * Nightly channel check: queries `/releases/tags/nightly`, requires an embedded commit-minute
+     * versionCode and a verified SHA-256 (body or GitHub asset digest), and keys skip state on
+     * `nightly-<code>` so skipping one nightly does not mute future nightlies.
+     */
+    private fun checkNightlyForUpdate(): UpdateCheckResult {
+        val nightly = try {
+            val body = httpGet("${UpdateConfig.apiBase}/releases/tags/nightly")
+            ReleaseParser.parseLatest(body)
+        } catch (e: UpdateHttpException) {
+            return if (e.status == HttpURLConnection.HTTP_NOT_FOUND) {
+                UpdateCheckResult.NoUpdate
+            } else {
+                UpdateCheckResult.Error("HTTP ${e.status}")
+            }
+        } catch (e: IOException) {
+            return UpdateCheckResult.Error(e.message ?: "Network error")
+        }
+
+        if (nightly.apkUrl == null || nightly.versionCode <= 0) {
+            return UpdateCheckResult.NoUpdate
+        }
+        if (nightly.checksumSha256.isNullOrBlank()) {
+            return UpdateCheckResult.NoUpdate
+        }
+        if (nightly.versionCode.toLong() <= installedVersionCode()) {
+            return UpdateCheckResult.NoUpdate
+        }
+        return UpdateCheckResult.Available(
+            nightly.copy(tag = "nightly-${nightly.versionCode}")
+        )
+    }
+
+    private fun installedVersionCode(): Long {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            info.longVersionCode
+        } else {
+            @Suppress("DEPRECATION") info.versionCode.toLong()
+        }
+    }
+
+    /**
+     * Fetches release history for the version list screen. The stable channel filters prereleases
+     * out so the rolling nightly (a separate app) never looks like a downgrade of stable.
+     */
     suspend fun fetchReleaseHistory(): List<ReleaseInfo> = withContext(Dispatchers.IO) {
         try {
             val body = httpGet("${UpdateConfig.apiBase}/releases")
-            ReleaseParser.parseHistory(body)
+            val parsed = ReleaseParser.parseHistory(body)
+            if (isNightlyChannel) parsed else parsed.filter { !it.isPrerelease }
         } catch (e: IOException) {
             throw UpdateException("Could not load release history.", e)
         }

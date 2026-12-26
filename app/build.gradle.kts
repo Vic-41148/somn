@@ -131,8 +131,8 @@ android {
             applicationIdSuffix = ".nightly"
             versionNameSuffix = "-nightly"
             // Overrides the release config copied by initWith. Null when the nightly env vars are
-            // absent; AGP then emits app-store-nightly-unsigned.apk, which the workflow's verify
-            // step rejects by name.
+            // absent; AGP then emits app-standalone-universal-nightly-unsigned.apk, which the
+            // workflow's verify step rejects by name.
             signingConfig = signingConfigs.findByName("nightly")
         }
     }
@@ -203,15 +203,26 @@ val abiVersionCodes = mapOf(
     "arm64-v8a" to 2
 )
 
+val nightlyVersionCode: Int? = System.getenv("NIGHTLY_VERSION_CODE")?.toIntOrNull()
+
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
             val abi = output.filters
                 .find { it.filterType == com.android.build.api.variant.FilterConfiguration.FilterType.ABI }
                 ?.identifier
-            if (variant.flavorName == "store") {
-                // Keep store / nightly builds single-APK with exact declaredVersionCode for
-                // F-Droid reproducible builds and rolling nightly upgrades.
+            if (variant.buildType == "nightly") {
+                // Keep rolling nightly builds single-APK with monotonic commit-minute versionCode
+                // when NIGHTLY_VERSION_CODE is exported by CI.
+                if (abi != null) {
+                    output.enabled.set(false)
+                } else if (nightlyVersionCode != null) {
+                    output.versionCode.set(nightlyVersionCode)
+                    output.versionName.set("$derivedVersionName-nightly.$nightlyVersionCode")
+                }
+            } else if (variant.flavorName == "store") {
+                // Keep store builds single-APK with exact declaredVersionCode for
+                // F-Droid reproducible builds.
                 if (abi != null) {
                     output.enabled.set(false)
                 }

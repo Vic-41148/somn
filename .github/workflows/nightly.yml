@@ -68,13 +68,17 @@ jobs:
           printf '%s' "$NIGHTLY_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/nightly.jks"
           echo "NIGHTLY_KEYSTORE_PATH=$RUNNER_TEMP/nightly.jks" >> "$GITHUB_ENV"
 
-      - name: Build nightly APK (store channel, signed with the nightly key)
+      - name: Compute nightly version code
+        shell: bash
+        run: echo "NIGHTLY_VERSION_CODE=$(( $(git log -1 --format=%ct) / 60 ))" >> "$GITHUB_ENV"
+
+      - name: Build nightly APK (standalone channel, signed with the nightly key)
         env:
           NIGHTLY_STORE_PASS: ${{ secrets.NIGHTLY_STORE_PASS }}
           NIGHTLY_KEY_ALIAS: ${{ secrets.NIGHTLY_KEY_ALIAS }}
           NIGHTLY_KEY_PASS: ${{ secrets.NIGHTLY_KEY_PASS }}
         run: |
-          ./gradlew assembleStoreNightly \
+          ./gradlew assembleStandaloneNightly \
             -Dorg.gradle.java.home="$JAVA_HOME" \
             --no-daemon \
             --stacktrace
@@ -85,12 +89,12 @@ jobs:
           # Repo VARIABLE (not a secret): SHA-256 of the release signing cert, public by design.
           RELEASE_CERT_SHA256: ${{ vars.RELEASE_CERT_SHA256 }}
         run: |
-          OUT="app/build/outputs/apk/store/nightly"
+          OUT="app/build/outputs/apk/standalone/nightly"
           if ls "$OUT"/*-unsigned.apk >/dev/null 2>&1; then
             echo "::error::nightly APK is unsigned (NIGHTLY_* env/secrets missing)"
             exit 1
           fi
-          APK="$(ls "$OUT"/app-store-universal-nightly.apk 2>/dev/null || ls "$OUT"/app-store-nightly.apk)"
+          APK="$(ls "$OUT"/app-standalone-universal-nightly.apk 2>/dev/null || ls "$OUT"/app-standalone-nightly.apk)"
           test -f "$APK" || { echo "::error::$APK not found"; ls -la "$OUT"; exit 1; }
           BT="$(ls -d "${ANDROID_SDK_ROOT:-$ANDROID_HOME}"/build-tools/* | sort -V | tail -1)"
           CERTS="$("$BT/apksigner" verify --print-certs "$APK")"
@@ -104,6 +108,8 @@ jobs:
           BADGING="$("$BT/aapt2" dump badging "$APK")"
           grep -q "package: name='dev.vic41148.somn.nightly'" <<<"$BADGING" \
             || { echo "::error::unexpected applicationId"; exit 1; }
+          grep -q "versionCode='$NIGHTLY_VERSION_CODE'" <<<"$BADGING" \
+            || { echo "::error::nightly versionCode is not $NIGHTLY_VERSION_CODE"; exit 1; }
           if grep -q "application-debuggable" <<<"$BADGING"; then
             echo "::error::nightly APK is debuggable"; exit 1
           fi
@@ -113,19 +119,21 @@ jobs:
         shell: bash
         run: rm -f "$RUNNER_TEMP/nightly.jks"
 
-      - name: Rename APK with date + short SHA
+      - name: Rename APK with date, code and short SHA
         id: apk
         shell: bash
         run: |
           DATE=$(date -u +%Y%m%d)
           SHA="${GITHUB_SHA::7}"
-          SRC="$(ls app/build/outputs/apk/store/nightly/app-store-universal-nightly.apk 2>/dev/null || ls app/build/outputs/apk/store/nightly/app-store-nightly.apk)"
-          DEST="Somn-nightly-${DATE}-${SHA}.apk"
+          CODE="${NIGHTLY_VERSION_CODE:?}"
+          SRC="$(ls app/build/outputs/apk/standalone/nightly/app-standalone-universal-nightly.apk 2>/dev/null || ls app/build/outputs/apk/standalone/nightly/app-standalone-nightly.apk)"
+          DEST="Somn-nightly-${DATE}-${CODE}-${SHA}.apk"
           mv "$SRC" "$DEST"
           echo "path=$DEST" >> "$GITHUB_OUTPUT"
           echo "name=$DEST" >> "$GITHUB_OUTPUT"
           echo "date=$DATE" >> "$GITHUB_OUTPUT"
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
 
       - name: Compute checksum
         id: checksum
@@ -140,6 +148,7 @@ jobs:
         env:
           DATE: ${{ steps.apk.outputs.date }}
           SHA: ${{ steps.apk.outputs.sha }}
+          CODE: ${{ steps.apk.outputs.code }}
           SHA256: ${{ steps.checksum.outputs.sha256 }}
           REASON: ${{ inputs.reason || 'Scheduled nightly build' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -150,8 +159,8 @@ jobs:
           > **Not a stable release.** This is a preview build from \`main\` for early
           > testers and issue reporters. It installs as a separate app (\`dev.vic41148.somn.nightly\`)
           > next to stable Somn, with its own data (starts empty) and its own Health Connect
-          > permissions (grant them again). There is no in-app updater: install a newer nightly
-          > over an older one.
+          > permissions (grant them again). This build updates itself in-app from the nightly
+          > channel. Stable Somn is a separate app and does not get these builds.
           >
           > **Old debug nightlies:** earlier nightlies used the stable package name
           > (\`dev.vic41148.somn\`) and a debug key. Uninstall one before installing stable Somn,
@@ -163,11 +172,11 @@ jobs:
 
           ### SHA-256
           \`\`\`
-          ${SHA256}  Somn-nightly-${DATE}-${SHA}.apk
+          ${SHA256}  Somn-nightly-${DATE}-${CODE}-${SHA}.apk
           \`\`\`
 
           ### How to install
-          1. Download \`Somn-nightly-${DATE}-${SHA}.apk\` below
+          1. Download \`Somn-nightly-${DATE}-${CODE}-${SHA}.apk\` below
           2. On your Android device: **Settings → Apps → Special app access → Install unknown apps**
           3. Grant permission to your file manager / browser
           4. Open the APK and install
