@@ -119,8 +119,7 @@ fun CircadianInsightsScreen(
             if (!isLoading && chronotype == null && socialJetLag == null && seasonalAnalysis == null) {
                 SleepCard(title = stringResource(R.string.not_enough_nights)) {
                     Text(
-                        text = ("Track a few more nights. Include at least one weekend night. " +
-                            "Your chronotype, social jet lag, and seasonal patterns appear here.").localized(),
+                        text = stringResource(R.string.circadian_empty_hint),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -138,16 +137,39 @@ fun ChronotypeCard(
     formatMidpoint: (java.time.LocalTime) -> String = { it.toString() }
 ) {
     SleepCard(title = stringResource(R.string.chronotype)) {
-            Text(stringResource(R.string.chronotype_base, assessment.questionnaireBased.displayName.localized().lowercaseFirst()), style = MaterialTheme.typography.bodyLarge)
+            Text(
+                stringResource(
+                    R.string.chronotype_base,
+                    stringResource(chronotypeLabelRes(assessment.questionnaireBased)).lowercaseFirst()
+                ),
+                style = MaterialTheme.typography.bodyLarge
+            )
 
             Spacer(modifier = Modifier.height(8.dp))
             if (assessment.confidence != AssessmentConfidence.INSUFFICIENT) {
-                Text(stringResource(R.string.chronotype_data_driven, assessment.dataDriven?.displayName?.localized()?.lowercaseFirst() ?: stringResource(R.string.unknown)))
+                Text(
+                    stringResource(
+                        R.string.chronotype_data_driven,
+                        assessment.dataDriven?.let { stringResource(chronotypeLabelRes(it)).lowercaseFirst() }
+                            ?: stringResource(R.string.unknown)
+                    )
+                )
                 assessment.dataDrivenMidpoint?.let {
                     Text(stringResource(R.string.natural_midpoint, formatMidpoint(it)))
                 }
-                Text(stringResource(R.string.confidence_nights, assessment.confidence.displayName.localized().lowercaseFirst(), nightsLabel(assessment.alarmFreeNightsUsed)))
-                Text(stringResource(R.string.agreement, assessment.agreementStatus.displayName.localized().lowercaseFirst()))
+                Text(
+                    stringResource(
+                        R.string.confidence_nights,
+                        stringResource(confidenceLabelRes(assessment.confidence)).lowercaseFirst(),
+                        nightsLabel(assessment.alarmFreeNightsUsed)
+                    )
+                )
+                Text(
+                    stringResource(
+                        R.string.agreement,
+                        stringResource(agreementLabelRes(assessment.agreementStatus)).lowercaseFirst()
+                    )
+                )
             } else {
                 val progress = (assessment.alarmFreeNightsUsed.toFloat() /
                     ChronotypeAssessment.MIN_ALARM_FREE_NIGHTS).coerceIn(0f, 1f)
@@ -195,8 +217,7 @@ fun SocialJetLagCard(
 private fun SocialJetLagPendingCard() {
     SleepCard(title = stringResource(R.string.social_jet_lag)) {
         Text(
-            text = ("The app needs nights on weekdays and weekends to compare your midpoints. " +
-                "Weekend tracking fills this gap.").localized(),
+            text = stringResource(R.string.social_jet_lag_pending),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -218,18 +239,29 @@ private fun riskLabel(risk: JetLagRisk): String = stringResource(
 @Composable
 fun SeasonalAnalysisCard(analysis: SeasonalAnalysis) {
     SleepCard(title = stringResource(R.string.seasonal_trends)) {
-            Text(stringResource(R.string.current_season, analysis.currentSeason.displayName.localized().lowercaseFirst()))
+            Text(
+                stringResource(
+                    R.string.current_season,
+                    stringResource(seasonLabelRes(analysis.currentSeason)).lowercaseFirst()
+                )
+            )
             Spacer(modifier = Modifier.height(8.dp))
 
             if (analysis.hasMultiSeasonData) {
                 analysis.currentTrend?.let { trend ->
-                    Text(stringResource(R.string.trend_value, trend.type.displayName.localized().lowercaseFirst()), fontWeight = FontWeight.Bold)
+                    Text(
+                        stringResource(
+                            R.string.trend_value,
+                            stringResource(seasonalTrendLabelRes(trend.type)).lowercaseFirst()
+                        ),
+                        fontWeight = FontWeight.Bold
+                    )
                     Text(trend.insightFor(LocalConfiguration.current.locales[0]), style = MaterialTheme.typography.bodyMedium)
                 }
             } else {
                  Text(
                      analysis.insightFor(LocalConfiguration.current.locales[0])
-                         ?: "There is not enough cross-season data yet.".localized()
+                         ?: stringResource(R.string.seasonal_empty_hint)
                  )
             }
     }

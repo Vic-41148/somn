@@ -19,4 +19,11 @@
  <string name="fsi_banner_text">Full-screen alarm permission is off. Alarms may only show as a quiet banner while locked.</string>
  <string name="fsi_open_settings">Open settings</string>
  <string name="fsi_not_now">Not now</string>
+ <string name="missed_alarm_week_one">1 missed alarm this week</string>
+ <string name="missed_alarms_week">%1$d missed alarms this week</string>
+ <string name="alarm_event_fired">Rang</string>
+ <string name="alarm_event_snoozed">Snoozed</string>
+ <string name="alarm_event_dismissed">Dismissed</string>
+ <string name="alarm_event_confirmed_awake">Confirmed awake</string>
+ <string name="alarm_event_missed">Missed</string>
 </resources>

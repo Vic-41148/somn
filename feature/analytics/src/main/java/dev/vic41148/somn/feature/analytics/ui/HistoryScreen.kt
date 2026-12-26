@@ -247,7 +247,7 @@ fun HistoryScreen(
                         icon = Icons.Default.FilterList,
                         iconColor = MaterialTheme.colorScheme.primary,
                         options = listOf(stringResource(R.string.all_sessions)) +
-                            SessionType.entries.map { it.displayName.localized() },
+                            SessionType.entries.map { stringResource(sessionTypeLabelRes(it)) },
                         selectedIndex = if (selectedTypeFilter == null) 0
                         else SessionType.entries.indexOf(selectedTypeFilter) + 1,
                         onSelect = {
@@ -270,7 +270,10 @@ fun HistoryScreen(
                             text = when {
                                 allSessions.isEmpty() -> stringResource(R.string.no_sleep_data)
                                 rangedSessions.isEmpty() -> stringResource(R.string.no_sessions_range)
-                                else -> stringResource(R.string.no_type_sessions, selectedTypeFilter?.displayName.orEmpty().localized())
+                                else -> stringResource(
+                                    R.string.no_type_sessions,
+                                    selectedTypeFilter?.let { stringResource(sessionTypeLabelRes(it)) }.orEmpty()
+                                )
                             },
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -537,7 +540,7 @@ private fun SessionRow(
                     )
                     if (session.sessionType != SessionType.MAIN_SLEEP) {
                         Text(
-                            text = session.sessionType.displayName.localized(),
+                            text = stringResource(sessionTypeLabelRes(session.sessionType)),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )

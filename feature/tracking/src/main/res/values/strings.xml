@@ -85,4 +85,15 @@
     <string name="sensor_test_sonar_verdict_accel">Use accelerometer tracking instead</string>
     <string name="sensor_test_sonar_start">Start 90-second sonar probe</string>
     <string name="sensor_test_advisory">Advisory only: this check starts no tracking service and saves nothing. Placement found here is what tonight will actually measure.</string>
+    <string name="tracking_calibrating_sonar">Calibrating Sonar…</string>
+    <string name="tracking_your_sleep">Tracking Your Sleep</string>
+    <string name="tracking_sonar_baseline_hint">We set the acoustic baseline (60s). Keep still…</string>
+    <string name="tracking_sonar_battery_warning">Sonar mode: high battery usage</string>
+    <string name="tracking_sonar_active">Sonar active: contactless sensing</string>
+    <string name="tracking_place_phone_hint">Place your phone on the bed. Then relax.</string>
+    <string name="tracking_mic_off_session_warning">Microphone is off — audio events, snoring and breathing analysis are disabled for this session.</string>
+    <string name="tracking_epochs_recorded">%1$d epochs recorded</string>
+    <string name="tracking_live_movement">Live Movement</string>
+    <string name="tracking_stop_cd">Stop tracking</string>
+    <string name="tracking_wake_up">Wake Up</string>
 </resources>

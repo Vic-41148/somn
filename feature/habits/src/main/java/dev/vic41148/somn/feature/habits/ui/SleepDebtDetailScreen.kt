@@ -245,7 +245,7 @@ private fun DebtSummaryCard(
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     Text(
-                        text = level.displayName.localized(),
+                        text = stringResource(debtLevelLabelRes(level)),
                         style = MaterialTheme.typography.labelMedium,
                         color = levelColor,
                         fontWeight = FontWeight.Bold
@@ -253,13 +253,26 @@ private fun DebtSummaryCard(
                 }
                 // Trend
                 Text(
-                    text = "${trend.glyph} ${trend.displayName.localized()}",
+                    text = "${trend.glyph} ${stringResource(debtTrendLabelRes(trend))}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
     }
+}
+
+private fun debtLevelLabelRes(level: DebtLevel): Int = when (level) {
+    DebtLevel.NONE -> R.string.debt_level_none
+    DebtLevel.MILD -> R.string.debt_level_mild
+    DebtLevel.MODERATE -> R.string.debt_level_moderate
+    DebtLevel.SEVERE -> R.string.debt_level_severe
+}
+
+private fun debtTrendLabelRes(trend: DebtTrend): Int = when (trend) {
+    DebtTrend.IMPROVING -> R.string.debt_trend_improving
+    DebtTrend.STABLE -> R.string.debt_trend_stable
+    DebtTrend.WORSENING -> R.string.debt_trend_worsening
 }
 
 // ---- 14-day bar chart ----

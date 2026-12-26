@@ -190,8 +190,8 @@ private fun SummaryCard(missedThisWeek: Int) {
             Column {
                 Text(
                     text = when {
-                        missedThisWeek == 1 -> "1 missed alarm this week".localized()
-                        missedThisWeek > 0 -> "$missedThisWeek missed alarms this week".localized()
+                        missedThisWeek == 1 -> stringResource(R.string.missed_alarm_week_one)
+                        missedThisWeek > 0 -> stringResource(R.string.missed_alarms_week, missedThisWeek)
                         else -> stringResource(R.string.no_missed_alarms_week)
                     },
                     style = MaterialTheme.typography.titleMedium,
@@ -248,7 +248,7 @@ private fun AlarmEventRow(event: AlarmEvent, use24h: Boolean) {
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = event.type.displayName.localized(),
+                contentDescription = stringResource(alarmEventLabelRes(event.type)),
                 tint = tint,
                 modifier = Modifier.size(28.dp)
             )
@@ -260,7 +260,7 @@ private fun AlarmEventRow(event: AlarmEvent, use24h: Boolean) {
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = event.type.displayName.localized(),
+                    text = stringResource(alarmEventLabelRes(event.type)),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -279,6 +279,14 @@ private fun AlarmEventRow(event: AlarmEvent, use24h: Boolean) {
             )
         }
     }
+}
+
+private fun alarmEventLabelRes(type: AlarmEventType): Int = when (type) {
+    AlarmEventType.FIRED -> R.string.alarm_event_fired
+    AlarmEventType.SNOOZED -> R.string.alarm_event_snoozed
+    AlarmEventType.DISMISSED -> R.string.alarm_event_dismissed
+    AlarmEventType.CONFIRMED_AWAKE -> R.string.alarm_event_confirmed_awake
+    AlarmEventType.MISSED -> R.string.alarm_event_missed
 }
 
 private fun Long.toLocalDate(): LocalDate =

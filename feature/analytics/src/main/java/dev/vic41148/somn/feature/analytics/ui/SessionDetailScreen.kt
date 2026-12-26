@@ -284,10 +284,17 @@ fun SessionDetailScreen(
             // Morning Mood sits with the night's headline facts, not buried
             // below the fold past the audio sections.
             if (session.moodRating > 0) {
-                val moods = listOf("", "Exhausted", "Tired", "Okay", "Good", "Great").map { it.localized() }
+                val moodText = when (session.moodRating) {
+                    1 -> stringResource(R.string.mood_exhausted)
+                    2 -> stringResource(R.string.mood_tired)
+                    3 -> stringResource(R.string.mood_okay)
+                    4 -> stringResource(R.string.mood_good)
+                    5 -> stringResource(R.string.mood_great)
+                    else -> ""
+                }
                 SleepCard(title = stringResource(R.string.morning_mood)) {
                     Text(
-                        text = moods.getOrElse(session.moodRating) { "" },
+                        text = moodText,
                         style = MaterialTheme.typography.titleMedium,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
@@ -329,7 +336,10 @@ fun SessionDetailScreen(
                         IconButton(onClick = { timelineExpanded = !timelineExpanded }) {
                             Icon(
                                 if (timelineExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                contentDescription = (if (timelineExpanded) "Collapse timeline" else "Expand timeline").localized()
+                                contentDescription = stringResource(
+                                    if (timelineExpanded) R.string.collapse_timeline
+                                    else R.string.expand_timeline
+                                )
                             )
                         }
                     }
@@ -366,7 +376,7 @@ fun SessionDetailScreen(
                     if (selected != null && selected.clipPath == null) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "No recording kept for this event.".localized(),
+                            text = stringResource(R.string.no_recording_kept),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -629,7 +639,9 @@ private fun SessionTagsCard(sessionId: Long, viewModel: AnalyticsViewModel) {
             IconButton(onClick = { tagsExpanded = !tagsExpanded }) {
                 Icon(
                     if (tagsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = (if (tagsExpanded) "Collapse tags" else "Expand tags").localized()
+                    contentDescription = stringResource(
+                        if (tagsExpanded) R.string.collapse_tags else R.string.expand_tags
+                    )
                 )
             }
         }
@@ -652,7 +664,7 @@ private fun SessionTagsCard(sessionId: Long, viewModel: AnalyticsViewModel) {
             Column {
                 if (allTags.isEmpty()) {
                     Text(
-                        "No tags yet. They appear here after your first tagged night.".localized(),
+                        stringResource(R.string.no_tags_yet),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
