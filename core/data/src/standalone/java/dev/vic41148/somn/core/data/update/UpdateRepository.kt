@@ -22,7 +22,7 @@ import javax.inject.Singleton
  * weekly cadence, and failures degrade to "no update" rather than ever retrying in a tight loop.
  */
 @Singleton
-class UpdateRepository @Inject constructor(
+open class UpdateRepository @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
 
@@ -34,8 +34,21 @@ class UpdateRepository @Inject constructor(
      * checksums.txt asset over anything embedded in the body). Returns null when there is no
      * release, or when [UpdateConfig.repoOwner]/[UpdateConfig.repoName] point nowhere.
      */
-    suspend fun checkForUpdate(): UpdateCheckResult = withContext(Dispatchers.IO) {
-        val latest = fetchLatest() ?: return@withContext UpdateCheckResult.NoUpdate
+    open suspend fun checkForUpdate(): UpdateCheckResult = withContext(Dispatchers.IO) {
+        val latest = try {
+            val body = httpGet("${UpdateConfig.apiBase}/releases/latest")
+            ReleaseParser.parseLatest(body)
+                ?: return@withContext UpdateCheckResult.NoUpdate
+        } catch (e: UpdateHttpException) {
+            return@withContext if (e.status == HttpURLConnection.HTTP_NOT_FOUND) {
+                UpdateCheckResult.NoUpdate
+            } else {
+                UpdateCheckResult.Error("HTTP ${e.status}")
+            }
+        } catch (e: IOException) {
+            return@withContext UpdateCheckResult.Error(e.message ?: "Network error")
+        }
+
         if (latest.isPrerelease || latest.apkUrl == null) {
             return@withContext UpdateCheckResult.NoUpdate
         }
@@ -177,16 +190,6 @@ class UpdateRepository @Inject constructor(
 
     // ---- internals ----
 
-    private fun fetchLatest(): ReleaseInfo? {
-        try {
-            val body = httpGet("${UpdateConfig.apiBase}/releases/latest")
-            return ReleaseParser.parseLatest(body)
-        } catch (e: IOException) {
-            // 404 (no releases yet) and rate limits are both "no update today", not errors.
-            return null
-        }
-    }
-
     private fun resolveChecksumAssetUrl(tag: String): String? {
         val escape = { s: String -> java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20") }
         return "https://github.com/${UpdateConfig.repoOwner}/${UpdateConfig.repoName}/releases/download/${escape(tag)}/checksums.txt"
@@ -209,7 +212,7 @@ class UpdateRepository @Inject constructor(
         try {
             val status = connection.responseCode
             if (status !in 200..299) {
-                throw IOException("HTTP $status for $url")
+                throw UpdateHttpException(status, url)
             }
             val maxBytes = (MAX_BODY_BYTES + 1).toInt()
             val bytes = ByteArrayOutputStream()
@@ -269,6 +272,7 @@ class UpdateRepository @Inject constructor(
     sealed class UpdateCheckResult {
         data class Available(val release: ReleaseInfo) : UpdateCheckResult()
         data object NoUpdate : UpdateCheckResult()
+        data class Error(val message: String) : UpdateCheckResult()
     }
 
     private companion object {
@@ -296,6 +300,9 @@ object UpdateConfig {
 }
 
 open class UpdateException(message: String, cause: Throwable? = null) : IOException(message, cause)
+
+private class UpdateHttpException(val status: Int, url: String) :
+    IOException("HTTP $status for $url")
 
 class ChecksumMismatchException(expected: String?, actual: String) :
     UpdateException("Checksum mismatch: expected sha256 $expected, got $actual")

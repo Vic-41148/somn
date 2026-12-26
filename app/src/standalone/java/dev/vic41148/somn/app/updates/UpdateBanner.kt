@@ -134,7 +134,7 @@ fun UpdateBanner(
 
     if (showInterstitial) {
         AlertDialog(
-            onDismissRequest = { viewModel.onInterstitialContinue() },
+            onDismissRequest = { viewModel.onInterstitialCancel() },
             title = { Text(stringResource(R.string.update_backup_title)) },
             text = {
                 Text(

@@ -531,7 +531,11 @@ fun SleepNavGraph(
 
             // Channel-scoped routes (updates screen only on standalone builds, no-op on store).
             updateIntegrations.forEach {
-                it.registerUpdateRoutes(builder = this, onBack = { navController.popBackStack() })
+                it.registerUpdateRoutes(
+                    builder = this,
+                    onBack = { navController.popBackStack() },
+                    onGoToBackup = { navController.navigate("data_export") }
+                )
             }
         }
 

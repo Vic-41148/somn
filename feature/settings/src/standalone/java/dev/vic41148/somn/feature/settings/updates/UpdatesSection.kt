@@ -247,7 +247,7 @@ fun UpdatesSection(
 
     if (showInterstitial) {
         AlertDialog(
-            onDismissRequest = { viewModel.onBackupInterstitialContinue() },
+            onDismissRequest = { viewModel.onBackupInterstitialCancel() },
             title = { Text("Back up your data first") },
             text = {
                 Text(

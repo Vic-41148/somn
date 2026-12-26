@@ -99,6 +99,16 @@ class UpdateFlow @Inject constructor(
     /** Launches the platform installer overlay for [apk], returns the failure, or null on success. */
     fun launchSystemInstaller(apk: File): String? {
         return try {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+                !context.packageManager.canRequestPackageInstalls()
+            ) {
+                val permIntent = Intent(
+                    android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    android.net.Uri.parse("package:${context.packageName}")
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { context.startActivity(permIntent) }
+                return "Allow Somn to install updates in system settings, then tap Update again."
+            }
             val authorities = "${context.packageName}.fileprovider"
             val uri = FileProvider.getUriForFile(context, authorities, apk)
             val intent = Intent(Intent.ACTION_VIEW).apply {

@@ -158,6 +158,10 @@ class UpdatesViewModel @Inject constructor(
         onGoToBackup()
     }
 
+    fun onBackupInterstitialCancel() {
+        _showBackupInterstitial.value = false
+    }
+
     fun clearStatus() {
         _statusMessage.value = null
     }

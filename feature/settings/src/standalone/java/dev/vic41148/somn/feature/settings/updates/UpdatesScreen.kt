@@ -44,6 +44,7 @@ import dev.vic41148.somn.core.domain.model.ReleaseInfo
 @Composable
 fun UpdatesScreen(
     onBack: () -> Unit,
+    onNavigateToBackupSetup: () -> Unit = {},
     viewModel: UpdatesViewModel = hiltViewModel()
 ) {
     val history by viewModel.history.collectAsState()
@@ -53,6 +54,8 @@ fun UpdatesScreen(
     val staged by viewModel.staged.collectAsState()
     val phase by viewModel.phase.collectAsState()
     val progress by viewModel.progress.collectAsState()
+    val showInterstitial by viewModel.showBackupInterstitial.collectAsState()
+    val statusMessage by viewModel.statusMessage.collectAsState()
 
     LaunchedEffect(Unit) { viewModel.loadHistory() }
 
@@ -107,9 +110,23 @@ fun UpdatesScreen(
                             }
                         )
                     }
+                    if (phase is UpdatesViewModel.Phase.Error) {
+                        Text(
+                            text = (phase as UpdatesViewModel.Phase.Error).message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    } else if (statusMessage != null) {
+                        Text(
+                            text = statusMessage!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     Button(
                         onClick = { viewModel.requestUpdate(staged) },
-                        enabled = phase is UpdatesViewModel.Phase.Idle,
+                        enabled = phase is UpdatesViewModel.Phase.Idle ||
+                            phase is UpdatesViewModel.Phase.Error,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -118,6 +135,35 @@ fun UpdatesScreen(
                     }
                 }
             }
+        }
+
+        if (showInterstitial) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { viewModel.onBackupInterstitialCancel() },
+                title = { Text("Back up your data first") },
+                text = {
+                    Text(
+                        "Updating wipes nothing, but if the new version has a problem you'll want " +
+                            "your data safe before you tap Update. You haven't configured NAS Sync or a " +
+                            "recovery passphrase yet. A backup will still be created automatically either " +
+                            "way."
+                    )
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = { viewModel.onBackupInterstitialSetup(onNavigateToBackupSetup) }
+                    ) {
+                        Text("Set Up Backup")
+                    }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = { viewModel.onBackupInterstitialContinue() }
+                    ) {
+                        Text("Continue Anyway")
+                    }
+                }
+            )
         }
 
         // Version list
