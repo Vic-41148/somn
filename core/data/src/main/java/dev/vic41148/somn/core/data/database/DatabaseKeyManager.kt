@@ -170,15 +170,23 @@ class DatabaseKeyManager @Inject constructor(
         try {
             destDb.beginTransaction()
             try {
-                copySchemaAndRows(
-                    query = { db.query(it) },
-                    execDest = { destDb.execSQL(it) },
-                    insertBatch = { table, columns, batch ->
-                        insertBatchFramework(destDb, table, columns, batch)
-                    },
-                    getUserVersion = { readUserVersion { db.query(it) } },
-                    setUserVersion = { destDb.execSQL("PRAGMA user_version = $it") }
-                )
+                // F-B9 pt 2: one read snapshot for the whole source copy, so a tracking
+                // write landing mid-export cannot skew later tables against earlier
+                // ones. Non-exclusive: writers keep working in WAL mode.
+                db.beginTransactionNonExclusive()
+                try {
+                    copySchemaAndRows(
+                        query = { db.query(it) },
+                        execDest = { destDb.execSQL(it) },
+                        insertBatch = { table, columns, batch ->
+                            insertBatchFramework(destDb, table, columns, batch)
+                        },
+                        getUserVersion = { readUserVersion { db.query(it) } },
+                        setUserVersion = { destDb.execSQL("PRAGMA user_version = $it") }
+                    )
+                } finally {
+                    db.endTransaction()
+                }
                 destDb.setTransactionSuccessful()
             } finally {
                 destDb.endTransaction()
