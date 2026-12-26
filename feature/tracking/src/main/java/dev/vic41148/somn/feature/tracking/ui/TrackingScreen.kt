@@ -72,13 +72,15 @@ fun TrackingScreen(
         ) == android.content.pm.PackageManager.PERMISSION_GRANTED
     }
 
+    var isUserStopping by rememberSaveable { mutableStateOf(false) }
+
     // Back must never strand a live session. Popping this screen mid-tracking dumps the user
     // back on Home with a running foreground service and no in-app way to stop it (the Home
     // moon button only starts sessions). Block system back for as long as the service is
     // actually tracking, the stop has to go through the explicit Wake Up button, same as the
     // alarm firing screen's BackHandler {}. Once tracking ends (Wake Up, or the service stops
     // via smart-alarm wake) the back stack unlocks again.
-    BackHandler(enabled = trackingState == TrackingState.TRACKING) { }
+    BackHandler(enabled = trackingState == TrackingState.TRACKING || isUserStopping) { }
 
     // The notification Stop action finalizes the session in the service (F15) but does not
     // navigate this screen. When tracking drops to IDLE after we have observed it running,
@@ -92,9 +94,9 @@ fun TrackingScreen(
     LaunchedEffect(activeSession?.id) {
         activeSession?.id?.let { lastActiveSessionId = it }
     }
-    LaunchedEffect(trackingState, lastActiveSessionId, hasSeenTracking, handledStop) {
+    LaunchedEffect(trackingState, lastActiveSessionId, hasSeenTracking, handledStop, isUserStopping) {
         if (trackingState == TrackingState.TRACKING) hasSeenTracking = true
-        if (hasSeenTracking && !handledStop && trackingState == TrackingState.IDLE) {
+        if (hasSeenTracking && !handledStop && !isUserStopping && trackingState == TrackingState.IDLE) {
             val id = lastActiveSessionId ?: return@LaunchedEffect
             handledStop = true
             onTrackingStopped(id)
@@ -215,14 +217,18 @@ fun TrackingScreen(
         // Stop button stays pinned at the bottom so Wake Up is always reachable.
         FilledTonalButton(
             onClick = {
-                if (handledStop) return@FilledTonalButton
-                val sessionId = activeSession?.id ?: lastActiveSessionId
-                viewModel.stopTracking(context)
-                if (sessionId != null) {
-                    handledStop = true
-                    onTrackingStopped(sessionId)
+                if (handledStop || isUserStopping) return@FilledTonalButton
+                val fallbackId = activeSession?.id ?: lastActiveSessionId
+                isUserStopping = true
+                viewModel.stopTracking(context) { completedId ->
+                    val targetId = completedId ?: fallbackId
+                    if (!handledStop && targetId != null) {
+                        handledStop = true
+                        onTrackingStopped(targetId)
+                    }
                 }
             },
+            enabled = !isUserStopping,
             modifier = Modifier
                 .navigationBarsPadding()
                 .size(width = 200.dp, height = 56.dp)

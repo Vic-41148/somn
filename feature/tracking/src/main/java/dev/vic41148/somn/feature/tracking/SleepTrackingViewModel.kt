@@ -83,6 +83,10 @@ class SleepTrackingViewModel @Inject constructor(
     /** Live-epoch collector owned by the screen showing the tracking UI. */
     private var epochObservationJob: Job? = null
     private var observedEpochSessionId: Long? = null
+    @Volatile
+    private var detailLoaded = false
+    @Volatile
+    private var isStopping = false
 
     val activeSession = sleepRepository.observeActiveSession()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -292,10 +296,13 @@ class SleepTrackingViewModel @Inject constructor(
             if (sessions.isNotEmpty()) {
                 val session = sessions.first()
                 _lastSession.value = session
-                if (session.sleepScore > 0) {
-                    _lastScore.value = calculateScore(session)
+                // Do not overwrite detail state once MorningReviewScreen explicitly loaded a session.
+                if (!detailLoaded) {
+                    if (session.sleepScore > 0) {
+                        _lastScore.value = calculateScore(session)
+                    }
+                    _audioEvents.value = sleepRepository.getAudioEvents(session.id)
                 }
-                _audioEvents.value = sleepRepository.getAudioEvents(session.id)
             }
         }
     }
@@ -336,33 +343,45 @@ class SleepTrackingViewModel @Inject constructor(
         }
     }
 
-    fun stopTracking(context: android.content.Context) {
+    fun stopTracking(
+        context: android.content.Context,
+        onStopped: ((Long?) -> Unit)? = null
+    ) {
+        if (isStopping) return
+        isStopping = true
         viewModelScope.launch {
-            SleepTrackingService.stopTracking(context)
+            var completedSessionId: Long? = null
+            try {
+                // Keep finalization atomic across TrackingScreen pop / ViewModelStore clearance
+                // so SQLCipher completion, Health Connect sync, and NAS backup never abort mid-flight.
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    SleepTrackingService.stopTracking(context)
 
-            val session = sleepRepository.getActiveSession() ?: return@launch
+                    val session = sleepRepository.getActiveSession() ?: return@withContext
+                    completedSessionId = session.id
 
-            // REL-02: the service no longer flushes its held-back final epoch with a runBlocking on
-            // the main thread. That wedged Room executors during teardown and hung every later
-            // query, including the morning alerts below. Instead it exposes the epoch here and the
-            // ViewModel writes it, synchronously and in order, before it reads the epoch list back.
-            flushPendingFinalEpoch()
+                    flushPendingFinalEpoch()
 
-            val epochs = sleepRepository.getEpochs(session.id)
-            val now = System.currentTimeMillis()
+                    val epochs = sleepRepository.getEpochs(session.id)
+                    val now = System.currentTimeMillis()
 
-            val sessionAudioEvents = sleepRepository.getAudioEvents(session.id)
-            _audioEvents.value = sessionAudioEvents
+                    val sessionAudioEvents = sleepRepository.getAudioEvents(session.id)
+                    _audioEvents.value = sessionAudioEvents
 
-            completeAndScore(
-                session = session,
-                epochs = epochs,
-                audioEvents = sessionAudioEvents,
-                endTimeMillis = now,
-                avgBrpm = SleepTrackingService.currentAvgBrpm.value,
-                isPartial = false
-            )
-            AlarmEndedSessionStore.clear(appContext, session.id)
+                    completeAndScore(
+                        session = session,
+                        epochs = epochs,
+                        audioEvents = sessionAudioEvents,
+                        endTimeMillis = now,
+                        avgBrpm = SleepTrackingService.currentAvgBrpm.value,
+                        isPartial = false
+                    )
+                    AlarmEndedSessionStore.clear(appContext, session.id)
+                }
+            } finally {
+                isStopping = false
+            }
+            onStopped?.invoke(completedSessionId)
         }
     }
 
@@ -475,27 +494,32 @@ class SleepTrackingViewModel @Inject constructor(
      * It runs once the session row arrives so it cannot race the stop path commit.
      */
     fun loadSessionDetail(sessionId: Long) {
+        detailLoaded = true
         viewModelScope.launch {
             val session = sleepRepository.getSession(sessionId) ?: return@launch
-            if (session.sleepScore > 0) {
-                _lastScore.value = calculateScore(session)
-            }
+            _lastScore.value = if (session.sleepScore > 0) calculateScore(session) else null
             _epochs.value = sleepRepository.getEpochs(sessionId)
             _audioEvents.value = sleepRepository.getAudioEvents(sessionId)
         }
     }
 
     // Column-only updates (PR 2): a full-row write from a stale copy could clobber a
-    // Health Connect record ID saved mid-edit, and vice versa.
+    // Health Connect record ID saved mid-edit, and vice versa. Wrap in NonCancellable so
+    // popping MorningReviewScreen immediately after Done cannot drop mood or notes.
     fun updateMood(sessionId: Long, mood: Int) {
         viewModelScope.launch {
-            sleepRepository.updateMood(sessionId, mood)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                sleepRepository.updateMood(sessionId, mood)
+            }
         }
     }
 
-    fun updateNotes(sessionId: Long, notes: String) {
+    fun updateNotes(sessionId: Long, notes: String, onSaved: (() -> Unit)? = null) {
         viewModelScope.launch {
-            sleepRepository.updateNotes(sessionId, notes)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                sleepRepository.updateNotes(sessionId, notes)
+            }
+            onSaved?.invoke()
         }
     }
 

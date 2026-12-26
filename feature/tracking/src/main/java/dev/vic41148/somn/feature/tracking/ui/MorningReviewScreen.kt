@@ -73,16 +73,21 @@ fun MorningReviewScreen(
     var selectedMood by rememberSaveable { mutableIntStateOf(0) }
     var notes by rememberSaveable { mutableStateOf("") }
 
-    // This screen renders the session it was opened for (the sessionId argument), never the
-    // shared lastSession flow. The stop path fills lastSession asynchronously and can race this
-    // screen's creation, so a relaunch mid-flow used to show a stale session from a previous
-    // night. The detail data (score explanation, epochs, audio) loads once the session row
-    // arrives, so it cannot race the stop path's commit either.
-    LaunchedEffect(sessionFlow?.id) {
+    // Reload detail state when the session completes and its sleepScore is written so
+    // notification-stopped or alarm-ended reviews never stay stuck on a null/stale score.
+    LaunchedEffect(sessionFlow?.id, sessionFlow?.isCompleted, sessionFlow?.sleepScore) {
         sessionFlow?.let { viewModel.loadSessionDetail(it.id) }
     }
 
     val session = sessionFlow ?: return
+    LaunchedEffect(session.id) {
+        if (selectedMood == 0 && session.moodRating > 0) {
+            selectedMood = session.moodRating
+        }
+        if (notes.isEmpty() && session.notes.isNotBlank()) {
+            notes = session.notes
+        }
+    }
     val context = LocalContext.current
     val micGranted = remember {
         ContextCompat.checkSelfPermission(
@@ -311,10 +316,11 @@ fun MorningReviewScreen(
         // Done button
         Button(
             onClick = {
-                if (notes.isNotBlank()) {
-                    viewModel.updateNotes(session.id, notes)
+                if (notes.isNotBlank() || session.notes.isNotBlank()) {
+                    viewModel.updateNotes(session.id, notes) { onDone() }
+                } else {
+                    onDone()
                 }
-                onDone()
             },
             modifier = Modifier.fillMaxWidth()
         ) {
