@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+      Store channel (F-Droid / IzzyOnDroid / Accrescent) is strictly offline:
+      no NAS sync, no runtime model download, and no self-updater. Strip the
+      INTERNET permission contributed by :core:data (which keeps it for the
+      standalone flavor).
+    -->
+    <uses-permission
+        android:name="android.permission.INTERNET"
+        tools:node="remove" />
+
+</manifest>

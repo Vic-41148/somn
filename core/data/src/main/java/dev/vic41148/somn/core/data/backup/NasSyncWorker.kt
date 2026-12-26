@@ -89,7 +89,17 @@ class NasSyncWorker @AssistedInject constructor(
             hadFailure = true
         }
 
-        // 2. Check if NAS enabled
+        // 2. Store flavor is strictly offline: stop after the local SAF backup.
+        if (!ChannelNetworkPolicy.NETWORK_ENABLED) {
+            Log.d(TAG, "Store flavor: remote NAS sync disabled")
+            return when (nasSyncOutcome(hadFailure, runAttemptCount)) {
+                WorkerOutcome.SUCCESS -> Result.success()
+                WorkerOutcome.RETRY -> Result.retry()
+                WorkerOutcome.FAILURE -> Result.failure(workDataOf(KEY_FAILURE_REASON to FAILURE_RETRY_EXHAUSTED))
+            }
+        }
+
+        // 3. Check if NAS enabled
         val nasEnabled = preferencesRepository.nasEnabled.first()
         if (!nasEnabled) {
             Log.d(TAG, "NAS disabled, skipping remote sync")

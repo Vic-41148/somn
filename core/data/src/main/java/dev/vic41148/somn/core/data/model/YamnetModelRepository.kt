@@ -2,6 +2,7 @@ package dev.vic41148.somn.core.data.model
 
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.vic41148.somn.core.data.backup.ChannelNetworkPolicy
 import dev.vic41148.somn.core.data.util.Checksum
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -45,6 +46,9 @@ class YamnetModelRepository @Inject constructor(
      */
     suspend fun download(onProgress: (downloaded: Long, total: Long) -> Unit = { _, _ -> }): File =
         withContext(Dispatchers.IO) {
+            if (!ChannelNetworkPolicy.NETWORK_ENABLED) {
+                throw IOException("Network downloads are disabled in the store flavor.")
+            }
             val connection = URL(MODEL_URL).openConnection() as HttpURLConnection
             try {
                 connection.connectTimeout = CONNECT_TIMEOUT_MS

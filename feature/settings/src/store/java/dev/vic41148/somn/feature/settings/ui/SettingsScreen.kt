@@ -108,14 +108,6 @@ fun SettingsScreen(
     val menoAnswers by viewModel.menoAnswers.collectAsState()
     val exportStatus by viewModel.exportStatus.collectAsState()
     val importStatus by viewModel.importStatus.collectAsState()
-    val nasSyncWorkId by viewModel.nasSyncWorkId.collectAsState()
-    // The work id lives in the ViewModel, so this survives config changes instead of
-    // re-guessing "the latest tagged job" among the whole WorkManager history (F4).
-    val nasWorkInfoFlow = remember(nasSyncWorkId) {
-        nasSyncWorkId?.let { WorkManager.getInstance(context).getWorkInfoByIdFlow(it) }
-            ?: flowOf(null as WorkInfo?)
-    }
-    val nasWorkInfo by nasWorkInfoFlow.collectAsState(initial = null)
     val clipDeletionStatus by viewModel.clipDeletionStatus.collectAsState()
     val haptics = LocalHaptics.current
 
@@ -129,7 +121,7 @@ fun SettingsScreen(
         ) != 0
     }
 
-    // Async operation results (export/import/NAS test) used to be plain Text sitting in a long
+    // Async operation results (export/import) used to be plain Text sitting in a long
     // scrolling layout - easy to miss, never dismissed itself, no action. Snackbars instead.
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(exportStatus) {
@@ -140,12 +132,6 @@ fun SettingsScreen(
     }
     LaunchedEffect(importStatus) {
         importStatus?.let { snackbarHostState.showSnackbar(it) }
-    }
-    LaunchedEffect(settings.nasTestResult) {
-        settings.nasTestResult?.let {
-            snackbarHostState.showSnackbar(it)
-            viewModel.clearNasTestResult()
-        }
     }
     LaunchedEffect(clipDeletionStatus) {
         clipDeletionStatus?.let {
@@ -171,33 +157,6 @@ fun SettingsScreen(
     var confirmingHabitPurge by remember { mutableStateOf(false) }
     var confirmingOldSessionPurge by remember { mutableStateOf(false) }
     var confirmingFullWipe by remember { mutableStateOf(false) }
-        var nasHostInput by rememberSaveable { mutableStateOf(settings.nasHost) }
-        var nasHostDirty by rememberSaveable { mutableStateOf(false) }
-        var nasPortInput by rememberSaveable { mutableStateOf(settings.nasPort.toString()) }
-        var nasPortDirty by rememberSaveable { mutableStateOf(false) }
-        var nasPasswordInput by remember { mutableStateOf("") }
-        // Username and Path get the same local buffer as Host/Port/Password: binding them
-        // straight to the async DataStore value makes each keystroke race the encrypted
-        // write, so characters are dropped and the cursor snaps to the end (K1/F1, K1/F2).
-        var nasUsernameInput by rememberSaveable { mutableStateOf(settings.nasUsername) }
-        var nasUsernameDirty by rememberSaveable { mutableStateOf(false) }
-        var nasPathInput by rememberSaveable { mutableStateOf(settings.nasPath) }
-        var nasPathDirty by rememberSaveable { mutableStateOf(false) }
-    // Settings load asynchronously, so on a cold open the fields can be composed before
-    // DataStore emits persisted values (even overwriting non-empty defaults like 443 / "/somn").
-    // Adopt each stored value while untouched; once the user edits a field, keep their draft (F-41).
-    LaunchedEffect(settings.nasHost) {
-        nasHostInput = syncNasField(nasHostInput, settings.nasHost, nasHostDirty)
-    }
-    LaunchedEffect(settings.nasPort) {
-        nasPortInput = syncNasField(nasPortInput, settings.nasPort.toString(), nasPortDirty)
-    }
-    LaunchedEffect(settings.nasUsername) {
-        nasUsernameInput = syncNasField(nasUsernameInput, settings.nasUsername, nasUsernameDirty)
-    }
-    LaunchedEffect(settings.nasPath) {
-        nasPathInput = syncNasField(nasPathInput, settings.nasPath, nasPathDirty)
-    }
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { isGranted ->
@@ -232,9 +191,7 @@ fun SettingsScreen(
     val showSeasonal = settingMatches("Seasonal Analysis", "seasonal", "season", "timezone", "hemisphere", "winter", "summer")
     val showCaptcha = settingMatches("Alarm CAPTCHA", "captcha", "alarm", "dismiss", "task", "QR", "math", "camera")
     val showExport = settingMatches("Data Export & Backup", "export", "backup", "restore", "import", "CSV", "JSON", "recovery key")
-    val showNas = settingMatches("NAS Sync", "NAS", "sync", "WebDAV", "server", "host", "self-hosted", "upload", "HTTPS", "password")
     val showHealth = settingMatches("Health Connect", "health", "connect", "sync", "share")
-    val showExperimental = settingMatches("Experimental", "experimental", "beta", "YAMNet", "ML", "model", "audio classification", "download")
     val showWindDown = settingMatches("Wind-Down Toolkit", "wind down", "wind-down", "toolkit", "breathing", "relax", "cognitive", "ADHD", "cooldown")
     val showPrivacy = settingMatches("Privacy", "privacy", "screenshot", "screenshots", "screen capture", "sleep detail", "allow screenshots", "приватность", "снимки экрана", "скриншот")
     // Search matching alone is not enough for this section: showCycle is true for everyone when
@@ -246,8 +203,8 @@ fun SettingsScreen(
     val anySectionVisible = showProfile || showSleepTarget || showRecovery || showCycleSection ||
         showHaptics || showAbout || showAppearance || showWakeVerify || showSmartWake || showSnore ||
         showSleepTalk || showDeleteData || showSensor || showOversleep ||
-        showSeasonal || showCaptcha || showExport || showNas || showHealth ||
-        showExperimental || showWindDown || showPrivacy
+        showSeasonal || showCaptcha || showExport || showHealth ||
+        showWindDown || showPrivacy
     LazyColumn(
         state = listState,
         modifier = Modifier
@@ -1218,7 +1175,7 @@ fun SettingsScreen(
         }
 
         // Data
-        if (showPrivacy || showExport || showNas || showDeleteData) item {
+        if (showPrivacy || showExport || showDeleteData) item {
             SettingCategory(title = "Data", forceExpand = searchQuery.isNotBlank()) {
         
         
@@ -1270,210 +1227,8 @@ fun SettingsScreen(
 
         
 
-            // NAS / Self-Hosted Backup
-            if (showNas) SettingSection(title = "NAS Sync (Self-Hosted)") {
-                    SettingToggle(
-                        title = "Enable NAS Sync",
-                        checked = settings.nasEnabled,
-                        onCheckedChange = { viewModel.updateNasEnabled(it) }
-                    )
-
-                    if (settings.nasEnabled) {
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        // Protocol - WebDAV is the only transport NasProtocol defines (REL-05). Kept as a
-                        // labelled read-only row rather than a one-option picker so adding a second
-                        // transport later is a UI change, not a re-layout.
-                        Text(
-                            text = "Protocol",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "WebDAV",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Text(
-                            text = "SMB and NFS support are planned for a future release.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        // Host
-                        OutlinedTextField(
-                            value = nasHostInput,
-                            onValueChange = {
-                                nasHostDirty = true
-                                nasHostInput = it
-                                viewModel.updateNasHost(it)
-                            },
-                            label = { Text("Host / IP") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        // Port + Path row. The port field keeps a local string state so clearing it to type a new
-                        // value does not snap it back to the default via the repository flow's emission.
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedTextField(
-                                value = nasPortInput,
-                                onValueChange = {
-                                    nasPortDirty = true
-                                    nasPortInput = it
-                                    it.toIntOrNull()?.let { viewModel.updateNasPort(it) }
-                                },
-                                label = { Text("Port") },
-                                singleLine = true,
-                                modifier = Modifier.weight(0.3f)
-                            )
-                            OutlinedTextField(
-                                value = nasPathInput,
-                                onValueChange = {
-                                    nasPathDirty = true
-                                    nasPathInput = it
-                                    viewModel.updateNasPath(it)
-                                },
-                                label = { Text("Path") },
-                                singleLine = true,
-                                modifier = Modifier.weight(0.7f)
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        // Transport security is an explicit switch, not something inferred from the port.
-                        SettingToggle(
-                            title = "Use HTTPS",
-                            checked = settings.nasUseHttps,
-                            onCheckedChange = { viewModel.updateNasUseHttps(it) }
-                        )
-                        if (!settings.nasUseHttps) {
-                            Text(
-                                text = "HTTPS is off. Credentials would be sent unencrypted, and the " +
-                                    "connection will be refused by Android.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        // Username
-                        OutlinedTextField(
-                            value = nasUsernameInput,
-                            onValueChange = {
-                                nasUsernameDirty = true
-                                nasUsernameInput = it
-                                viewModel.updateNasUsername(it)
-                            },
-                            label = { Text("Username") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        // Password - write-only: encrypted via Android Keystore, never read back (REL-06)
-                        OutlinedTextField(
-                            value = nasPasswordInput,
-                            onValueChange = {
-                                nasPasswordInput = it
-                                viewModel.updateNasPassword(it)
-                            },
-                            label = { Text("Password") },
-                            placeholder = { Text("Leave blank to keep existing") },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        // Test + Sync buttons
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = { viewModel.testNasConnection(context) },
-                                modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.outlinedButtonColors()
-                            ) {
-                                Text("Test Connection")
-                            }
-                            Button(
-                                onClick = { viewModel.triggerNasSync(context) },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("Sync Now")
-                            }
-                        }
-
-                        // Minimal progress/completion feedback. Before this, Sync Now only
-                        // produced a one-shot snackbar and the upload was invisible (K2/F4).
-                        nasWorkInfo?.let { info ->
-                            val failureReason = info.outputData.getString(
-                                dev.vic41148.somn.core.data.backup.NasSyncWorker.KEY_FAILURE_REASON
-                            )
-                            val label = when (info.state) {
-                                WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> "Sync queued…"
-                                WorkInfo.State.RUNNING -> "Syncing…"
-                                WorkInfo.State.SUCCEEDED -> "Sync complete"
-                                WorkInfo.State.FAILED, WorkInfo.State.CANCELLED -> when (failureReason) {
-                                    dev.vic41148.somn.core.data.backup.NasSyncWorker.FAILURE_NO_PASSPHRASE ->
-                                        stringResource(dev.vic41148.somn.feature.settings.R.string.nas_sync_failed_no_passphrase)
-                                    dev.vic41148.somn.core.data.backup.NasSyncWorker.FAILURE_NO_CONFIG ->
-                                        stringResource(dev.vic41148.somn.feature.settings.R.string.nas_sync_failed_incomplete_config)
-                                    else ->
-                                        stringResource(dev.vic41148.somn.feature.settings.R.string.nas_sync_failed_generic)
-                                }
-                                else -> null
-                            }
-                            if (label != null) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (info.state == WorkInfo.State.ENQUEUED ||
-                                        info.state == WorkInfo.State.BLOCKED ||
-                                        info.state == WorkInfo.State.RUNNING
-                                    ) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(16.dp),
-                                            strokeWidth = 2.dp
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                    }
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (info.state == WorkInfo.State.FAILED ||
-                                            info.state == WorkInfo.State.CANCELLED
-                                        ) {
-                                            MaterialTheme.colorScheme.error
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Uploads are encrypted with AES-256-GCM using a key derived from your "
-                                + "recovery key, so they stay readable on a new device.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
+            // Store-channel builds are strictly offline (no INTERNET permission): NAS sync
+            // and runtime YAMNet model downloads are intentionally absent here.
 
             // R2 per-category purge, Oura-style selective deletion without an account to
             // delete. Each category confirms separately, each reports through the shared
@@ -1589,7 +1344,7 @@ fun SettingsScreen(
         }
 
         // About
-        if (showAbout || showExperimental) item {
+        if (showAbout) item {
             SettingCategory(title = "About", forceExpand = searchQuery.isNotBlank()) {
 
             // Store-channel builds (F-Droid / IzzyOnDroid / Accrescent) ship no self-updater, so the
@@ -1694,85 +1449,7 @@ fun SettingsScreen(
 
         
 
-            // Experimental: YAMNet audio classification (Task 14, AUDIO-01)
-            if (showExperimental) SettingSection(title = "Experimental") {
-                    val yamnetState by viewModel.yamnetModelState.collectAsState()
-
-                    // Toggling ON is consent-gated: with the model already verified on disk it turns on
-                    // immediately, otherwise the download consent dialog is raised first.
-                    SettingToggle(
-                        title = "ML Audio Classification (YAMNet)",
-                        checked = settings.yamnetClassificationEnabled,
-                        onCheckedChange = { viewModel.onYamnetToggle(it) }
-                    )
-
-                    when (val state = yamnetState) {
-                        is SettingsViewModel.YamnetModelState.Idle -> {
-                            // Enabling the toggle above moves us to ConfirmingDownload. This hint covers
-                            // the leftover setting on a fresh install whose model was never downloaded.
-                            if (settings.yamnetClassificationEnabled) {
-                                Text(
-                                    text = "Model not downloaded yet - switch it off and on to download.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        is SettingsViewModel.YamnetModelState.ConfirmingDownload -> {
-                            AlertDialog(
-                                onDismissRequest = { viewModel.dismissYamnetModelDialog() },
-                                title = { Text("Download ML model?") },
-                                text = {
-                                    Text(
-                                        "This downloads the ~4 MB YAMNet audio model once over the " +
-                                            "internet (HTTPS, checksum-verified, open-source Apache-2.0). " +
-                                            "It then runs entirely " +
-                                            "on-device - audio never leaves your phone."
-                                    )
-                                },
-                                confirmButton = {
-                                    TextButton(onClick = { viewModel.confirmYamnetDownload() }) {
-                                        Text("Download")
-                                    }
-                                },
-                                dismissButton = {
-                                    TextButton(onClick = { viewModel.dismissYamnetModelDialog() }) {
-                                        Text("Not now")
-                                    }
-                                }
-                            )
-                        }
-                        is SettingsViewModel.YamnetModelState.Downloading -> {
-                            Column(modifier = Modifier.padding(top = 8.dp)) {
-                                LinearProgressIndicator(
-                                    progress = { state.progress ?: 0f },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "Downloading model...",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        is SettingsViewModel.YamnetModelState.Error -> {
-                            Column(modifier = Modifier.padding(top = 8.dp)) {
-                                Text(
-                                    text = "Model download failed: ${state.message}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                                TextButton(onClick = { viewModel.confirmYamnetDownload() }) {
-                                    Text("Retry")
-                                }
-                            }
-                        }
-                        is SettingsViewModel.YamnetModelState.Ready -> {
-                            // Model on disk - toggle alone is the whole surface.
-                        }
-                    }
-                }
+            // Runtime YAMNet model downloads are intentionally absent in the offline store flavor.
             }
         }
 

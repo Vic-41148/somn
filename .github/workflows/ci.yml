@@ -276,7 +276,7 @@ jobs:
       # exclusive. F-Droid treats a bundled updater as a trust violation, not just a wrong build,
       # so the store flavor must provably contain neither — checked on the built artifact, not
       # on source layout, because manifest merging is exactly what could leak them across flavors.
-      - name: Store flavor carries no self-updater
+      - name: Store flavor carries no self-updater or INTERNET permission
         run: |
           set -euo pipefail
           ./gradlew :app:assembleStoreRelease -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace
@@ -287,11 +287,15 @@ jobs:
             echo "::error::REQUEST_INSTALL_PACKAGES leaked into the store APK"
             exit 1
           fi
+          if "$BT/aapt2" dump permissions "$APK" | grep -q 'android.permission.INTERNET'; then
+            echo "::error::android.permission.INTERNET leaked into the store APK"
+            exit 1
+          fi
           if unzip -p "$APK" 'classes*.dex' | grep -qa 'core/data/update/'; then
             echo "::error::updater classes (core/data/update) present in the store dex"
             exit 1
           fi
-          echo "OK: store APK has no updater permission or classes."
+          echo "OK: store APK has no updater permission, INTERNET permission, or updater classes."
 
       # Play blocks updates with unaligned natives, and real 16KB-page hardware crashes
       # on them — re-checked every push because any native-dependency bump can regress it.

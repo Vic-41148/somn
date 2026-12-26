@@ -3,8 +3,6 @@ package dev.vic41148.somn.core.data.di
 import android.content.Context
 import androidx.room.Room
 import dev.vic41148.somn.core.data.backup.EncryptionUtils
-import dev.vic41148.somn.core.data.backup.NasClient
-import dev.vic41148.somn.core.data.backup.NasClientImpl
 import dev.vic41148.somn.core.data.database.ALL_MIGRATIONS
 import dev.vic41148.somn.core.data.database.DatabaseKeyManager
 import dev.vic41148.somn.core.data.database.SleepDatabase
@@ -76,12 +74,6 @@ object DataModule {
 
     @Provides
     fun provideAlarmEventDao(db: SleepDatabase): AlarmEventDao = db.alarmEventDao()
-
-    @Provides
-    @Singleton
-    fun provideNasClient(
-        preferencesRepository: dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
-    ): NasClient = NasClientImpl(preferencesRepository)
 
     @Provides
     @Singleton

@@ -31,15 +31,21 @@ class NasFormAndQrDialogTest {
     @Test
     fun bothFlavorsUseHydrationHelperAndSharedQrDialogCleansUpCameraAndExecutor() {
         val root = settingsRoot()
-        for (flavor in listOf("standalone", "store")) {
-            val screen = File(
-                root,
-                "feature/settings/src/$flavor/java/dev/vic41148/somn/feature/settings/ui/SettingsScreen.kt"
-            ).readText()
-            assertTrue("$flavor SettingsScreen must hydrate nasPortInput", screen.contains("LaunchedEffect(settings.nasPort)"))
-            assertTrue("$flavor SettingsScreen must hydrate nasPathInput via syncNasField", screen.contains("syncNasField(nasPathInput, settings.nasPath, nasPathDirty)"))
-            assertEquals("$flavor SettingsScreen should not duplicate QRSetupDialog", false, screen.contains("fun QRSetupDialog("))
-        }
+        val standaloneScreen = File(
+            root,
+            "feature/settings/src/standalone/java/dev/vic41148/somn/feature/settings/ui/SettingsScreen.kt"
+        ).readText()
+        assertTrue("standalone SettingsScreen must hydrate nasPortInput", standaloneScreen.contains("LaunchedEffect(settings.nasPort)"))
+        assertTrue("standalone SettingsScreen must hydrate nasPathInput via syncNasField", standaloneScreen.contains("syncNasField(nasPathInput, settings.nasPath, nasPathDirty)"))
+        assertEquals("standalone SettingsScreen should not duplicate QRSetupDialog", false, standaloneScreen.contains("fun QRSetupDialog("))
+
+        // 4.11: store flavor is strictly offline and omits the NAS form entirely.
+        val storeScreen = File(
+            root,
+            "feature/settings/src/store/java/dev/vic41148/somn/feature/settings/ui/SettingsScreen.kt"
+        ).readText()
+        assertEquals("store SettingsScreen should omit NAS form", false, storeScreen.contains("nasPortInput"))
+        assertEquals("store SettingsScreen should not duplicate QRSetupDialog", false, storeScreen.contains("fun QRSetupDialog("))
 
         val qrDialog = File(
             root,
