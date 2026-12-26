@@ -179,7 +179,13 @@ fun HomeScreen(
     val correlationReport by habitViewModel.correlationReport.collectAsState()
     // R5: luteal coaching + widened debt hint inside the cycle's luteal window.
     val cycleCoaching by viewModel.cycleCoaching.collectAsState()
-    val cycleCoachingText = cycleCoaching?.localized()
+    val cycleCoachingText = cycleCoaching?.let { raw ->
+        when {
+            raw.startsWith("Luteal phase:") -> stringResource(R.string.tracking_home_cycle_luteal)
+            raw.startsWith("Pre-menstruation:") -> stringResource(R.string.tracking_home_cycle_premenstrual)
+            else -> raw
+        }
+    }
     val lutealExtra by viewModel.lutealExtraMinutes.collectAsState()
     val chronotypeMidpointMinutes by viewModel.chronotypeMidpointMinutes.collectAsState()
     val outlook = remember(locale, currentDateKey, readiness, sleepDebt, correlationReport, recoveryPlan, restMode, cycleCoachingText, lutealExtra, readinessActivity, lastSession, chronotypeMidpointMinutes) {
@@ -228,7 +234,7 @@ fun HomeScreen(
     ) {
         // Header
         Text(
-            text = "Somn".localized(),
+            text = stringResource(R.string.tracking_home_brand),
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground
@@ -236,7 +242,7 @@ fun HomeScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "Good night, sleep tight".localized(),
+            text = stringResource(R.string.tracking_home_subtitle),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -307,13 +313,13 @@ fun HomeScreen(
                             Spacer(modifier = Modifier.width(8.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Battery optimization is on".localized(),
+                                    text = stringResource(R.string.tracking_home_battery_title),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onErrorContainer
                                 )
                                 Text(
-                                    text = "Overnight tracking may stop.".localized(),
+                                    text = stringResource(R.string.tracking_home_battery_body),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onErrorContainer
                                 )
@@ -335,7 +341,7 @@ fun HomeScreen(
                                     dev.vic41148.somn.core.ui.battery.BatteryExemptionState.buildFixIntent(context)
                                 )
                             }) {
-                                Text("Fix".localized())
+                                Text(stringResource(R.string.tracking_home_battery_fix))
                             }
                         }
                     }
@@ -364,10 +370,12 @@ fun HomeScreen(
         }
         AnimatedVisibility(visible = trackingState == TrackingState.IDLE, enter = fadeIn(), exit = fadeOut()) {
             dev.vic41148.somn.core.ui.components.ExpandablePickerCard(
-                title = "Session Type".localized(),
+                title = stringResource(R.string.tracking_home_session_type),
                 icon = Icons.Default.Nightlight,
                 iconColor = MaterialTheme.colorScheme.primary,
-                options = dev.vic41148.somn.core.domain.model.SessionType.entries.map { it.displayName.localized() },
+                options = dev.vic41148.somn.core.domain.model.SessionType.entries.map {
+                    stringResource(sessionTypeLabelRes(it))
+                },
                 selectedIndex = dev.vic41148.somn.core.domain.model.SessionType.entries.indexOf(selectedSessionType),
                 onSelect = {
                     selectedSessionType = dev.vic41148.somn.core.domain.model.SessionType.entries[it]
@@ -425,7 +433,10 @@ fun HomeScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = if (trackingState == TrackingState.TRACKING) stringResource(R.string.tracking_home_tracking) else "Sleep".localized(),
+                    text = stringResource(
+                        if (trackingState == TrackingState.TRACKING) R.string.tracking_home_tracking
+                        else R.string.tracking_home_sleep
+                    ),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = if (trackingState == TrackingState.TRACKING)
@@ -439,7 +450,7 @@ fun HomeScreen(
         if (showMicDialog) {
             AlertDialog(
                 onDismissRequest = { showMicDialog = false },
-                title = { Text("Microphone is off".localized()) },
+                title = { Text(stringResource(R.string.tracking_home_mic_off_title)) },
                 text = {
                     Text(
                         stringResource(R.string.tracking_home_mic_details)
@@ -449,14 +460,14 @@ fun HomeScreen(
                     TextButton(onClick = {
                         showMicDialog = false
                         micLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
-                    }) { Text("Allow microphone".localized()) }
+                    }) { Text(stringResource(R.string.tracking_home_allow_mic)) }
                 },
                 dismissButton = {
                     TextButton(onClick = {
                         showMicDialog = false
                         viewModel.startTracking(context, trackingMode, selectedSessionType)
                         onNavigateToTracking()
-                    }) { Text("Continue anyway".localized()) }
+                    }) { Text(stringResource(R.string.tracking_home_continue_anyway)) }
                 }
             )
         }
@@ -477,7 +488,7 @@ fun HomeScreen(
 
             // Daily Outlook, one template-built sentence, morning vs evening variants.
             Spacer(modifier = Modifier.height(16.dp))
-            SleepCard(title = "Today".localized()) {
+            SleepCard(title = stringResource(R.string.tracking_home_today)) {
                 Text(
                     text = outlook,
                     style = MaterialTheme.typography.bodyMedium,
@@ -531,7 +542,7 @@ fun HomeScreen(
             exit = fadeOut()
         ) {
             lastSession?.let { session ->
-                SleepCard(title = "Last Night".localized()) {
+                SleepCard(title = stringResource(R.string.tracking_home_last_night)) {
                     if (showScores) {
                         Text(
                             text = scoreTone(session.sleepScore),
@@ -556,7 +567,7 @@ fun HomeScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "sleep duration".localized(),
+                                text = stringResource(R.string.tracking_home_sleep_duration),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -574,17 +585,17 @@ fun HomeScreen(
 
                     PillRow {
                         MetricChip(
-                            label = "Efficiency".localized(),
+                            label = stringResource(R.string.efficiency),
                             value = "${session.sleepEfficiency.toInt()}%",
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         )
                         MetricChip(
-                            label = "Deep".localized(),
+                            label = stringResource(R.string.stage_deep),
                             value = "${session.deepSleepPercent.toInt()}%",
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         )
                         MetricChip(
-                            label = "Wakes".localized(),
+                            label = stringResource(R.string.tracking_home_wakes),
                             value = "${session.wakeEvents}",
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         )
@@ -636,7 +647,7 @@ fun HomeScreen(
             Spacer(modifier = Modifier.height(24.dp))
             SleepCard {
                 Text(
-                    text = "Tap the moon to start tracking your first night of sleep.".localized(),
+                    text = stringResource(R.string.tracking_home_empty_hint),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -700,14 +711,14 @@ fun HomeScreen(
         // This week, per-stat rings so each stat's current state reads at a glance.
         weekSummary?.let { summary ->
             Spacer(modifier = Modifier.height(16.dp))
-            SleepCard(title = "This Week".localized()) {
+            SleepCard(title = stringResource(R.string.tracking_home_this_week)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     if (showScores) {
                     StatRing(
-                        label = "Score".localized(),
+                        label = stringResource(R.string.tracking_home_score),
                         value = "${summary.avgScore}",
                         fraction = summary.avgScore / 100f,
                         color = scoreColor(summary.avgScore),
@@ -717,7 +728,7 @@ fun HomeScreen(
                     )
                     }
                     StatRing(
-                        label = "Sleep".localized(),
+                        label = stringResource(R.string.tracking_home_sleep),
                         value = trackingDuration(summary.avgDurationMinutes),
                         fraction = (summary.avgDurationMinutes / 480f).coerceIn(0f, 1f),
                         color = MaterialTheme.colorScheme.primary,
@@ -726,7 +737,7 @@ fun HomeScreen(
                         onClick = onNavigateToTrends
                     )
                     StatRing(
-                        label = "Efficiency".localized(),
+                        label = stringResource(R.string.efficiency),
                         value = "${summary.avgEfficiencyPercent}%",
                         fraction = summary.avgEfficiencyPercent / 100f,
                         color = MaterialTheme.colorScheme.tertiary,
@@ -772,7 +783,7 @@ fun HomeScreen(
         }
         if (showHomeWindDown && eveningNow) {
             Spacer(modifier = Modifier.height(16.dp))
-            SleepCard(title = "Wind down".localized()) {
+            SleepCard(title = stringResource(R.string.tracking_home_wind_down_title)) {
                 Text(
                     text = stringResource(R.string.tracking_home_wind_down),
                     style = MaterialTheme.typography.bodyMedium,
@@ -790,7 +801,7 @@ fun HomeScreen(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Open wind-down toolkit".localized())
+                    Text(stringResource(R.string.tracking_home_open_wind_down))
                 }
             }
         }
@@ -814,22 +825,27 @@ fun HomeScreen(
                         other.get(java.util.Calendar.DAY_OF_YEAR)
                 val tomorrow = java.util.Calendar.getInstance()
                     .apply { timeInMillis = nowMillis; add(java.util.Calendar.DAY_OF_YEAR, 1) }
-                val dayLabel = when {
-                    sameDay(today) -> "Today"
-                    sameDay(tomorrow) -> "Tomorrow"
-                    else -> java.text.SimpleDateFormat("EEEE", locale)
-                        .format(java.util.Date(triggerMillis))
+                val dayLabelRes = when {
+                    sameDay(today) -> R.string.tracking_home_today
+                    sameDay(tomorrow) -> R.string.tracking_home_tomorrow
+                    else -> null
                 }
-                alarm to dayLabel
+                val formattedDay = if (dayLabelRes == null) {
+                    java.text.SimpleDateFormat("EEEE", locale).format(java.util.Date(triggerMillis))
+                } else {
+                    ""
+                }
+                Triple(alarm, dayLabelRes, formattedDay)
             }
         }
         if (showHomeSmartAlarm) {
             Spacer(modifier = Modifier.height(16.dp))
             if (nextAlarmToday != null) {
-                val (alarm, dayLabel) = nextAlarmToday
+                val (alarm, dayLabelRes, formattedDay) = nextAlarmToday
+                val dayLabel = if (dayLabelRes != null) stringResource(dayLabelRes) else formattedDay
                 val alarmTime = formatClock(alarm.hour, alarm.minute, locale, use24h)
                 SleepCard(
-                    title = "Smart Alarm".localized(),
+                    title = stringResource(R.string.tracking_home_smart_alarm),
                     modifier = Modifier.clickable { onNavigateToAlarms() }
                 ) {
                     Row(
@@ -839,7 +855,7 @@ fun HomeScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "${dayLabel.localized()} · $alarmTime",
+                                text = "$dayLabel · $alarmTime",
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold
                             )
@@ -858,14 +874,14 @@ fun HomeScreen(
                         }
                         Icon(
                             imageVector = Icons.Default.Alarm,
-                            contentDescription = "Next alarm".localized(),
+                            contentDescription = stringResource(R.string.tracking_home_next_alarm_cd),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(36.dp)
                         )
                     }
                 }
             } else {
-                SleepCard(title = "Smart Alarm".localized()) {
+                SleepCard(title = stringResource(R.string.tracking_home_smart_alarm)) {
                     Text(
                         text = stringResource(R.string.tracking_home_alarm_empty),
                         style = MaterialTheme.typography.bodyMedium,
@@ -876,7 +892,7 @@ fun HomeScreen(
                     Button(
                         onClick = onNavigateToAlarms,
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Set an alarm".localized()) }
+                    ) { Text(stringResource(R.string.tracking_home_set_alarm)) }
                 }
             }
         }
@@ -1008,13 +1024,13 @@ private fun WeeklyRhythmCard(
     onRingClick: () -> Unit
 ) {
     val logged = days.count { it.second != null }
-    SleepCard(title = "Weekly Rhythm".localized()) {
+    SleepCard(title = stringResource(R.string.tracking_home_weekly_rhythm)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             StatRing(
-                label = "Nights".localized(),
+                label = stringResource(R.string.tracking_home_nights),
                 value = "$logged/7",
                 fraction = (logged / 7f).coerceIn(0f, 1f),
                 color = MaterialTheme.colorScheme.primary,
@@ -1094,7 +1110,7 @@ private fun MorningReadyCard(
     Spacer(modifier = Modifier.height(16.dp))
     if (readiness == null) {
         if (!hasAnySessions) return
-        SleepCard(title = "Morning Ready".localized()) {
+        SleepCard(title = stringResource(R.string.tracking_home_morning_ready)) {
             Text(
                 text = stringResource(R.string.tracking_home_verdict_empty),
                 style = MaterialTheme.typography.bodyMedium,
@@ -1115,7 +1131,7 @@ private fun MorningReadyCard(
         dev.vic41148.somn.core.domain.usecase.ReadinessZone.REST ->
             stringResource(R.string.tracking_home_verdict_rest)
     }
-    SleepCard(title = "Morning Ready".localized()) {
+    SleepCard(title = stringResource(R.string.tracking_home_morning_ready)) {
         if (restMode) {
             Text(
                 text = stringResource(R.string.tracking_home_rest_mode),
@@ -1133,7 +1149,7 @@ private fun MorningReadyCard(
             // the words stay (guidance, not a score).
             if (showScores) {
             StatRing(
-                label = readiness.zone.displayName.localized(),
+                label = stringResource(readinessZoneLabelRes(readiness.zone)),
                 value = "${readiness.score}",
                 fraction = readiness.score / 100f,
                 color = scoreColor(readiness.score),
@@ -1144,7 +1160,7 @@ private fun MorningReadyCard(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = readiness.zone.displayName.localized(),
+                    text = stringResource(readinessZoneLabelRes(readiness.zone)),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     color = if (showScores) scoreColor(readiness.score)
@@ -1190,13 +1206,13 @@ private fun MorningReadyCard(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = c.label.localized(),
+                                text = c.label,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = if (c.hasData) c.detail else "Not enough data yet".localized(),
+                                text = if (c.hasData) c.detail else stringResource(R.string.tracking_home_not_enough_data),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1217,7 +1233,12 @@ private fun MorningReadyCard(
             horizontalArrangement = Arrangement.End
         ) {
             TextButton(onClick = { expanded = !expanded }) {
-                Text(if (expanded) "Hide details".localized() else "Why this verdict".localized())
+                Text(
+                    stringResource(
+                        if (expanded) R.string.tracking_home_hide_details
+                        else R.string.tracking_home_why_verdict
+                    )
+                )
             }
         }
     }
@@ -1247,7 +1268,7 @@ private fun SleepDebtHomeCard(debt: SleepDebt, tip: String?, onClick: () -> Unit
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Sleep Debt".localized(),
+                    text = stringResource(R.string.tracking_home_sleep_debt),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -1257,9 +1278,13 @@ private fun SleepDebtHomeCard(debt: SleepDebt, tip: String?, onClick: () -> Unit
                     text = buildString {
                         append(debtStr)
                         append("  •  ")
-                        append(debt.trend.glyph).append(' ').append(debt.trend.displayName.localized())
+                        append(debt.trend.glyph).append(' ').append(stringResource(debtTrendLabelRes(debt.trend)))
                         if (debt.level != DebtLevel.NONE) {
-                            append("  •  ").append(debtLevelLabel(debt.level).lowercaseFirst())
+                            append("  •  ").append(
+                                debtLevelLabel(debt.level).replaceFirstChar {
+                                    if (it.isUpperCase()) it.lowercaseChar() else it
+                                }
+                            )
                         }
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -1300,3 +1325,23 @@ private fun debtLevelLabel(level: DebtLevel): String = stringResource(
         DebtLevel.SEVERE -> R.string.tracking_home_debt_severe
     }
 )
+
+private fun debtTrendLabelRes(trend: dev.vic41148.somn.core.domain.model.DebtTrend): Int = when (trend) {
+    dev.vic41148.somn.core.domain.model.DebtTrend.IMPROVING -> R.string.tracking_home_trend_improving
+    dev.vic41148.somn.core.domain.model.DebtTrend.STABLE -> R.string.tracking_home_trend_stable
+    dev.vic41148.somn.core.domain.model.DebtTrend.WORSENING -> R.string.tracking_home_trend_worsening
+}
+
+private fun sessionTypeLabelRes(type: dev.vic41148.somn.core.domain.model.SessionType): Int = when (type) {
+    dev.vic41148.somn.core.domain.model.SessionType.MAIN_SLEEP -> R.string.tracking_home_session_type_main
+    dev.vic41148.somn.core.domain.model.SessionType.NAP -> R.string.tracking_home_session_type_nap
+    dev.vic41148.somn.core.domain.model.SessionType.COMMUTE -> R.string.tracking_home_session_type_commute
+    dev.vic41148.somn.core.domain.model.SessionType.SHIFT -> R.string.tracking_home_session_type_shift
+    dev.vic41148.somn.core.domain.model.SessionType.DIARY -> R.string.tracking_home_session_type_diary
+}
+
+private fun readinessZoneLabelRes(zone: dev.vic41148.somn.core.domain.usecase.ReadinessZone): Int = when (zone) {
+    dev.vic41148.somn.core.domain.usecase.ReadinessZone.READY -> R.string.tracking_home_readiness_ready
+    dev.vic41148.somn.core.domain.usecase.ReadinessZone.STEADY -> R.string.tracking_home_readiness_steady
+    dev.vic41148.somn.core.domain.usecase.ReadinessZone.REST -> R.string.tracking_home_readiness_rest
+}
