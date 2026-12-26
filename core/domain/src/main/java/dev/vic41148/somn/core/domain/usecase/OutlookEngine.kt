@@ -128,12 +128,16 @@ private fun grogginessSentence(minutes: Int?, russian: Boolean): String? {
     }
 }
 
-/** Peak-focus window 2-4h after the chronotype midpoint, wrapping past midnight. */
+/**
+ * Peak-focus window ~2-4h after natural wake (~6-8h after the sleep midpoint),
+ * wrapping past midnight. For an average 03:30 sleep midpoint this lands on
+ * 09:30-11:30.
+ */
 private fun focusWindowSentence(midpointMinutes: Int?, russian: Boolean): String? {
     if (midpointMinutes == null) return null
-    val start = (midpointMinutes + 120).mod(1440)
-    val end = (midpointMinutes + 240).mod(1440)
-    fun clock(minutes: Int): String = String.format("%02d:%02d", minutes / 60, minutes % 60)
+    val start = (midpointMinutes + 360).mod(1440)
+    val end = (midpointMinutes + 480).mod(1440)
+    fun clock(minutes: Int): String = String.format(Locale.US, "%02d:%02d", minutes / 60, minutes % 60)
     return if (russian) {
         "Окно высокой концентрации: около ${clock(start)}–${clock(end)} " +
             "по вашему хронотипу."

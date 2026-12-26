@@ -141,29 +141,33 @@ class CaffeinePkUseCase(private val profile: CaffeineProfile) {
     }
 
     /**
-     * Typical bedtime for [date]: median main-sleep onset minute-of-day over
-     * the recent completed sessions, 23:00 when history is too thin to say.
+     * Typical bedtime for [date]: median primary-night onset anchored around
+     * noon so post-midnight bedtimes (e.g. 00:30) wrap onto [date].plusDays(1)
+     * instead of earlier the same morning, and mixed 23:30/00:30 schedules sort
+     * continuously across midnight. Defaults to 23:00 on [date] when history is empty.
      */
     fun typicalBedtimeMillis(
         sessions: List<SleepSession>,
         date: LocalDate,
         zone: ZoneId = ZoneId.systemDefault()
     ): Long {
-        val onsets = sessions
-            .filter { it.isCompleted && it.sessionType == dev.vic41148.somn.core.domain.model.SessionType.MAIN_SLEEP }
+        val offsetsFromNoon = sessions
+            .filter { it.isCompleted && it.countsAsPrimaryNight() }
             .sortedByDescending { it.startTimeMillis }
             .take(14)
             .map { session ->
                 val local = java.time.Instant.ofEpochMilli(session.startTimeMillis).atZone(zone)
-                local.hour * 60 + local.minute
+                ((local.hour * 60 + local.minute) - 12 * 60 + 1440) % 1440
             }
             .sorted()
-        val medianMinute = if (onsets.isEmpty()) {
-            23 * 60
+        val medianOffset = if (offsetsFromNoon.isEmpty()) {
+            (23 * 60 - 12 * 60) // 23:00 -> 660 minutes past noon
         } else {
-            onsets[onsets.size / 2]
+            offsetsFromNoon[offsetsFromNoon.size / 2]
         }
-        return date.atTime(medianMinute / 60, medianMinute % 60)
+        val minuteOfDay = (medianOffset + 12 * 60) % 1440
+        val bedtimeDate = if (minuteOfDay < 12 * 60) date.plusDays(1) else date
+        return bedtimeDate.atTime(minuteOfDay / 60, minuteOfDay % 60)
             .atZone(zone).toInstant().toEpochMilli()
     }
 

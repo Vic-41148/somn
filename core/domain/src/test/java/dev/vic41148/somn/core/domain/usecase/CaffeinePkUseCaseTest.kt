@@ -149,4 +149,51 @@ class CaffeinePkUseCaseTest {
         )
         assertEquals(at(23, 0), fallback)
     }
+
+    @Test
+    fun typicalBedtimeAfterMidnightTargetsNextMorningAndWrapsCorrectly() {
+        fun startAt(day: Int, hour: Int, minute: Int, type: dev.vic41148.somn.core.domain.model.SessionType =
+            dev.vic41148.somn.core.domain.model.SessionType.MAIN_SLEEP): SleepSession {
+            val millis = LocalDateTime.of(2026, 1, day, hour, minute)
+                .atZone(zone).toInstant().toEpochMilli()
+            return SleepSession(
+                startTimeMillis = millis,
+                endTimeMillis = millis + 480 * 60_000L,
+                sleepDurationMinutes = 480,
+                isCompleted = true,
+                sessionType = type
+            )
+        }
+
+        val useCase = CaffeinePkUseCase(CaffeineProfile())
+        // Typical bedtime 00:30 on Jan 5 must resolve to Jan 6 00:30 (tonight), not Jan 5 00:30 (past).
+        val postMidnight = useCase.typicalBedtimeMillis(
+            sessions = listOf(
+                startAt(2, 0, 30),
+                startAt(3, 0, 20),
+                startAt(4, 0, 40, dev.vic41148.somn.core.domain.model.SessionType.DIARY)
+            ),
+            date = LocalDate.of(2026, 1, 5),
+            zone = zone
+        )
+        val expectedJan6 = LocalDateTime.of(2026, 1, 6, 0, 30)
+            .atZone(zone).toInstant().toEpochMilli()
+        assertEquals(expectedJan6, postMidnight)
+
+        // Afternoon coffee at 15:00 must have > 0% remaining at 00:30 next morning.
+        val afternoonCoffee = CaffeineDose(150.0, at(15, 0))
+        assertTrue(useCase.percentOfPeakAt(listOf(afternoonCoffee), postMidnight) > 10.0)
+
+        // Mixed 23:30 + 00:30 schedule wraps cleanly across midnight (median = 00:30 or 23:30, never midday).
+        val mixed = useCase.typicalBedtimeMillis(
+            sessions = listOf(
+                startAt(2, 23, 30),
+                startAt(3, 23, 50),
+                startAt(4, 0, 30)
+            ),
+            date = LocalDate.of(2026, 1, 5),
+            zone = zone
+        )
+        assertEquals(at(23, 50), mixed)
+    }
 }

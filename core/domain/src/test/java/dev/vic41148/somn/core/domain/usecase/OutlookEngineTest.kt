@@ -121,21 +121,21 @@ class OutlookEngineTest {
     fun `focus window derives from chronotype midpoint`() {
         val s = buildOutlook(
             readiness(ReadinessZone.READY), debt(), null, isMorning = true,
-            chronotypeMidpointMinutes = 90 // 01:30 midpoint -> focus 03:30-05:30
+            chronotypeMidpointMinutes = 210 // 03:30 sleep midpoint -> focus 09:30-11:30
         )
         assertThat(s).contains("Focus window")
-        assertThat(s).contains("03:30")
-        assertThat(s).contains("05:30")
+        assertThat(s).contains("09:30")
+        assertThat(s).contains("11:30")
     }
 
     @Test
     fun `focus window wraps past midnight`() {
         val s = buildOutlook(
             readiness(ReadinessZone.READY), debt(), null, isMorning = true,
-            chronotypeMidpointMinutes = 22 * 60 // 22:00 -> 00:00-02:00
+            chronotypeMidpointMinutes = 19 * 60 // 19:00 sleep midpoint -> 01:00-03:00
         )
-        assertThat(s).contains("00:00")
-        assertThat(s).contains("02:00")
+        assertThat(s).contains("01:00")
+        assertThat(s).contains("03:00")
     }
 
     @Test
