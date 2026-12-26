@@ -89,6 +89,15 @@
     <string name="health_connect_update_required">Health Connect needs an update</string>
     <string name="health_connect_update_required_action">Update Health Connect</string>
     <string name="restore_blocked_tracking_active">Stop sleep tracking before restoring a backup.</string>
+    <string name="nas_test_connected">Connected</string>
+    <string name="nas_test_failed_auth">Connection failed: the server rejected the credentials (HTTP %1$d)</string>
+    <string name="nas_test_failed_mkcol">Connection failed: the server refused to create the backup folder (HTTP %1$d)</string>
+    <string name="nas_test_failed_put">Connection failed: the server refused the test upload (HTTP %1$d)</string>
+    <string name="nas_test_failed_get">Connection failed: the server could not read back the test file (HTTP %1$d)</string>
+    <string name="nas_test_failed_verify">Connection failed: the test file read back differently than it was written</string>
+    <string name="nas_test_failed_delete">Connection failed: the test file could not be deleted (HTTP %1$d)</string>
+    <string name="nas_test_failed_connection">Connection failed. Check the host, port, and your network.</string>
+    <string name="nas_test_failed_cleartext">Connection failed. Android blocks unencrypted HTTP. Turn HTTPS on.</string>
     <string name="import_warning_empty_file">File is empty.</string>
     <string name="import_warning_missing_columns">Couldn\'t find \'From\'/\'To\' columns in the header. This doesn\'t look like a Sleep as Android sleep-export.csv, or its format has changed since this importer was written.</string>
     <string name="import_warning_skipped_rows">%1$d row(s) could not be imported (see below).</string>

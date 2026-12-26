@@ -1307,7 +1307,7 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Button(
-                                onClick = { viewModel.testNasConnection() },
+                                onClick = { viewModel.testNasConnection(context) },
                                 modifier = Modifier.weight(1f),
                                 colors = ButtonDefaults.outlinedButtonColors()
                             ) {

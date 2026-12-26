@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.IOException
@@ -40,6 +41,9 @@ class NasClientImpl @Inject constructor(
          * misconfiguration or a hostile box, never a directory listing.
          */
         internal const val MAX_LISTING_BYTES = 2L * 1024 * 1024
+
+        /** The probe payload is a few dozen bytes; a read-back past this is not ours. */
+        private const val PROBE_MAX_BYTES = 1024L * 1024
 
         /**
          * Pure so the scheme decision can be tested directly, this is the line that used to leak
@@ -76,11 +80,12 @@ class NasClientImpl @Inject constructor(
                 .replace("*", "%2A")
     }
 
-    override suspend fun testConnection(config: NasConfig): Boolean = withContext(Dispatchers.IO) {
-        when (config.protocol) {
-            NasProtocol.WEBDAV -> testWebDav(config)
+    override suspend fun testConnection(config: NasConfig): NasTestResult =
+        withContext(Dispatchers.IO) {
+            when (config.protocol) {
+                NasProtocol.WEBDAV -> testWebDav(config)
+            }
         }
-    }
 
     override suspend fun upload(
         config: NasConfig,
@@ -386,52 +391,123 @@ class NasClientImpl @Inject constructor(
         return true
     }
 
-    private suspend fun ensureBasePathCollections(config: NasConfig): Boolean {
+    private suspend fun ensureBasePathCollections(config: NasConfig): Boolean =
+        ensureBasePathCollectionsCode(config) == null
+
+    /**
+     * The HTTP code that refused a base-path MKCOL, or null when every collection
+     * exists. The connection probe reports this code instead of a bare failure.
+     */
+    private suspend fun ensureBasePathCollectionsCode(config: NasConfig): Int? {
         val baseSegments = pathSegments(config.path)
-        if (baseSegments.isEmpty()) return true
+        if (baseSegments.isEmpty()) return null
         val rootConfig = config.copy(path = "")
         var currentUrl = buildBaseUrl(rootConfig).trimEnd('/')
         for (segment in baseSegments) {
             currentUrl = "$currentUrl/${encodePathSegment(segment)}"
             val code = ensureCollectionPath(currentUrl, config)
             if (code !in 200..299 && code != 405) {
-                return false
+                return code
             }
         }
-        return true
+        return null
     }
 
-    private suspend fun testWebDav(config: NasConfig): Boolean {
+    /**
+     * Real writability probe (1.11/F-B6): OPTIONS alone passed strict WebDAV servers
+     * that then refused the PUTs backups depend on. After OPTIONS succeeds this
+     * creates the configured base collections, PUTs a small random probe file under
+     * the base path, GETs it back byte-for-byte, and DELETEs it (cleanup always runs
+     * once the PUT succeeded). Each stage failure is reported with its HTTP code.
+     */
+    private suspend fun testWebDav(config: NasConfig): NasTestResult {
         // disconnect() used to only run on the success path, an exception from
         // conn.responseCode (network failure, the exact scenario a NAS sync worker frequently
         // hits) left the underlying socket connection leaked instead of released.
         var conn: HttpURLConnection? = null
-        return try {
+        val optionsCode = try {
             val url = buildBaseUrl(config).let {
                 if (pathSegments(config.path).isEmpty()) "$it/" else it
             }
             conn = openConnection(url, "OPTIONS", config)
-            val code = conn.responseCode
-            code in 200..299
+            conn.responseCode
         } catch (e: Exception) {
             logWebDavFailure("WebDAV test failed", config, e)
-            false
+            return NasTestResult.Failure(NasTestResult.Stage.CONNECTION)
         } finally {
             conn?.disconnect()
         }
+        if (optionsCode !in 200..299) {
+            return NasTestResult.Failure(
+                if (optionsCode == 401 || optionsCode == 403) {
+                    NasTestResult.Stage.AUTH
+                } else {
+                    NasTestResult.Stage.CONNECTION
+                },
+                optionsCode
+            )
+        }
+
+        val mkcolCode = try {
+            ensureBasePathCollectionsCode(config)
+        } catch (e: Exception) {
+            logWebDavFailure("WebDAV test folder creation failed", config, e)
+            return NasTestResult.Failure(NasTestResult.Stage.CONNECTION)
+        }
+        if (mkcolCode != null) {
+            return NasTestResult.Failure(NasTestResult.Stage.MKCOL, mkcolCode)
+        }
+
+        val probeName = ".somn-probe-${java.util.UUID.randomUUID()}"
+        val payload = "somn-connection-probe-${java.util.UUID.randomUUID()}"
+            .toByteArray(Charsets.UTF_8)
+        val putCode = try {
+            putWebDav(config, probeName, ByteArrayInputStream(payload), payload.size.toLong())
+        } catch (e: Exception) {
+            logWebDavFailure("WebDAV test upload failed", config, e)
+            return NasTestResult.Failure(NasTestResult.Stage.CONNECTION)
+        }
+        if (putCode !in 200..299) {
+            return NasTestResult.Failure(NasTestResult.Stage.PUT, putCode)
+        }
+
+        var result: NasTestResult = NasTestResult.Success
+        try {
+            val (getCode, body) = getWebDav(config, probeName)
+            result = when {
+                getCode in 200..299 && body.contentEquals(payload) -> NasTestResult.Success
+                getCode in 200..299 -> NasTestResult.Failure(NasTestResult.Stage.VERIFY)
+                else -> NasTestResult.Failure(NasTestResult.Stage.GET, getCode)
+            }
+        } catch (e: Exception) {
+            logWebDavFailure("WebDAV test read-back failed", config, e)
+            result = NasTestResult.Failure(NasTestResult.Stage.CONNECTION)
+        }
+
+        // Cleanup always runs once the probe exists, whatever the read-back said.
+        try {
+            val deleteCode = deleteWebDavCode(config, probeName)
+            if (result == NasTestResult.Success && deleteCode !in 200..299) {
+                result = NasTestResult.Failure(NasTestResult.Stage.DELETE, deleteCode)
+            }
+        } catch (e: Exception) {
+            logWebDavFailure("WebDAV test cleanup failed", config, e)
+            if (result == NasTestResult.Success) {
+                result = NasTestResult.Failure(NasTestResult.Stage.DELETE)
+            }
+        }
+        return result
     }
 
-    private suspend fun uploadWebDav(
+    /** One PUT round-trip returning the HTTP code; shared by uploads and the probe. */
+    private suspend fun putWebDav(
         config: NasConfig,
         remotePath: String,
         data: InputStream,
         length: Long
-    ): Boolean {
+    ): Int {
         var conn: HttpURLConnection? = null
         return try {
-            if (!ensureWebDavCollections(config, remotePath)) {
-                return false
-            }
             val url = buildTargetUrl(config, remotePath)
             conn = openConnection(url, "PUT", config)
             conn.doOutput = true
@@ -443,7 +519,41 @@ class NasClientImpl @Inject constructor(
                 out.flush()
             }
 
+            conn.responseCode
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    /** One GET round-trip returning the HTTP code and a bounded body. */
+    private suspend fun getWebDav(config: NasConfig, remotePath: String): Pair<Int, ByteArray> {
+        var conn: HttpURLConnection? = null
+        return try {
+            val url = buildTargetUrl(config, remotePath)
+            conn = openConnection(url, "GET", config)
             val code = conn.responseCode
+            val body = if (code in 200..299) {
+                BoundedInputStream(conn.inputStream, PROBE_MAX_BYTES).readBytes()
+            } else {
+                ByteArray(0)
+            }
+            code to body
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private suspend fun uploadWebDav(
+        config: NasConfig,
+        remotePath: String,
+        data: InputStream,
+        length: Long
+    ): Boolean {
+        return try {
+            if (!ensureWebDavCollections(config, remotePath)) {
+                return false
+            }
+            val code = putWebDav(config, remotePath, data, length)
             if (code !in 200..299) {
                 Log.e(TAG, "WebDAV upload rejected (HTTP $code)")
                 false
@@ -453,8 +563,6 @@ class NasClientImpl @Inject constructor(
         } catch (e: Exception) {
             logWebDavFailure("WebDAV upload failed", config, e)
             false
-        } finally {
-            conn?.disconnect()
         }
     }
 
@@ -492,15 +600,21 @@ class NasClientImpl @Inject constructor(
     }
 
     private suspend fun deleteWebDav(config: NasConfig, remotePath: String): Boolean {
+        return try {
+            deleteWebDavCode(config, remotePath) in 200..299
+        } catch (e: Exception) {
+            logWebDavFailure("WebDAV delete failed", config, e)
+            false
+        }
+    }
+
+    /** One DELETE round-trip returning the HTTP code; shared by deletes and the probe. */
+    private suspend fun deleteWebDavCode(config: NasConfig, remotePath: String): Int {
         var conn: HttpURLConnection? = null
         return try {
             val url = buildTargetUrl(config, remotePath)
             conn = openConnection(url, "DELETE", config)
-            val code = conn.responseCode
-            code in 200..299
-        } catch (e: Exception) {
-            logWebDavFailure("WebDAV delete failed", config, e)
-            false
+            conn.responseCode
         } finally {
             conn?.disconnect()
         }

@@ -58,6 +58,7 @@ the tag — keep section headers unique and tag-containing (for example
 - **Sleep stages now say they are estimated.** Session detail, Morning Review, and the PDF report label the stage breakdown "Estimated from phone movement", so estimates never read as clinical measurements. Stored stages do not change.
 - **Sleep debt now fades with age.** Each night counts toward debt with a four-day half-life, so a short night two weeks ago weighs far less than last night. The 90-minute nightly surplus cap still applies first, and the recovery plan now says it weighs recent nights more.
 - **Restoring a backup while tracking is refused.** Restoring replaces the database file, so starting it while sleep tracking is still recording could close the database while epochs are being written. Restore now stops with a message to stop tracking first and touches nothing until tracking is idle.
+- **NAS Test Connection now proves the server accepts uploads.** It used to only ask the server whether it was there (OPTIONS), so strict WebDAV servers passed the test and then refused backup uploads. The test now writes a small random probe file, reads it back to check it matches, and deletes it — and when a step fails, the result names the step (credentials, folder creation, upload, read-back, or cleanup) with the server's HTTP code.
 
 ## Somn v0.2.4 — bugfix release
 

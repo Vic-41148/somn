@@ -87,6 +87,15 @@
     <string name="health_connect_update_required">Health Connect нужно обновить</string>
     <string name="health_connect_update_required_action">Обновить Health Connect</string>
     <string name="restore_blocked_tracking_active">Сначала остановите отслеживание сна, затем восстанавливайте резервную копию.</string>
+    <string name="nas_test_connected">Подключено</string>
+    <string name="nas_test_failed_auth">Ошибка подключения: сервер отклонил учётные данные (HTTP %1$d)</string>
+    <string name="nas_test_failed_mkcol">Ошибка подключения: сервер отказался создать папку для резервных копий (HTTP %1$d)</string>
+    <string name="nas_test_failed_put">Ошибка подключения: сервер отказался принять тестовую загрузку (HTTP %1$d)</string>
+    <string name="nas_test_failed_get">Ошибка подключения: сервер не смог прочитать тестовый файл обратно (HTTP %1$d)</string>
+    <string name="nas_test_failed_verify">Ошибка подключения: тестовый файл прочитался не так, как был записан</string>
+    <string name="nas_test_failed_delete">Ошибка подключения: не удалось удалить тестовый файл (HTTP %1$d)</string>
+    <string name="nas_test_failed_connection">Ошибка подключения. Проверьте адрес, порт и сеть.</string>
+    <string name="nas_test_failed_cleartext">Ошибка подключения. Android блокирует незашифрованный HTTP. Включите HTTPS.</string>
     <string name="import_warning_empty_file">Файл пустой.</string>
     <string name="import_warning_missing_columns">Не найдены столбцы \'From\'/\'To\' в заголовке. Похоже, это не файл sleep-export.csv из Sleep as Android, или его формат изменился с момента написания импорта.</string>
     <string name="import_warning_skipped_rows">Не удалось импортировать строк: %1$d (см. ниже).</string>

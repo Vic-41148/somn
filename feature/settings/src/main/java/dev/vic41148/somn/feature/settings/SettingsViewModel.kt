@@ -44,6 +44,7 @@ import dev.vic41148.somn.core.data.repository.BackupRepository
 import dev.vic41148.somn.core.data.backup.MAX_CSV_IMPORT_BYTES
 import dev.vic41148.somn.core.data.backup.NasClient
 import dev.vic41148.somn.core.data.backup.NasSyncWorker
+import dev.vic41148.somn.core.data.backup.NasTestResult
 import dev.vic41148.somn.core.data.backup.PortableCrypto
 import dev.vic41148.somn.core.data.backup.readBoundedText
 import dev.vic41148.somn.core.domain.model.NasConfig
@@ -1280,7 +1281,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferencesRepository.updateNasUseHttps(useHttps) }
     }
 
-    fun testNasConnection() {
+    fun testNasConnection(context: Context? = null) {
         viewModelScope.launch {
             _settings.value = _settings.value.copy(nasTestResult = "Testing...")
             val s = _settings.value
@@ -1293,17 +1294,69 @@ class SettingsViewModel @Inject constructor(
                 isEnabled = true,
                 useHttps = s.nasUseHttps
             )
-            val ok = nasClient.testConnection(config)
-            // A failed plain-HTTP attempt is almost always Android's cleartext block rather than a
-            // genuinely unreachable server, so say that instead of a bare "Connection failed".
-            val failureMessage = if (s.nasUseHttps) {
-                "Connection failed"
-            } else {
-                "Connection failed. Android blocks unencrypted HTTP. Turn HTTPS on."
-            }
+            val result = nasClient.testConnection(config)
             _settings.value = _settings.value.copy(
-                nasTestResult = if (ok) "Connected" else failureMessage
+                nasTestResult = nasTestMessage(result, s.nasUseHttps, context)
             )
+        }
+    }
+
+    /**
+     * 1.11: the probe reports which stage failed (auth, folder creation, upload,
+     * read-back, verification, cleanup) so the message can name it. Localized via
+     * strings when a context is present; stages without an HTTP code fall back to
+     * the plain connection failure instead of inventing one.
+     */
+    private fun nasTestMessage(
+        result: NasTestResult,
+        useHttps: Boolean,
+        context: Context?
+    ): String {
+        fun text(resId: Int, vararg args: Any): String =
+            context?.getString(resId, *args) ?: fallbackText(result, useHttps)
+        return when (result) {
+            NasTestResult.Success -> context?.getString(R.string.nas_test_connected) ?: "Connected"
+            is NasTestResult.Failure -> when (result.stage) {
+                NasTestResult.Stage.VERIFY -> text(R.string.nas_test_failed_verify)
+                NasTestResult.Stage.AUTH ->
+                    result.httpCode?.let { text(R.string.nas_test_failed_auth, it) }
+                        ?: text(R.string.nas_test_failed_connection)
+                NasTestResult.Stage.MKCOL ->
+                    result.httpCode?.let { text(R.string.nas_test_failed_mkcol, it) }
+                        ?: text(R.string.nas_test_failed_connection)
+                NasTestResult.Stage.PUT ->
+                    result.httpCode?.let { text(R.string.nas_test_failed_put, it) }
+                        ?: text(R.string.nas_test_failed_connection)
+                NasTestResult.Stage.GET ->
+                    result.httpCode?.let { text(R.string.nas_test_failed_get, it) }
+                        ?: text(R.string.nas_test_failed_connection)
+                NasTestResult.Stage.DELETE ->
+                    result.httpCode?.let { text(R.string.nas_test_failed_delete, it) }
+                        ?: text(R.string.nas_test_failed_connection)
+                NasTestResult.Stage.CONNECTION ->
+                    if (!useHttps) {
+                        text(R.string.nas_test_failed_cleartext)
+                    } else {
+                        text(R.string.nas_test_failed_connection)
+                    }
+            }
+        }
+    }
+
+    private fun fallbackText(result: NasTestResult, useHttps: Boolean): String {
+        // No context (background callers): keep the stage and code visible in English.
+        if (result !is NasTestResult.Failure) return "Connected"
+        val code = result.httpCode?.let { " (HTTP $it)" } ?: ""
+        return when (result.stage) {
+            NasTestResult.Stage.CONNECTION ->
+                if (!useHttps) {
+                    "Connection failed. Android blocks unencrypted HTTP. Turn HTTPS on."
+                } else {
+                    "Connection failed$code"
+                }
+            NasTestResult.Stage.VERIFY ->
+                "Connection failed: the test file read back differently than it was written"
+            else -> "Connection failed at ${result.stage.name.lowercase()}$code"
         }
     }
 

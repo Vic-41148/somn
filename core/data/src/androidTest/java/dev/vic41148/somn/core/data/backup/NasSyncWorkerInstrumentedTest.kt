@@ -235,7 +235,7 @@ class NasSyncWorkerInstrumentedTest {
     private class FakeNasClient : NasClient {
         val uploads = mutableListOf<String>()
 
-        override suspend fun testConnection(config: NasConfig): Boolean = true
+        override suspend fun testConnection(config: NasConfig): NasTestResult = NasTestResult.Success
 
         override suspend fun upload(
             config: NasConfig,
