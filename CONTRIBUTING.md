@@ -175,8 +175,9 @@ Example scopes: `tracking`, `alarm`, `analytics`, `habits`, `settings`,
 ## Cutting a release
 
 Releases are driven by tags, not by hand. The `Release` workflow builds and signs
-`Somn-<tag>.apk` on every `v*` tag push and publishes the GitHub Release
-automatically; the release title and body are read from `CHANGELOG.md` (the
+per-ABI standalone APKs (`Somn-<tag>-arm64-v8a.apk`, `Somn-<tag>-armeabi-v7a.apk`), the universal
+fallback (`Somn-<tag>.apk`), and `Somn-store-<tag>.apk` on every `v*` tag push and publishes the
+GitHub Release automatically; the release title and body are read from `CHANGELOG.md` (the
 section whose header contains the tag name), so there is no separate notes file
 to maintain.
 
@@ -194,7 +195,8 @@ to maintain.
 3. Run the release preflight: `scripts/run-release-preflight.sh`.
 4. Land the release changes on `main` through a pull request, then push the tag from `main` (for example
    `git push origin v0.2.0`). The workflow builds, signs, attaches
-   `Somn-<tag>.apk` + `SHA256SUMS.txt`, and fills the release body from the
+   `Somn-<tag>-arm64-v8a.apk`, `Somn-<tag>-armeabi-v7a.apk`, `Somn-<tag>.apk`,
+   `Somn-store-<tag>.apk`, and `SHA256SUMS.txt`, and fills the release body from the
    matching `CHANGELOG.md` section. If no section matches the tag, the workflow
    fails instead of publishing an empty release.
 
@@ -254,7 +256,7 @@ Every pull request is expected to keep the test suite green:
 ./gradlew testStandaloneDebugUnitTest testDebugUnitTest
 ```
 
-The suite currently runs 625 unit tests — a number enforced by CI: if you add
+The suite currently runs 633 unit tests — a number enforced by CI: if you add
 or remove a test, update this line and the count in README.md in the same PR,
 or the build fails. If you add a feature, add tests for it — especially for
 pure logic like scoring, classification, and parsing. Pure functions with
