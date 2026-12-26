@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -39,6 +40,8 @@ import androidx.compose.ui.unit.dp
 import dev.vic41148.somn.core.domain.model.SessionType
 import dev.vic41148.somn.core.domain.model.SleepSession
 import dev.vic41148.somn.core.domain.usecase.FreeRunningDriftUseCase
+import dev.vic41148.somn.core.domain.usecase.TwoProcessAlertnessUseCase
+import dev.vic41148.somn.core.domain.usecase.TwoProcessPrediction
 import dev.vic41148.somn.core.ui.components.SleepCard
 import dev.vic41148.somn.feature.analytics.R
 import java.time.LocalDate
@@ -52,7 +55,7 @@ import java.util.Locale
  * midnight. Natural nights, alarm-interrupted nights (marked wake edge), and
  * naps are coded apart. Pure projection below keeps Canvas and tests honest.
  */
-internal enum class RasterKind { NATURAL, ALARM, NAP }
+internal enum class RasterKind { NATURAL, ALARM, NAP, PREDICTED_SLEEP, PREDICTED_SIESTA }
 
 internal data class RasterSegment(
     val startMinute: Float,
@@ -107,6 +110,46 @@ internal fun rasterRows(
     }
 }
 
+/**
+ * Projects Two-Process predicted siesta dip and bedtime window onto [rowDate]
+ * as outlined overlay segments so users clearly see them as model estimates.
+ */
+internal fun rasterPredictionSegments(
+    prediction: TwoProcessPrediction,
+    rowDate: LocalDate,
+    zone: ZoneId,
+    spanHours: Int
+): List<RasterSegment> {
+    val windowStart = rowDate.atStartOfDay(zone)
+    val windowStartMillis = windowStart.toInstant().toEpochMilli()
+    val windowEndMillis = windowStart.plusHours(spanHours.toLong()).toInstant().toEpochMilli()
+    fun clip(startMs: Long, endMs: Long, kind: RasterKind, id: Long): RasterSegment? {
+        val overlapStart = maxOf(startMs, windowStartMillis)
+        val overlapEnd = minOf(endMs, windowEndMillis)
+        if (overlapEnd <= overlapStart) return null
+        return RasterSegment(
+            startMinute = (overlapStart - windowStartMillis) / 60_000f,
+            endMinute = (overlapEnd - windowStartMillis) / 60_000f,
+            kind = kind,
+            sessionId = id
+        )
+    }
+    return listOfNotNull(
+        clip(
+            prediction.siestaDipWindow.startMillis,
+            prediction.siestaDipWindow.endMillis,
+            RasterKind.PREDICTED_SIESTA,
+            id = -1L
+        ),
+        clip(
+            prediction.predictedBedtimeWindow.startMillis,
+            prediction.predictedBedtimeWindow.endMillis,
+            RasterKind.PREDICTED_SLEEP,
+            id = -2L
+        )
+    )
+}
+
 /** X position for an axis fraction, mirrored under RTL so time still reads forward. */
 internal fun rasterX(fraction: Float, widthPx: Float, rtl: Boolean): Float =
     if (rtl) widthPx * (1f - fraction) else widthPx * fraction
@@ -122,7 +165,9 @@ internal val SUPERMEMO_SLEEP_CHART_URLS = listOf(
 fun SleepRasterCard(
     sessions: List<SleepSession>,
     freeRunning: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    latestCheckInRating: Int? = null,
+    onLogAlertnessCheckIn: ((Int) -> Unit)? = null
 ) {
     val zone = remember { ZoneId.systemDefault() }
     var spanHours by rememberSaveable { mutableStateOf(48) }
@@ -134,8 +179,23 @@ fun SleepRasterCard(
             ?.let { java.time.Instant.ofEpochMilli(it.startTimeMillis).atZone(zone).toLocalDate() }
             ?: java.time.LocalDate.now(zone)
     }
-    val rows = remember(sessions, spanHours, anchorDate) {
-        rasterRows(sessions, zone, spanHours, rowCount = 14, anchorDate = anchorDate)
+    val twoProcessUseCase = remember { TwoProcessAlertnessUseCase() }
+    val prediction = remember(sessions, freeRunning, zone) {
+        twoProcessUseCase.predict(sessions, freeRunning, zone)
+    }
+    val rows = remember(sessions, spanHours, anchorDate, prediction) {
+        val base = rasterRows(sessions, zone, spanHours, rowCount = 14, anchorDate = anchorDate)
+        if (prediction == null || base.isEmpty()) {
+            base
+        } else {
+            val lastIdx = base.lastIndex
+            val last = base[lastIdx]
+            val overlay = rasterPredictionSegments(prediction, last.date, zone, spanHours)
+            if (overlay.isEmpty()) base
+            else base.toMutableList().apply {
+                this[lastIdx] = last.copy(segments = last.segments + overlay)
+            }
+        }
     }
     val driftUseCase = remember { FreeRunningDriftUseCase() }
     val fit = remember(sessions) { driftUseCase.fit(sessions, zone) }
@@ -220,6 +280,40 @@ fun SleepRasterCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            prediction?.let { pred ->
+                val timeFmt = remember(zone) { java.time.format.DateTimeFormatter.ofPattern("HH:mm") }
+                fun fmt(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(zone).format(timeFmt)
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = stringResource(
+                        R.string.raster_prediction_caption,
+                        fmt(pred.siestaDipWindow.startMillis),
+                        fmt(pred.siestaDipWindow.endMillis),
+                        fmt(pred.predictedBedtimeWindow.startMillis),
+                        fmt(pred.predictedBedtimeWindow.endMillis)
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (onLogAlertnessCheckIn != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.alertness_checkin_prompt),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    (1..5).forEach { rating ->
+                        FilterChip(
+                            selected = latestCheckInRating == rating,
+                            onClick = { onLogAlertnessCheckIn(rating) },
+                            label = { Text("$rating") }
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -264,11 +358,12 @@ private fun RasterCanvas(
                         RasterKind.NATURAL -> naturalColor
                         RasterKind.ALARM -> alarmColor
                         RasterKind.NAP -> napColor
+                        RasterKind.PREDICTED_SLEEP -> naturalColor.copy(alpha = 0.30f)
+                        RasterKind.PREDICTED_SIESTA -> napColor.copy(alpha = 0.30f)
                     }
-                    val heightPx = if (segment.kind == RasterKind.NAP) {
-                        rowHeightPx * 0.55f
-                    } else {
-                        rowHeightPx * 0.8f
+                    val heightPx = when (segment.kind) {
+                        RasterKind.NAP, RasterKind.PREDICTED_SIESTA -> rowHeightPx * 0.55f
+                        else -> rowHeightPx * 0.8f
                     }
                     val y = top + (rowHeightPx - heightPx) / 2f
                     val startFraction = segment.startMinute / spanMinutes
@@ -282,6 +377,15 @@ private fun RasterCanvas(
                         topLeft = Offset(x, y),
                         size = Size(width = width, height = heightPx)
                     )
+                    if (segment.kind == RasterKind.PREDICTED_SLEEP || segment.kind == RasterKind.PREDICTED_SIESTA) {
+                        val borderColor = if (segment.kind == RasterKind.PREDICTED_SLEEP) naturalColor else napColor
+                        drawRect(
+                            color = borderColor,
+                            topLeft = Offset(x, y),
+                            size = Size(width = width, height = heightPx),
+                            style = Stroke(width = 2f)
+                        )
+                    }
                     if (segment.kind == RasterKind.ALARM) {
                         // Marked wake edge: the alarm cut this night short.
                         val edgeX = rasterX(endFraction, size.width, rtl)
@@ -307,7 +411,9 @@ private fun RasterTable(rows: List<RasterRowData>, spanHours: Int, zone: ZoneId)
     val kindLabels = mapOf(
         RasterKind.NATURAL to stringResource(R.string.raster_kind_natural),
         RasterKind.ALARM to stringResource(R.string.raster_kind_alarm),
-        RasterKind.NAP to stringResource(R.string.raster_kind_nap)
+        RasterKind.NAP to stringResource(R.string.raster_kind_nap),
+        RasterKind.PREDICTED_SLEEP to stringResource(R.string.raster_kind_predicted_sleep),
+        RasterKind.PREDICTED_SIESTA to stringResource(R.string.raster_kind_predicted_siesta)
     )
     Column {
         rows.forEach { row ->

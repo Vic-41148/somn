@@ -180,6 +180,10 @@
     <string name="report_empty_explainer_year">Track sleep. Your year in review appears here. Reports stay available as long as your data does.</string>
     <string name="vitals_fusion_low_confidence">Low confidence — wearable HR/HRV disagrees with movement.</string>
     <string name="vitals_fusion_insufficient">Insufficient wearable data to compare with movement stages.</string>
+    <string name="raster_kind_predicted_sleep">predicted sleep (estimate)</string>
+    <string name="raster_kind_predicted_siesta">predicted siesta (estimate)</string>
+    <string name="raster_prediction_caption">Model estimate: siesta %1$s–%2$s · bedtime %3$s–%4$s</string>
+    <string name="alertness_checkin_prompt">Alertness check-in (1–5):</string>
     <string name="report_saving">Saving…</string>
     <string name="report_save_pdf">Save PDF</string>
     <string name="report_pdf_saved">PDF saved.</string>

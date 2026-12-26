@@ -158,6 +158,35 @@ class OutlookEngineTest {
     }
 
     @Test
+    fun `two-process model prediction replaces rough focus heuristic in EN and RU`() {
+        val utc = java.time.ZoneId.of("UTC")
+        val wake = java.time.LocalDateTime.of(2026, 2, 10, 7, 0).atZone(utc).toInstant().toEpochMilli()
+        val session = dev.vic41148.somn.core.domain.model.SleepSession(
+            id = 1L,
+            startTimeMillis = wake - 8 * 3_600_000L,
+            endTimeMillis = wake,
+            sleepDurationMinutes = 480,
+            isCompleted = true,
+            alarmUsed = false
+        )
+        val prediction = TwoProcessAlertnessUseCase().predict(listOf(session), zone = utc)!!
+
+        val en = buildOutlook(
+            readiness(ReadinessZone.READY), debt(), null, isMorning = true,
+            twoProcessPrediction = prediction, zone = utc
+        )
+        val ru = buildOutlook(
+            readiness(ReadinessZone.READY), debt(), null, isMorning = true,
+            twoProcessPrediction = prediction, zone = utc, locale = java.util.Locale("ru")
+        )
+
+        assertThat(en).contains("Model estimate:")
+        assertThat(en).contains("siesta dip around")
+        assertThat(ru).contains("Оценка по двухпроцессной модели:")
+        assertThat(ru).contains("сиесты")
+    }
+
+    @Test
     fun `evening copy ignores coach windows`() {
         val s = buildOutlook(
             readiness(ReadinessZone.STEADY), debt(), null, null,

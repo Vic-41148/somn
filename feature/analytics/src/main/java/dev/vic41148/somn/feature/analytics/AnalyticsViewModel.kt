@@ -61,6 +61,17 @@ class AnalyticsViewModel @Inject constructor(
     val freeRunningSchedule: StateFlow<Boolean> = preferencesRepository.freeRunningSchedule
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
+    /** 4.14 (#211 Phase 2): optional subjective alertness check-ins. */
+    val alertnessCheckIns: StateFlow<List<dev.vic41148.somn.core.domain.usecase.AlertnessCheckIn>> =
+        preferencesRepository.alertnessCheckIns
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun logAlertnessCheckIn(rating: Int) {
+        viewModelScope.launch {
+            preferencesRepository.logAlertnessCheckIn(rating)
+        }
+    }
+
     /** Report range in days (null = all history). Defaults to 30 so the header reads as "recent". */
     private val _rangeDays = MutableStateFlow<Int?>(30)
     val rangeDays: StateFlow<Int?> = _rangeDays.asStateFlow()
