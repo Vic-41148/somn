@@ -38,4 +38,6 @@
     <string name="log_stress_level">Записать уровень стресса %1$d</string>
     <string name="habit_logged">Привычка записана</string>
     <string name="habit_save_failed">Не удалось сохранить. Попробуйте снова.</string>
+    <string name="caffeine_pk_summary">Оценка ко времени сна: осталось %1$d%% от пика кофеина</string>
+    <string name="caffeine_pk_below_quarter">Ниже 25%% от пика примерно к %1$s</string>
 </resources>

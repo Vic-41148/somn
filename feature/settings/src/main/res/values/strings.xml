@@ -92,6 +92,8 @@
     <string name="clinician_zip_saved">Clinician packet saved.</string>
     <string name="clinician_zip_failed">Clinician export failed: %1$s</string>
     <string name="sensor_test_entry">Test phone placement &amp; sensors</string>
+    <string name="caffeine_smoker_title">I smoke (caffeine clears faster)</string>
+    <string name="hormonal_contraception_title">I use hormonal contraception (caffeine clears slower)</string>
     <string name="free_running_schedule_title">Free-running schedule</string>
     <string name="free_running_schedule_description">For alarm-free sleep that drifts later each day (SuperMemo Sleep Chart style). Consistency is scored around your drifting bedtime, not fixed clock time.</string>
     <string name="health_connect_sync_title">Sync with Health Connect</string>

@@ -90,6 +90,8 @@
     <string name="clinician_zip_saved">Пакет для врача сохранён.</string>
     <string name="clinician_zip_failed">Не удалось экспортировать пакет для врача: %1$s</string>
     <string name="sensor_test_entry">Проверить размещение телефона и датчики</string>
+    <string name="caffeine_smoker_title">Я курю (кофеин выводится быстрее)</string>
+    <string name="hormonal_contraception_title">Я использую гормональную контрацепцию (кофеин выводится медленнее)</string>
     <string name="free_running_schedule_title">Свободный ритм сна</string>
     <string name="free_running_schedule_description">Для сна без будильника, который каждый день сдвигается позже (стиль SuperMemo Sleep Chart). Регулярность оценивается вокруг вашего дрейфующего времени отхода ко сну, а не вокруг фиксированного времени.</string>
     <string name="health_connect_sync_title">Синхронизировать с Health Connect</string>

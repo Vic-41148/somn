@@ -14,6 +14,10 @@ import dev.vic41148.somn.core.domain.model.HabitLog
 import dev.vic41148.somn.core.domain.model.RecoveryPlan
 import dev.vic41148.somn.core.domain.model.SleepDebt
 import dev.vic41148.somn.core.domain.model.SleepSession
+import dev.vic41148.somn.core.domain.usecase.CaffeineDose
+import dev.vic41148.somn.core.domain.usecase.CaffeineOutlook
+import dev.vic41148.somn.core.domain.usecase.CaffeinePkUseCase
+import dev.vic41148.somn.core.domain.usecase.CaffeineProfile
 import dev.vic41148.somn.core.domain.usecase.CorrelationReport
 import dev.vic41148.somn.core.domain.usecase.CorrelationUseCase
 import dev.vic41148.somn.core.domain.usecase.ShiftFlag
@@ -68,6 +72,34 @@ class HabitViewModel @Inject constructor(
     val todayLogs: StateFlow<List<HabitLog>> = currentDate
         .flatMapLatest { date -> habitLogRepository.getLogsForDate(date) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /**
+     * 4.12 F15: today's caffeine curve at the typical bedtime (median onset),
+     * null when nothing was logged. Shared by DailyLog and the Home outlook.
+     */
+    val caffeineOutlook: StateFlow<CaffeineOutlook?> = combine(
+        todayLogs,
+        preferencesRepository.caffeineSmoker,
+        preferencesRepository.hormonalContraception,
+        sleepRepository.observeCompletedSessions()
+    ) { logs, smoker, hormonal, sessions ->
+        val zone = java.time.ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val useCase = CaffeinePkUseCase(
+            CaffeineProfile(smoker = smoker, hormonalContraception = hormonal)
+        )
+        val doses = logs.mapNotNull { log ->
+            (log.entry as? HabitEntry.Caffeine)?.let { caffeine ->
+                CaffeineDose(
+                    milligrams = caffeine.mg.toDouble(),
+                    takenAtMillis = today.atTime(caffeine.timeOfDay)
+                        .atZone(zone).toInstant().toEpochMilli()
+                )
+            }
+        }
+        val bedtimeMillis = useCase.typicalBedtimeMillis(sessions, today, zone)
+        useCase.outlook(doses, bedtimeMillis)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     // --- Medication log (ADHD-gated) ---
 

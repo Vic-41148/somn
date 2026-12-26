@@ -375,6 +375,12 @@ class SettingsViewModel @Inject constructor(
         collectInto(preferencesRepository.freeRunningSchedule) { state, enabled ->
             state.copy(freeRunningSchedule = enabled)
         }
+        collectInto(preferencesRepository.caffeineSmoker) { state, enabled ->
+            state.copy(caffeineSmoker = enabled)
+        }
+        collectInto(preferencesRepository.hormonalContraception) { state, enabled ->
+            state.copy(hormonalContraception = enabled)
+        }
     }
 
     /**
@@ -483,6 +489,9 @@ class SettingsViewModel @Inject constructor(
         val healthConnectOptionalGranted: Boolean = false,
         /** 3.7: drift-aware consistency instead of fixed-clock scoring. */
         val freeRunningSchedule: Boolean = false,
+        /** 4.12 D10: caffeine half-life profile inputs (the only two). */
+        val caffeineSmoker: Boolean = false,
+        val hormonalContraception: Boolean = false,
         /** HEALTH-04: completed sessions never written to Health Connect, unsynced or silently dedup-skipped. Only meaningful once healthConnectEnabled is true. */
         val healthConnectUnsyncedCount: Int = 0,
         /** Task 14 (AUDIO-01), off by default. Experimental YAMNet audio classification, gated so it can be A/B'd against the existing ZCR heuristic. Not accuracy-validated (AUDIO-02) or battery-soak-tested (AUDIO-03). */
@@ -1432,6 +1441,14 @@ class SettingsViewModel @Inject constructor(
 
     fun updateFreeRunningSchedule(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.updateFreeRunningSchedule(enabled) }
+    }
+
+    fun updateCaffeineSmoker(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateCaffeineSmoker(enabled) }
+    }
+
+    fun updateHormonalContraception(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateHormonalContraception(enabled) }
     }
 
     // ── YAMNet audio classification (Task 14, AUDIO-01) ─────────────

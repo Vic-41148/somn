@@ -1055,6 +1055,17 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    SettingToggle(
+                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.caffeine_smoker_title),
+                        checked = settings.caffeineSmoker,
+                        onCheckedChange = { viewModel.updateCaffeineSmoker(it) }
+                    )
+                    SettingToggle(
+                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.hormonal_contraception_title),
+                        checked = settings.hormonalContraception,
+                        onCheckedChange = { viewModel.updateHormonalContraception(it) }
+                    )
 
                     if (settings.healthConnectEnabled) {
                         Spacer(modifier = Modifier.height(8.dp))

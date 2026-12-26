@@ -490,6 +490,30 @@ fun HomeScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                // 4.12 F15: caffeine curve at tonight's typical bedtime.
+                val caffeineOutlook by habitViewModel.caffeineOutlook.collectAsState()
+                caffeineOutlook?.let { outlook ->
+                    val belowText = outlook.belowQuarterAtMillis?.let { belowMillis ->
+                        val belowTime = remember(belowMillis, locale, use24h) {
+                            java.time.format.DateTimeFormatter
+                                .ofPattern(if (use24h) "HH:mm" else "h:mm a", locale)
+                                .format(
+                                    java.time.Instant.ofEpochMilli(belowMillis)
+                                        .atZone(java.time.ZoneId.systemDefault())
+                                )
+                        }
+                        stringResource(R.string.caffeine_outlook_below, belowTime)
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(
+                            R.string.caffeine_outlook_line,
+                            kotlin.math.round(outlook.percentOfPeakAtBedtime).toInt()
+                        ) + (belowText?.let { " · $it" } ?: ""),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
 

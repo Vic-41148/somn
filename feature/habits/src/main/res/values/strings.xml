@@ -38,4 +38,6 @@
     <string name="log_stress_level">Log stress level %1$d</string>
     <string name="habit_logged">Habit logged</string>
     <string name="habit_save_failed">Failed to save. Please try again.</string>
+    <string name="caffeine_pk_summary">Estimate at bedtime: %1$d%% of peak caffeine left</string>
+    <string name="caffeine_pk_below_quarter">Below 25%% of peak around %1$s</string>
 </resources>

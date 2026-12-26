@@ -178,6 +178,9 @@ class SomnPreferencesRepository @Inject constructor(
         val FREE_RUNNING_SCHEDULE = booleanPreferencesKey("free_running_schedule")
         /** 4.8: open diary entry start (epoch millis), absent when no diary block is open. */
         val DIARY_START_MILLIS = longPreferencesKey("diary_start_millis")
+        /** 4.12 D10: the only two caffeine-profile inputs (half-life 3.5h / 7.9h). */
+        val CAFFEINE_SMOKER = booleanPreferencesKey("caffeine_smoker")
+        val HORMONAL_CONTRACEPTION = booleanPreferencesKey("hormonal_contraception")
     }
 
     val trackingMode: Flow<dev.vic41148.somn.core.domain.model.TrackingMode> = context.dataStore.data
@@ -839,6 +842,24 @@ class SomnPreferencesRepository @Inject constructor(
             if (millis == null) prefs.remove(PreferencesKeys.DIARY_START_MILLIS)
             else prefs[PreferencesKeys.DIARY_START_MILLIS] = millis
         }
+    }
+
+    /** 4.12 D10: smoker flag for the caffeine half-life model. */
+    val caffeineSmoker: Flow<Boolean> = observeBoolPreference(
+        PreferencesKeys.CAFFEINE_SMOKER, default = false
+    )
+
+    suspend fun updateCaffeineSmoker(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.CAFFEINE_SMOKER] = enabled }
+    }
+
+    /** 4.12 D10: hormonal contraception flag for the caffeine half-life model. */
+    val hormonalContraception: Flow<Boolean> = observeBoolPreference(
+        PreferencesKeys.HORMONAL_CONTRACEPTION, default = false
+    )
+
+    suspend fun updateHormonalContraception(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.HORMONAL_CONTRACEPTION] = enabled }
     }
 
     /** One-shot read for BackupRepository's status transition; never throws on IO error. */
