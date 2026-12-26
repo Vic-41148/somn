@@ -67,11 +67,12 @@ fun ReportsScreen(
     /** Spec §6.6: off hides every score-derived chip and PDF row, raw sleep numbers stay. */
     val showScores by viewModel.showStreaksScores.collectAsState()
     var window by remember { mutableStateOf(ReportWindow.WEEK) }
-    var status by remember { mutableStateOf<String?>(null) }
+    var status by remember { mutableStateOf<ReportStatus?>(null) }
     var generating by remember { mutableStateOf(false) }
     // Captured at composition: the export lambdas below are not composable and cannot
     // read LocalConfiguration themselves.
     val appLocale = LocalConfiguration.current.locales[0]
+    val shareChooserTitle = stringResource(R.string.share_sleep_report)
 
     val report = remember(sessions, window, restModeSince) {
         buildPeriodReport(
@@ -103,7 +104,11 @@ fun ReportsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             SlidingPillSelector(
-                options = listOf("Week", "Month", "Year").map { it.localized() },
+                options = listOf(
+                    stringResource(R.string.week),
+                    stringResource(R.string.month),
+                    stringResource(R.string.report_year)
+                ),
                 selectedIndex = ReportWindow.entries.indexOf(window).coerceAtLeast(0),
                 onSelect = { window = ReportWindow.entries[it] }
             )
@@ -112,13 +117,18 @@ fun ReportsScreen(
             if (summary == null) {
                 SleepCard {
                     Text(
-                        "No nights in this period yet.".localized(),
+                        stringResource(R.string.report_empty_period),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        ("Track sleep. Your ${window.title.lowercase()} appears here. " +
-                            "Reports stay available as long as your data does.").localized(),
+                        stringResource(
+                            when (window) {
+                                ReportWindow.WEEK -> R.string.report_empty_explainer_week
+                                ReportWindow.MONTH -> R.string.report_empty_explainer_month
+                                ReportWindow.YEAR -> R.string.report_empty_explainer_year
+                            }
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -214,10 +224,10 @@ fun ReportsScreen(
                                 } ?: error("Could not open destination")
                             }
                         }.onSuccess {
-                            status = "PDF saved."
+                            status = ReportStatus.Saved
                             generating = false
                         }.onFailure { e ->
-                            status = "The export failed: ${e.message}"
+                            status = ReportStatus.ExportFailed(e.message.orEmpty())
                             generating = false
                         }
                     }
@@ -235,7 +245,13 @@ fun ReportsScreen(
                         },
                         enabled = !generating,
                         modifier = Modifier.weight(1f)
-                    ) { Text(if (generating) "Saving…".localized() else "Save PDF".localized()) }
+                    ) {
+                        Text(
+                            stringResource(
+                                if (generating) R.string.report_saving else R.string.report_save_pdf
+                            )
+                        )
+                    }
                     OutlinedButton(
                         onClick = {
                             scope.launch {
@@ -267,11 +283,11 @@ fun ReportsScreen(
                                                 putExtra(Intent.EXTRA_STREAM, uri)
                                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                             },
-                                            "Share the sleep report"
+                                            shareChooserTitle
                                         )
                                     )
                                 }.onFailure { e ->
-                                    status = "The share failed: ${e.message}"
+                                    status = ReportStatus.ShareFailed(e.message.orEmpty())
                                 }
                             }
                         },
@@ -289,9 +305,26 @@ fun ReportsScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) { Text(stringResource(R.string.clinician_pdf_action)) }
             }
-            status?.let {
-                Text(it.localized(), style = MaterialTheme.typography.bodyMedium)
+            status?.let { currentStatus ->
+                val text = when (currentStatus) {
+                    ReportStatus.Saved -> stringResource(R.string.report_pdf_saved)
+                    is ReportStatus.ExportFailed -> stringResource(
+                        R.string.report_export_failed,
+                        currentStatus.message
+                    )
+                    is ReportStatus.ShareFailed -> stringResource(
+                        R.string.report_share_failed,
+                        currentStatus.message
+                    )
+                }
+                Text(text, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
+}
+
+private sealed interface ReportStatus {
+    data object Saved : ReportStatus
+    data class ExportFailed(val message: String) : ReportStatus
+    data class ShareFailed(val message: String) : ReportStatus
 }

@@ -40,4 +40,15 @@
     <string name="habit_save_failed">Не удалось сохранить. Попробуйте снова.</string>
     <string name="caffeine_pk_summary">Оценка ко времени сна: осталось %1$d%% от пика кофеина</string>
     <string name="caffeine_pk_below_quarter">Ниже 25%% от пика примерно к %1$s</string>
+    <string name="debt_level_none">Нет дефицита</string>
+    <string name="debt_level_mild">Небольшой</string>
+    <string name="debt_level_moderate">Умеренный</string>
+    <string name="debt_level_severe">Выраженный</string>
+    <string name="debt_trend_improving">Снижается</string>
+    <string name="debt_trend_stable">Стабильно</string>
+    <string name="debt_trend_worsening">Растёт</string>
+    <string name="correlation_strength_none">Связи нет</string>
+    <string name="correlation_strength_mild">Слабая связь</string>
+    <string name="correlation_strength_moderate">Умеренная связь</string>
+    <string name="correlation_strength_strong">Сильная связь</string>
 </resources>

@@ -85,4 +85,15 @@
     <string name="sensor_test_sonar_verdict_accel">Используйте отслеживание акселерометром</string>
     <string name="sensor_test_sonar_start">Запустить проверку сонара (90 секунд)</string>
     <string name="sensor_test_advisory">Только подсказка: эта проверка не запускает службу отслеживания и ничего не сохраняет. Размещение, найденное здесь, — то, что сегодня ночью будет измерять на самом деле.</string>
+    <string name="tracking_calibrating_sonar">Калибровка сонара…</string>
+    <string name="tracking_your_sleep">Отслеживание сна</string>
+    <string name="tracking_sonar_baseline_hint">Мы определяем акустический фон в течение 60 секунд. Не двигайтесь…</string>
+    <string name="tracking_sonar_battery_warning">Режим сонара расходует больше батареи</string>
+    <string name="tracking_sonar_active">Сонар включён, бесконтактное измерение</string>
+    <string name="tracking_place_phone_hint">Положите телефон на кровать. Затем расслабьтесь.</string>
+    <string name="tracking_mic_off_session_warning">Микрофон выключен. Звуковые события, храп и анализ дыхания для этого сеанса недоступны.</string>
+    <string name="tracking_epochs_recorded">Записано эпох: %1$d</string>
+    <string name="tracking_live_movement">Движение в реальном времени</string>
+    <string name="tracking_stop_cd">Остановить отслеживание</string>
+    <string name="tracking_wake_up">Проснуться</string>
 </resources>

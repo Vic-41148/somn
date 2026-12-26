@@ -121,7 +121,7 @@ fun TrendsScreen(
             // Metric selector pill (DATA-03): the standardized sliding pill,
 // same as the History range bar.
             SlidingPillSelector(
-                options = metricOptions.map { it.displayName.localized() },
+                options = metricOptions.map { stringResource(trendMetricLabelRes(it)) },
                 selectedIndex = metricOptions.indexOf(metric).coerceAtLeast(0),
                 onSelect = { viewModel.selectMetric(metricOptions[it]) }
             )
@@ -143,7 +143,14 @@ fun TrendsScreen(
                 sessions.map { viewModel.valueFor(it, metric) }.average().toFloat()
             }
             val scaleSuffix = if (metric == TrendMetric.SCORE) " (0-100)" else ""
-            SleepCard(title = stringResource(R.string.trend_chart_title, metric.displayName.localized(), scaleSuffix, nightsLabel(stats?.nights ?: sessions.size))) {
+            SleepCard(
+                title = stringResource(
+                    R.string.trend_chart_title,
+                    stringResource(trendMetricLabelRes(metric)),
+                    scaleSuffix,
+                    nightsLabel(stats?.nights ?: sessions.size)
+                )
+            ) {
                 val points = sessions.map {
                     TrendPoint(it.startTimeMillis, viewModel.valueFor(it, metric))
                 }
@@ -152,7 +159,7 @@ fun TrendsScreen(
                         startMillis = run.startMillis,
                         endMillis = run.endMillis,
                         color = run.phase.toBandColor(),
-                        label = run.phase.displayName.localized()
+                        label = stringResource(cyclePhaseLabelRes(run.phase))
                     )
                 } + if (metric == TrendMetric.DEEP_PERCENT && deepTarget != null) {
                     // Age-calibrated deep-sleep window, the same target±5% band that
@@ -217,7 +224,7 @@ fun TrendsScreen(
                         row.forEach { metric ->
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = metric.displayName.localized(),
+                                    text = stringResource(trendMetricLabelRes(metric)),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -344,7 +351,7 @@ private fun CyclePhaseLegend() {
         title = stringResource(R.string.cycle_phase),
         entries = MenstrualCyclePhase.entries.map { phase ->
             phase.toBandColor().copy(alpha = 1f) to
-                "${phase.displayName.localized()} · ${phase.sleepImpact.localized()}"
+                "${stringResource(cyclePhaseLabelRes(phase))} · ${stringResource(cyclePhaseImpactRes(phase))}"
         }
     )
 }
