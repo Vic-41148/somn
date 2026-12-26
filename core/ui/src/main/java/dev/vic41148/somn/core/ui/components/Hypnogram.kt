@@ -1,5 +1,6 @@
 package dev.vic41148.somn.core.ui.components
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -35,6 +37,9 @@ import dev.vic41148.somn.core.ui.theme.StageAwake
 import dev.vic41148.somn.core.ui.theme.StageDeep
 import dev.vic41148.somn.core.ui.theme.StageLight
 import dev.vic41148.somn.core.ui.theme.StageRem
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 /** 4.10: minimum horizontal space one epoch gets in the scrollable chart. */
 internal const val MIN_EPOCH_WIDTH_DP = 4f
@@ -61,22 +66,44 @@ internal fun audioEventEpochIndex(
     return index.takeIf { it in 0 until epochCount }
 }
 
-/** (fraction across the chart, "HH:00" label) at each epoch sitting on an hour boundary. */
+/**
+ * (fraction across the chart, clock label) at every whole-hour boundary falling
+ * inside [startMillis, startMillis + epochCount * epochSeconds * 1000). Works
+ * regardless of what second the session started on and handles DST cleanly.
+ */
 internal fun hypnogramHourLabels(
     startMillis: Long,
     epochCount: Int,
     zone: java.time.ZoneId,
-    epochSeconds: Int = 30
+    epochSeconds: Int = 30,
+    use24h: Boolean = true
 ): List<Pair<Float, String>> {
-    if (epochCount <= 0) return emptyList()
+    if (epochCount <= 0 || epochSeconds <= 0) return emptyList()
+    val totalMillis = epochCount.toLong() * epochSeconds * 1000L
+    val endMillis = startMillis + totalMillis
+    val startZoned = Instant.ofEpochMilli(startMillis).atZone(zone)
+    val truncated = startZoned.truncatedTo(ChronoUnit.HOURS)
+    var cursor = if (truncated.toInstant().toEpochMilli() == startMillis) {
+        truncated
+    } else {
+        truncated.plusHours(1)
+    }
     val labels = mutableListOf<Pair<Float, String>>()
-    for (index in 0 until epochCount) {
-        val instant = java.time.Instant.ofEpochMilli(startMillis + index * epochSeconds * 1000L)
-        val local = instant.atZone(zone)
-        if (local.minute == 0 && local.second == 0) {
-            labels += (index.toFloat() / epochCount) to
-                String.format("%02d:00", local.hour)
+    while (true) {
+        val boundaryMillis = cursor.toInstant().toEpochMilli()
+        if (boundaryMillis >= endMillis) break
+        val fraction = ((boundaryMillis - startMillis).toDouble() / totalMillis.toDouble())
+            .toFloat().coerceIn(0f, 1f)
+        val label = if (use24h) {
+            String.format(Locale.US, "%02d:00", cursor.hour)
+        } else {
+            val h12 = cursor.hour % 12
+            val displayHour = if (h12 == 0) 12 else h12
+            val suffix = if (cursor.hour < 12) "a" else "p"
+            "$displayHour$suffix"
         }
+        labels += fraction to label
+        cursor = cursor.plusHours(1)
     }
     return labels
 }
@@ -98,11 +125,12 @@ internal fun hypnogramRunXPx(
  * Visual timeline of sleep stages across the night (hypnogram).
  * Renders as stacked colored bars showing the progression of stages.
  *
- * 4.10: horizontally scrollable at a minimum of 4dp per epoch with the stage
- * labels pinned in a fixed left column, hour gridlines/labels when
- * [startTimeMillis] is known, and a 20dp audio-event marker strip below the
- * chart (marker colors deliberately unlike the AWAKE red). Without a start
- * time the chart renders exactly as before, just scrollable when long.
+ * Compact mode ([scrollable] = false, default) renders a full-night fit-to-width
+ * overview suitable for small preview cards like HomeScreen's 56dp preview.
+ * Scrollable mode ([scrollable] = true, used by [HypnogramWithTable]) renders
+ * a pinned Y stage-label column, horizontally scrollable canvas at >= 4dp/epoch,
+ * hour gridlines/labels when [startTimeMillis] is known, and a 20dp audio-event
+ * marker strip below the chart.
  */
 @Composable
 fun Hypnogram(
@@ -111,13 +139,26 @@ fun Hypnogram(
     height: Dp = 120.dp,
     audioEvents: List<dev.vic41148.somn.core.domain.model.AudioEvent> = emptyList(),
     startTimeMillis: Long? = null,
-    zone: java.time.ZoneId = java.time.ZoneId.systemDefault()
+    zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    scrollable: Boolean = false,
+    use24h: Boolean = true
 ) {
     if (stages.isEmpty()) return
 
     // Canvas bars never inherit RTL mirroring, flip run order explicitly so the night
     // still reads start-to-end in the layout direction.
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    if (!scrollable) {
+        Canvas(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(height)
+        ) {
+            drawStageRuns(stages, rtl)
+        }
+        return
+    }
+
     val scrollState = androidx.compose.foundation.rememberScrollState()
     val gridColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
     val stripTrackColor = MaterialTheme.colorScheme.surfaceVariant
@@ -129,8 +170,8 @@ fun Hypnogram(
         )
     }
     val fallbackMarkerColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val hourLabels = remember(startTimeMillis, stages.size, zone) {
-        startTimeMillis?.let { hypnogramHourLabels(it, stages.size, zone) }.orEmpty()
+    val hourLabels = remember(startTimeMillis, stages.size, zone, use24h) {
+        startTimeMillis?.let { hypnogramHourLabels(it, stages.size, zone, use24h = use24h) }.orEmpty()
     }
 
     Row(modifier = modifier.fillMaxWidth()) {
@@ -167,9 +208,6 @@ fun Hypnogram(
                             .fillMaxWidth()
                             .height(height)
                     ) {
-                        val barWidth = size.width / stages.size
-                        val stageHeight = size.height / 4f  // 4 stage levels
-
                         // Hour gridlines under the runs.
                         hourLabels.forEach { (fraction, _) ->
                             val x = if (rtl) size.width * (1f - fraction) else size.width * fraction
@@ -179,37 +217,7 @@ fun Hypnogram(
                                 end = Offset(x, size.height)
                             )
                         }
-
-                        // A full night is ~960 30s epochs, but stages run in multi-minute streaks,
-                        // merging consecutive same-stage epochs into one rect per run cuts draw
-                        // calls by an order of magnitude with identical output, since adjacent
-                        // same-stage bars already share the same y/height and abut at their x
-                        // boundary.
-                        var runStart = 0
-                        while (runStart < stages.size) {
-                            val stage = stages[runStart]
-                            var runEnd = runStart
-                            while (runEnd + 1 < stages.size && stages[runEnd + 1] == stage) runEnd++
-
-                            val yOffset = when (stage) {
-                                SleepStage.AWAKE -> 0f
-                                SleepStage.REM -> stageHeight
-                                SleepStage.LIGHT -> stageHeight * 2
-                                SleepStage.DEEP -> stageHeight * 3
-                                SleepStage.UNKNOWN -> stageHeight * 2
-                            }
-                            val barHeight = size.height - yOffset
-
-                            val runWidth = (runEnd - runStart + 1) * barWidth + 1f
-                            val x = hypnogramRunXPx(runStart, runEnd, stages.size, size.width, rtl)
-                            drawRect(
-                                color = stage.toColor(),
-                                topLeft = Offset(x = x, y = yOffset),
-                                size = Size(width = runWidth, height = barHeight)
-                            )
-
-                            runStart = runEnd + 1
-                        }
+                        drawStageRuns(stages, rtl)
                     }
                     if (hourLabels.isNotEmpty()) {
                         Box(
@@ -217,18 +225,20 @@ fun Hypnogram(
                                 .fillMaxWidth()
                                 .height(18.dp)
                         ) {
+                            val maxOffset = (contentWidthDp - 34f).coerceAtLeast(0f)
                             hourLabels.forEach { (fraction, label) ->
                                 val xDp = if (rtl) {
                                     contentWidthDp * (1f - fraction)
                                 } else {
                                     contentWidthDp * fraction
                                 }
+                                val clampedX = (xDp - 14f).coerceIn(0f, maxOffset)
                                 Text(
                                     text = label,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
-                                    modifier = Modifier.offset(x = (xDp - 14f).dp)
+                                    modifier = Modifier.offset(x = clampedX.dp)
                                 )
                             }
                         }
@@ -265,6 +275,38 @@ fun Hypnogram(
                 }
             }
         }
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawStageRuns(
+    stages: List<SleepStage>,
+    rtl: Boolean
+) {
+    val barWidth = size.width / stages.size
+    val stageHeight = size.height / 4f  // 4 stage levels
+    // Merge consecutive same-stage epochs into one rect per run.
+    var runStart = 0
+    while (runStart < stages.size) {
+        val stage = stages[runStart]
+        var runEnd = runStart
+        while (runEnd + 1 < stages.size && stages[runEnd + 1] == stage) runEnd++
+
+        val yOffset = when (stage) {
+            SleepStage.AWAKE -> 0f
+            SleepStage.REM -> stageHeight
+            SleepStage.LIGHT -> stageHeight * 2
+            SleepStage.DEEP -> stageHeight * 3
+            SleepStage.UNKNOWN -> stageHeight * 2
+        }
+        val barHeight = size.height - yOffset
+        val runWidth = (runEnd - runStart + 1) * barWidth + 1f
+        val x = hypnogramRunXPx(runStart, runEnd, stages.size, size.width, rtl)
+        drawRect(
+            color = stage.toColor(),
+            topLeft = Offset(x = x, y = yOffset),
+            size = Size(width = runWidth, height = barHeight)
+        )
+        runStart = runEnd + 1
     }
 }
 
@@ -313,13 +355,16 @@ fun HypnogramWithTable(
         if (showTable) {
             StageRunsTable(runs = runs, epochSeconds = epochSeconds)
         } else {
+            val use24h = DateFormat.is24HourFormat(LocalContext.current)
             Hypnogram(
                 stages = stages,
                 modifier = Modifier.semantics { contentDescription = summary },
                 height = height,
                 audioEvents = audioEvents,
                 startTimeMillis = startTimeMillis,
-                zone = zone
+                zone = zone,
+                scrollable = true,
+                use24h = use24h
             )
         }
     }

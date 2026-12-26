@@ -53,6 +53,31 @@ class HypnogramLayoutTest {
     }
 
     @Test
+    fun hourLabelsStillEmitWhenSessionStartsOffMinuteBoundary() {
+        val zone = ZoneId.of("UTC")
+        // Non-zero seconds (23:14:17): epochs land at :17 and :47 all night.
+        val start = java.time.Instant.parse("2026-01-05T23:14:17Z").toEpochMilli()
+
+        val labels = hypnogramHourLabels(start, epochCount = 960, zone = zone)
+
+        assertEquals(8, labels.size)
+        assertEquals("00:00", labels.first().second)
+        assertEquals("07:00", labels.last().second)
+        assertTrue(labels.first().first > 0f && labels.first().first < 0.2f)
+    }
+
+    @Test
+    fun hourLabelsFormat12HourWhenRequested() {
+        val zone = ZoneId.of("UTC")
+        val start = java.time.Instant.parse("2026-01-05T23:14:17Z").toEpochMilli()
+
+        val labels = hypnogramHourLabels(start, epochCount = 480, zone = zone, use24h = false)
+
+        assertEquals("12a", labels.first().second)
+        assertEquals("1a", labels[1].second)
+    }
+
+    @Test
     fun runXDiffersByLayoutDirection() {
         // Run covering epochs 0..9 of 100 across 1000px.
         assertEquals(0f, hypnogramRunXPx(0, 9, 100, 1000f, rtl = false), 0.01f)

@@ -95,4 +95,41 @@ class EveningAnchoredProjectionTest {
             bars.map { it.date }
         )
     }
+
+    @Test
+    fun postMidnightStartAnchorsToPreviousEveningDate() {
+        val oneAm = LocalDateTime.of(2026, 1, 6, 1, 0)
+            .atZone(utc).toInstant().toEpochMilli()
+        val elevenPm = LocalDateTime.of(2026, 1, 6, 23, 0)
+            .atZone(utc).toInstant().toEpochMilli()
+
+        assertEquals(LocalDate.of(2026, 1, 5), eveningAnchorDate(oneAm, utc))
+        assertEquals(LocalDate.of(2026, 1, 6), eveningAnchorDate(elevenPm, utc))
+    }
+
+    @Test
+    fun dstFallBackWindowUsesActual25HourLength() {
+        val ny = ZoneId.of("America/New_York")
+        // 2026-11-01 is US fall-back day (25h from Oct 31 18:00 to Nov 1 18:00).
+        val startMillis = LocalDateTime.of(2026, 10, 31, 23, 0).atZone(ny).toInstant().toEpochMilli()
+        val endMillis = LocalDateTime.of(2026, 11, 1, 7, 0).atZone(ny).toInstant().toEpochMilli()
+        val night = SleepSession(
+            id = 7L,
+            startTimeMillis = startMillis,
+            endTimeMillis = endMillis,
+            sleepDurationMinutes = 540,
+            isCompleted = true,
+            sessionType = SessionType.MAIN_SLEEP
+        )
+
+        val bars = eveningAnchoredBars(
+            sessions = listOf(night),
+            zone = ny,
+            anchorDate = LocalDate.of(2026, 10, 31),
+            dayCount = 1
+        )
+        val bar = bars.single()
+        assertEquals(1500f, bar.windowMinutes, 0.01f)
+        assertTrue(bar.endMinute / bar.windowMinutes <= 1f)
+    }
 }

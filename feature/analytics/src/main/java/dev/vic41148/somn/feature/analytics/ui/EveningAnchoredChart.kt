@@ -35,8 +35,18 @@ internal data class EveningBar(
     val startMinute: Float,
     val endMinute: Float,
     val sessionId: Long,
-    val isNap: Boolean
+    val isNap: Boolean,
+    val windowMinutes: Float = 1440f
 )
+
+/**
+ * Evening window date for a timestamp: anything before 18:00 local time belongs
+ * to the previous calendar day's 18:00-to-18:00 evening window.
+ */
+internal fun eveningAnchorDate(startMillis: Long, zone: ZoneId): LocalDate {
+    val local = java.time.Instant.ofEpochMilli(startMillis).atZone(zone)
+    return if (local.hour < 18) local.toLocalDate().minusDays(1) else local.toLocalDate()
+}
 
 /**
  * Projects sessions onto [dayCount] evening-anchored rows ending at
@@ -56,6 +66,7 @@ internal fun eveningAnchoredBars(
         val date = anchorDate.minusDays(daysBack.toLong())
         val windowStartMillis = date.atTime(18, 0).atZone(zone).toInstant().toEpochMilli()
         val windowEndMillis = date.plusDays(1).atTime(18, 0).atZone(zone).toInstant().toEpochMilli()
+        val windowMinutes = ((windowEndMillis - windowStartMillis) / 60_000f).coerceAtLeast(1f)
         completed.mapNotNull { session ->
             val overlapStart = maxOf(session.startTimeMillis, windowStartMillis)
             val overlapEnd = minOf(session.endTimeMillis, windowEndMillis)
@@ -67,7 +78,8 @@ internal fun eveningAnchoredBars(
                     startMinute = (overlapStart - windowStartMillis) / 60_000f,
                     endMinute = (overlapEnd - windowStartMillis) / 60_000f,
                     sessionId = session.id,
-                    isNap = session.sessionType == SessionType.NAP
+                    isNap = session.sessionType == SessionType.NAP,
+                    windowMinutes = windowMinutes
                 )
             }
         }
@@ -88,9 +100,8 @@ fun EveningAnchoredCard(
     val zone = remember { ZoneId.systemDefault() }
     val anchorDate = remember(sessions) {
         sessions.maxByOrNull { it.startTimeMillis }
-            ?.let {
-                java.time.Instant.ofEpochMilli(it.startTimeMillis).atZone(zone).toLocalDate()
-            } ?: LocalDate.now(zone)
+            ?.let { eveningAnchorDate(it.startTimeMillis, zone) }
+            ?: eveningAnchorDate(System.currentTimeMillis(), zone)
     }
     val bars = remember(sessions, anchorDate) {
         eveningAnchoredBars(sessions, zone, anchorDate, dayCount = 14)
@@ -128,8 +139,8 @@ fun EveningAnchoredCard(
                             anchorDate.minusDays(13).toEpochDay()
                         if (rowIndex !in 0 until rowCount) return@forEach
                         val top = rowIndex.toFloat() * rowHeightPx
-                        val startFraction = bar.startMinute / 1440f
-                        val endFraction = bar.endMinute / 1440f
+                        val startFraction = (bar.startMinute / bar.windowMinutes).coerceIn(0f, 1f)
+                        val endFraction = (bar.endMinute / bar.windowMinutes).coerceIn(0f, 1f)
                         val left = if (rtl) size.width * (1f - endFraction) else size.width * startFraction
                         val width = ((endFraction - startFraction) * size.width).coerceAtLeast(2f)
                         val barHeight = rowHeightPx * if (bar.isNap) 0.5f else 0.75f
