@@ -697,6 +697,17 @@ fun SettingsScreen(
             // Sleep-talk recording retention. These clips are the most sensitive thing the app
             // stores, so the retention window is surfaced here rather than buried in a backup screen.
             if (showSleepTalk) SettingSection(title = "Sleep-Talk Recordings") {
+                    SettingToggle(
+                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.record_talk_anomaly_title),
+                        checked = settings.recordTalkAnomalyClips,
+                        onCheckedChange = { viewModel.updateRecordTalkAnomalyClips(it) }
+                    )
+                    Text(
+                        text = stringResource(dev.vic41148.somn.feature.settings.R.string.record_talk_anomaly_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
                     val retentionDays = settings.clipRetentionDays
                     Text(
                         text = "Somn saves a short audio clip when it detects you talking in your sleep. " +

@@ -506,10 +506,9 @@ class SleepTrackingService : Service() {
                             yamnetClassifier = classifier
                         }
                         AudioEventClassifier(
-                            yamnetClassify = { pcm ->
-                                synchronized(yamnetLock) {
-                                    yamnetClassifier?.classify(pcm)
-                                }
+                            yamnetClassifyDetailed = { pcm ->
+                                val classifier = synchronized(yamnetLock) { yamnetClassifier }
+                                classifier?.classifyDetailed(pcm)
                             },
                             sensitivityOffsetDb = micSensitivityOffset
                         )
@@ -728,22 +727,31 @@ class SleepTrackingService : Service() {
             } else {
             // Persist a playable WAV clip for every event type (not just talk) - the session
             // detail audio player replays snore, cough, talk and anomaly clips from these files.
-            val clipDirName = when (event.type) {
-                dev.vic41148.somn.core.domain.model.AudioEventType.TALK -> "sleep_talk"
-                dev.vic41148.somn.core.domain.model.AudioEventType.SNORE -> "sleep_snore"
-                dev.vic41148.somn.core.domain.model.AudioEventType.COUGH -> "sleep_cough"
-                else -> "sleep_events"
+            val saveTalkAnomalyClips = runCatching {
+                preferencesRepository.recordTalkAnomalyClips.first()
+            }.getOrDefault(false)
+            val isSensitiveAudio = event.type == dev.vic41148.somn.core.domain.model.AudioEventType.TALK ||
+                event.type == dev.vic41148.somn.core.domain.model.AudioEventType.ANOMALY
+            val shouldSaveClip = !isSensitiveAudio || saveTalkAnomalyClips
+            val clipPath = if (shouldSaveClip) {
+                val clipDirName = when (event.type) {
+                    dev.vic41148.somn.core.domain.model.AudioEventType.TALK -> "sleep_talk"
+                    dev.vic41148.somn.core.domain.model.AudioEventType.SNORE -> "sleep_snore"
+                    dev.vic41148.somn.core.domain.model.AudioEventType.COUGH -> "sleep_cough"
+                    else -> "sleep_events"
+                }
+                val dir = java.io.File(filesDir, clipDirName)
+                if (!dir.exists()) dir.mkdirs()
+                audioClipStore.writeClip(
+                    dir,
+                    "${event.type.name.lowercase()}_${sessionId}_${event.timestampMillis}.wav",
+                    encodeWavBytes(rawBuffer, AudioCollector.SAMPLE_RATE)
+                ).absolutePath
+            } else {
+                null
             }
-            val dir = java.io.File(filesDir, clipDirName)
-            if (!dir.exists()) dir.mkdirs()
-            // Sealed at rest (.enc), legacy plaintext clips keep working until retention prunes them.
-            val wavFile = audioClipStore.writeClip(
-                dir,
-                "${event.type.name.lowercase()}_${sessionId}_${event.timestampMillis}.wav",
-                encodeWavBytes(rawBuffer, AudioCollector.SAMPLE_RATE)
-            )
             kotlinx.coroutines.withContext(Dispatchers.IO) {
-                event = event.copy(clipPath = wavFile.absolutePath)
+                event = event.copy(clipPath = clipPath)
                 sleepRepository.insertAudioEvent(event)
             }
             if (event.type == dev.vic41148.somn.core.domain.model.AudioEventType.SNORE && snoreNudgeEnabled) {

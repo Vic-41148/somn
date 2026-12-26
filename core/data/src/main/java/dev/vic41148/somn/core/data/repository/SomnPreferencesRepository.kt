@@ -190,6 +190,8 @@ class SomnPreferencesRepository @Inject constructor(
         val PHONE_PLACEMENT = stringPreferencesKey("phone_placement")
         /** 3.5 (#41): user mic sensitivity offset in dB (-12..+12, UI slider -6..+6). */
         val MIC_SENSITIVITY_OFFSET_DB = floatPreferencesKey("mic_sensitivity_offset_db")
+        /** 4.3 (S5): opt-in WAV clip saving for TALK/ANOMALY events (default off; metadata only). */
+        val RECORD_TALK_ANOMALY_CLIPS = booleanPreferencesKey("record_talk_anomaly_clips")
     }
 
     val trackingMode: Flow<dev.vic41148.somn.core.domain.model.TrackingMode> = context.dataStore.data
@@ -464,6 +466,15 @@ class SomnPreferencesRepository @Inject constructor(
     suspend fun updateMicSensitivityOffsetDb(offsetDb: Float) {
         val clamped = offsetDb.coerceIn(-12f, 12f)
         context.dataStore.edit { it[PreferencesKeys.MIC_SENSITIVITY_OFFSET_DB] = clamped }
+    }
+
+    /** 4.3 (S5): save WAV clips for TALK/ANOMALY events (default false: metadata only). */
+    val recordTalkAnomalyClips: Flow<Boolean> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { it[PreferencesKeys.RECORD_TALK_ANOMALY_CLIPS] ?: false }
+
+    suspend fun updateRecordTalkAnomalyClips(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.RECORD_TALK_ANOMALY_CLIPS] = enabled }
     }
 
     /** R2: Rest Mode boundary, null when off. Set = now, clear = remove the key. */

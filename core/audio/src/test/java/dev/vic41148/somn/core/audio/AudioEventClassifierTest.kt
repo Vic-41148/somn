@@ -163,4 +163,32 @@ class AudioEventClassifierTest {
         assertEquals(1, sensitiveEvents.size)
         assertEquals(0, strictEvents.size)
     }
+
+    @Test
+    fun `yamnet DEVICE_NOISE blocks ZCR fallback from reclassifying as SNORE and persists metadata`() {
+        val c = AudioEventClassifier(
+            yamnetClassifyDetailed = {
+                YamnetInferenceResult(
+                    type = AudioEventType.DEVICE_NOISE,
+                    confidence = 0.87f,
+                    snoreProbability = 0.04f,
+                    rawLabel = "Mechanical fan"
+                )
+            }
+        )
+        val lowZcrBurst = toneWithAmp(150.0, 0.5)
+        val emitted = mutableListOf<dev.vic41148.somn.core.domain.model.AudioEvent>()
+        for (i in 0 until 6) {
+            val buf = if (i < 2) lowZcrBurst else quietBuffer()
+            c.processBuffer(buf, sessionId = 1, timestampMillis = i * 1000L)?.let {
+                emitted += it.first
+            }
+        }
+        assertEquals(1, emitted.size)
+        val event = emitted.single()
+        assertEquals(AudioEventType.DEVICE_NOISE, event.type)
+        assertEquals(0.87f, event.confidence!!, 0.0001f)
+        assertEquals(0.04f, event.snoreProbability!!, 0.0001f)
+        assertEquals("Mechanical fan", event.rawLabel)
+    }
 }

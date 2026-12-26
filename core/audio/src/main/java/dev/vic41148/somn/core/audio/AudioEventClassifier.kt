@@ -20,7 +20,8 @@ import kotlin.math.sqrt
 class AudioEventClassifier(
     private val yamnetClassify: ((ShortArray) -> AudioEventType?)? = null,
     sensitivityOffsetDb: Float = 0f,
-    private val noiseFloor: AdaptiveNoiseFloor = AdaptiveNoiseFloor()
+    private val noiseFloor: AdaptiveNoiseFloor = AdaptiveNoiseFloor(),
+    private val yamnetClassifyDetailed: ((ShortArray) -> YamnetInferenceResult?)? = null
 ) {
 
     companion object {
@@ -140,7 +141,12 @@ class AudioEventClassifier(
         val outBuffer = currentBuffer.copyOf(bufferedSampleCount)
         val activeDurationSec = computeActiveDurationSeconds(outBuffer)
 
-        val type = yamnetClassify?.invoke(outBuffer) ?: when {
+        val yamnetResult = yamnetClassifyDetailed?.invoke(outBuffer)
+        val yamnetType = yamnetResult?.type ?: yamnetClassify?.invoke(outBuffer)
+        val type = when {
+            // F02: DEVICE_NOISE from YAMNet never falls back to ZCR SNORE.
+            yamnetType == AudioEventType.DEVICE_NOISE -> AudioEventType.DEVICE_NOISE
+            yamnetType != null -> yamnetType
             activeDurationSec in 0.05..0.8 && maxZcr < 1500 -> AudioEventType.COUGH
             maxZcr > 2000 || avgZcr > 1000 -> AudioEventType.TALK
             else -> AudioEventType.SNORE
@@ -151,7 +157,10 @@ class AudioEventClassifier(
             timestampMillis = eventStartTime,
             durationSeconds = max(1, durationSec.toInt()),
             type = type,
-            intensityDecibels = maxIntensity
+            intensityDecibels = maxIntensity,
+            confidence = yamnetResult?.confidence,
+            snoreProbability = yamnetResult?.snoreProbability,
+            rawLabel = yamnetResult?.rawLabel
         )
 
         val peakOverFloor = maxDbOverFloor

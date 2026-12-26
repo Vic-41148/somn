@@ -157,4 +157,6 @@
     <string name="mic_sensitivity_title">Microphone sensitivity</string>
     <string name="mic_sensitivity_body">Higher values catch quieter sounds; lower values ignore more room noise. Applies to new nights.</string>
     <string name="mic_sensitivity_value">%1$s dB</string>
+    <string name="record_talk_anomaly_title">Save talk &amp; anomaly clips</string>
+    <string name="record_talk_anomaly_body">Off by default for privacy. When off, only event metadata and timestamps are kept for speech and unusual sounds.</string>
 </resources>

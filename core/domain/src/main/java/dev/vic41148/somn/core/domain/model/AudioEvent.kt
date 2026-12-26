@@ -1,7 +1,7 @@
 package dev.vic41148.somn.core.domain.model
 
 enum class AudioEventType {
-    SNORE, COUGH, TALK, ANOMALY
+    SNORE, COUGH, SNEEZE, TALK, BREATHING, MOVEMENT, AMBIENT, DEVICE_NOISE, ANOMALY
 }
 
 data class AudioEvent(

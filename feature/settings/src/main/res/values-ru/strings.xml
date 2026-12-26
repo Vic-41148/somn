@@ -155,4 +155,6 @@
     <string name="mic_sensitivity_title">Чувствительность микрофона</string>
     <string name="mic_sensitivity_body">Более высокие значения ловят более тихие звуки; более низкие игнорируют больше фонового шума. Применяется к новым ночам.</string>
     <string name="mic_sensitivity_value">%1$s дБ</string>
+    <string name="record_talk_anomaly_title">Сохранять записи речи и необычных звуков</string>
+    <string name="record_talk_anomaly_body">По умолчанию выключено для приватности. Когда выключено, сохраняются только время и метаданные события.</string>
 </resources>

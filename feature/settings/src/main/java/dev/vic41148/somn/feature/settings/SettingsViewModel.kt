@@ -393,6 +393,9 @@ class SettingsViewModel @Inject constructor(
         collectInto(preferencesRepository.micSensitivityOffsetDb) { state, offset ->
             state.copy(micSensitivityOffsetDb = offset)
         }
+        collectInto(preferencesRepository.recordTalkAnomalyClips) { state, enabled ->
+            state.copy(recordTalkAnomalyClips = enabled)
+        }
     }
 
     /**
@@ -440,6 +443,8 @@ class SettingsViewModel @Inject constructor(
             dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS,
         /** 3.5 (#41): mic sensitivity offset in dB (-6..+6 slider, default 0). */
         val micSensitivityOffsetDb: Float = 0f,
+        /** 4.3 (S5): opt-in WAV clip saving for TALK/ANOMALY events (default false). */
+        val recordTalkAnomalyClips: Boolean = false,
         /** Dock bubble pops on touch instead of only after a press-and-hold. */
         val dockBubbleOnPress: Boolean = true,
         /** THEME-01: whether Material You tints the app from the wallpaper on Android 12+. */
@@ -722,6 +727,10 @@ class SettingsViewModel @Inject constructor(
 
     fun updateMicSensitivityOffsetDb(offsetDb: Float) {
         viewModelScope.launch { preferencesRepository.updateMicSensitivityOffsetDb(offsetDb) }
+    }
+
+    fun updateRecordTalkAnomalyClips(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateRecordTalkAnomalyClips(enabled) }
     }
 
     fun updateDockBubbleOnPress(enabled: Boolean) {
