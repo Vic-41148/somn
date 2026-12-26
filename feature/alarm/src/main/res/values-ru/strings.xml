@@ -19,4 +19,11 @@
  <string name="fsi_banner_text">Полноэкранные уведомления отключены. На заблокированном экране будильник может появиться только как баннер.</string>
  <string name="fsi_open_settings">Открыть настройки</string>
  <string name="fsi_not_now">Не сейчас</string>
+ <string name="missed_alarm_week_one">1 пропущенный будильник за неделю</string>
+ <string name="missed_alarms_week">Пропущено будильников за неделю: %1$d</string>
+ <string name="alarm_event_fired">Сработал</string>
+ <string name="alarm_event_snoozed">Отложен</string>
+ <string name="alarm_event_dismissed">Отключён</string>
+ <string name="alarm_event_confirmed_awake">Пробуждение подтверждено</string>
+ <string name="alarm_event_missed">Пропущен</string>
 </resources>
