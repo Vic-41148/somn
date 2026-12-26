@@ -66,6 +66,7 @@ import dev.vic41148.somn.core.domain.model.SleepSession
 import dev.vic41148.somn.core.domain.usecase.ReadinessResult
 import dev.vic41148.somn.core.domain.usecase.assessReadiness
 import dev.vic41148.somn.core.domain.usecase.buildOutlook
+import dev.vic41148.somn.core.domain.usecase.TonightNeedUseCase
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import android.text.format.DateFormat
@@ -197,6 +198,18 @@ fun HomeScreen(
             locale = locale
         )
     }
+    // 4.12 F14: tonight's target estimate (personal need + debt plan - today's
+    // naps - oversleep risk), labelled as an estimate wherever it shows.
+    val targetSleepMinutes by viewModel.targetSleepMinutes.collectAsState()
+    val tonightNeedUseCase = remember { TonightNeedUseCase() }
+    val tonightNeed = remember(recentSessions, recoveryPlan, targetSleepMinutes) {
+        tonightNeedUseCase.tonightNeed(
+            sessions = recentSessions,
+            personalNeedMinutes = targetSleepMinutes,
+            debtPlanExtraMinutes = recoveryPlan?.additionalMinutesPerNight ?: 0
+        )
+    }
+
     // 7-day rollup for the rings, the same math the History header uses, so the numbers agree.
     val weekSummary = remember(recentSessions) {
         val cutoff = System.currentTimeMillis() - 7 * 24 * 60 * 60 * 1000L
@@ -467,6 +480,15 @@ fun HomeScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(
+                        R.string.tonight_need_estimate,
+                        trackingDuration(tonightNeed.targetMinutes)
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

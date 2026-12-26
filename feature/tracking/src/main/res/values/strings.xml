@@ -43,6 +43,7 @@
     <string name="notes_optional">Notes (optional)</string>
     <string name="how_was_your_night">How was your night?</string>
     <string name="done">Done</string>
+    <string name="tonight_need_estimate">Tonight\'s target (estimate): %1$s</string>
     <string name="diary_title">Diary mode</string>
     <string name="diary_description">No sensors tonight: tap Start at bedtime and Stop on waking, then note how the night felt. Diary nights count toward sleep debt and readiness by duration; stage and audio baselines ignore them.</string>
     <string name="diary_start">Start diary entry</string>

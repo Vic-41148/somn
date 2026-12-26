@@ -43,6 +43,7 @@
     <string name="notes_optional">Заметки (необязательно)</string>
     <string name="how_was_your_night">Как прошла ночь?</string>
     <string name="done">Готово</string>
+    <string name="tonight_need_estimate">Цель на ночь (оценка): %1$s</string>
     <string name="diary_title">Режим дневника</string>
     <string name="diary_description">Сегодня ночью без датчиков: нажмите «Начать» перед сном и «Остановить» после пробуждения, затем отметьте, как прошла ночь. Дневниковые ночи учитываются в дефиците сна и готовности по длительности; стадии и аудиобазовые показатели их игнорируют.</string>
     <string name="diary_start">Начать дневниковую запись</string>

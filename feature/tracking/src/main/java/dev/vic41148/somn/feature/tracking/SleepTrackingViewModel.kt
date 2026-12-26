@@ -79,6 +79,11 @@ class SleepTrackingViewModel @Inject constructor(
     val trackingMode: StateFlow<TrackingMode> = preferencesRepository.trackingMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TrackingMode.ACCELEROMETER)
 
+    /** 4.12 F14: personal sleep target in minutes (profile goal, 8h fallback). */
+    val targetSleepMinutes: StateFlow<Int> = userProfileRepository.observeProfile()
+        .map { ((it?.targetSleepHours ?: 8.0f) * 60).toInt() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 480)
+
     private val _lastSession = MutableStateFlow<SleepSession?>(null)
     val lastSession: StateFlow<SleepSession?> = _lastSession.asStateFlow()
 
