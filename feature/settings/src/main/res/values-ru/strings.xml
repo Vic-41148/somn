@@ -124,4 +124,25 @@
     <string name="import_warning_repeated_headers">Пропущено повторяющихся строк заголовка в файле: %1$d (это нормально для экспортов Sleep as Android).</string>
     <string name="import_warnings_title">Предупреждения импорта</string>
     <string name="import_warnings_ok">Готово</string>
+    <string name="smart_wake_section_title">Умный будильник</string>
+    <string name="smart_wake_enabled_title">Будить мягко заранее</string>
+    <string name="smart_wake_enabled_body">Во время отслеживания Somn может разбудить вас в фазе лёгкого сна в пределах окна будильника. Выключите, чтобы звонить только в заданное время.</string>
+    <string name="smart_wake_sensitivity_title">Чувствительность умного будильника</string>
+    <string name="smart_wake_min_any">Мин. движение: любой лёгкий сон</string>
+    <string name="smart_wake_min_value">Мин. движение: %1$s м/с²</string>
+    <string name="smart_wake_sensitivity_body">Минимальное среднее движение за 30 секунд для раннего пробуждения в окне. Резкий подъём или встряхивание телефона по-прежнему срабатывают сразу.</string>
+    <string name="smart_wake_preset_any">Любое (0)</string>
+    <string name="smart_wake_preset_minor">Слабое (0.02)</string>
+    <string name="smart_wake_preset_turn">Поворот (0.05)</string>
+    <string name="smart_wake_preset_strong">Сильное (0.10)</string>
+    <string name="smart_wake_preset_sustained">Долгое (0.15)</string>
+    <string name="smart_wake_test_start">Проверить движение</string>
+    <string name="smart_wake_test_stop">Остановить проверку</string>
+    <string name="smart_wake_test_live">Сейчас (~3с): %1$s м/с² (%2$s)</string>
+    <string name="smart_wake_test_epoch_waiting">Длительное (30с): сбор первого интервала…</string>
+    <string name="smart_wake_test_epoch_wake">Длительное (30с): %1$s м/с² — разбудит</string>
+    <string name="smart_wake_test_epoch_hold">Длительное (30с): %1$s м/с² — ниже порога</string>
+    <string name="smart_wake_test_motion_waiting">Резкое движение: пока нет — поднимите или встряхните телефон</string>
+    <string name="smart_wake_test_motion_wake">Резкое движение: %1$s м/с² — разбудит</string>
+    <string name="smart_wake_test_motion_hold">Резкое движение: %1$s м/с² — ниже порога</string>
 </resources>

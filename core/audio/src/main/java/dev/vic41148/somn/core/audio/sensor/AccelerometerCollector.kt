@@ -123,7 +123,8 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
             liftEventChannel.trySend(
                 LiftEvent(
                     timestampMillis = System.currentTimeMillis(),
-                    type = LiftEventType.PHONE_LIFTED
+                    type = LiftEventType.PHONE_LIFTED,
+                    movementMagnitude = absMagnitude
                 )
             )
         } else if (zDelta < 1.0f && liftDetected) {
@@ -143,7 +144,8 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
             liftEventChannel.trySend(
                 LiftEvent(
                     timestampMillis = System.currentTimeMillis(),
-                    type = LiftEventType.SIGNIFICANT_MOTION
+                    type = LiftEventType.SIGNIFICANT_MOTION,
+                    movementMagnitude = absMagnitude
                 )
             )
         }
@@ -200,7 +202,9 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
 
     data class LiftEvent(
         val timestampMillis: Long,
-        val type: LiftEventType
+        val type: LiftEventType,
+        /** Baseline-relative deviation of the triggering sample (m/s^2); 0 for non-spike events. */
+        val movementMagnitude: Float = 0f
     )
 
     enum class LiftEventType {

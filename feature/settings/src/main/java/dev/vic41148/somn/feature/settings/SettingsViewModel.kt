@@ -381,6 +381,12 @@ class SettingsViewModel @Inject constructor(
         collectInto(preferencesRepository.hormonalContraception) { state, enabled ->
             state.copy(hormonalContraception = enabled)
         }
+        collectInto(preferencesRepository.smartWakeMinMagnitude) { state, mag ->
+            state.copy(smartWakeMinMagnitude = mag)
+        }
+        collectInto(preferencesRepository.smartWakeEnabled) { state, enabled ->
+            state.copy(smartWakeEnabled = enabled)
+        }
     }
 
     /**
@@ -419,6 +425,10 @@ class SettingsViewModel @Inject constructor(
         val oversleepThresholdMinutes: Int = 60,
         val wakeVerificationEnabled: Boolean = true,
         val wakeVerificationWindowSeconds: Int = 15,
+        /** 3.10: minimum movement magnitude (0.00..0.20 m/s^2) to trigger smart early wake. */
+        val smartWakeMinMagnitude: Float = 0f,
+        /** 3.10: master switch for smart early wake; per-alarm windows still apply when on. */
+        val smartWakeEnabled: Boolean = true,
         /** Dock bubble pops on touch instead of only after a press-and-hold. */
         val dockBubbleOnPress: Boolean = true,
         /** THEME-01: whether Material You tints the app from the wallpaper on Android 12+. */
@@ -685,6 +695,14 @@ class SettingsViewModel @Inject constructor(
 
     fun updateWakeVerificationWindowSeconds(seconds: Int) {
         viewModelScope.launch { preferencesRepository.updateWakeVerificationWindowSeconds(seconds) }
+    }
+
+    fun updateSmartWakeMinMagnitude(magnitude: Float) {
+        viewModelScope.launch { preferencesRepository.updateSmartWakeMinMagnitude(magnitude) }
+    }
+
+    fun updateSmartWakeEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateSmartWakeEnabled(enabled) }
     }
 
     fun updateDockBubbleOnPress(enabled: Boolean) {
