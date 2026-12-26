@@ -113,6 +113,39 @@ class SleepRepository @Inject constructor(
         WidgetRefresher.notifyAll()
     }
 
+    /**
+     * Persists a manually edited session and drops any recorded epochs outside `[start, end)`
+     * inside a single transaction (#144). If the session had already been synced to Health Connect,
+     * clears `healthConnectRecordId`, deletes the stale Health Connect record, and returns the
+     * cleared record ID so the caller can re-export the updated bounds.
+     */
+    suspend fun updateEditedSession(session: SleepSession): String? {
+        val previousRecordId = database.withTransaction {
+            val existing = sessionDao.getById(session.id)
+            val prevId = existing?.healthConnectRecordId ?: session.healthConnectRecordId
+            val persisted = if (prevId != null) session.copy(healthConnectRecordId = null) else session
+            epochDao.deleteOutsideRange(persisted.id, persisted.startTimeMillis, persisted.endTimeMillis)
+            sessionDao.update(persisted.toEntity())
+            prevId
+        }
+        if (previousRecordId != null) {
+            deleteHealthConnectRecord(previousRecordId)
+        }
+        WidgetRefresher.notifyAll()
+        return previousRecordId
+    }
+
+    private suspend fun deleteHealthConnectRecord(recordId: String) {
+        val manager = healthConnectManager
+        if (manager != null && runCatching { manager.hasWritePermission() }.getOrDefault(false)) {
+            runCatching {
+                manager.deleteRecord(SleepSessionRecord::class, recordId)
+            }.onFailure { e ->
+                android.util.Log.w("SleepRepository", "Failed to delete Health Connect record $recordId", e)
+            }
+        }
+    }
+
     suspend fun insertManualSession(session: SleepSession) {
         sessionDao.insert(session.toEntity())
         WidgetRefresher.notifyAll()
@@ -132,14 +165,7 @@ class SleepRepository @Inject constructor(
         // does), so without this the audio_events rows for a deleted session were orphaned in
         // the DB forever, clip files got cleaned up above, but the rows themselves never did.
         session.healthConnectRecordId?.let { recordId ->
-            val manager = healthConnectManager
-            if (manager != null && runCatching { manager.hasWritePermission() }.getOrDefault(false)) {
-                runCatching {
-                    manager.deleteRecord(SleepSessionRecord::class, recordId)
-                }.onFailure { e ->
-                    android.util.Log.w("SleepRepository", "Failed to delete Health Connect record $recordId", e)
-                }
-            }
+            deleteHealthConnectRecord(recordId)
         }
         audioEventDao.deleteBySession(session.id)
         sessionDao.delete(session.toEntity())
@@ -345,7 +371,8 @@ class SleepRepository @Inject constructor(
         isPartial = isPartial,
         sessionType = try { SessionType.valueOf(sessionType) } catch (e: Exception) { SessionType.MAIN_SLEEP },
         isOversleep = isOversleep,
-        healthConnectRecordId = healthConnectRecordId
+        healthConnectRecordId = healthConnectRecordId,
+        editedAtMillis = editedAtMillis
     )
 
     private fun SleepSession.toEntity() = SleepSessionEntity(
@@ -372,7 +399,8 @@ class SleepRepository @Inject constructor(
         isPartial = isPartial,
         sessionType = sessionType.name,
         isOversleep = isOversleep,
-        healthConnectRecordId = healthConnectRecordId
+        healthConnectRecordId = healthConnectRecordId,
+        editedAtMillis = editedAtMillis
     )
 
     private fun SleepEpochEntity.toDomain() = SleepEpoch(

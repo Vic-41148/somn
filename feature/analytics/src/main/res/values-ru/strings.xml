@@ -129,4 +129,16 @@
     <string name="trend_average">Среднее</string>
     <string name="trend_best">Лучшая</string>
     <string name="trend_change">Изменение</string>
+    <string name="sleep_stages">Стадии сна</string>
+    <string name="edit_times">Изменить время</string>
+    <string name="edit_times_title">Изменить время сна</string>
+    <string name="start_time">Время начала</string>
+    <string name="end_time">Время окончания</string>
+    <string name="save">Сохранить</string>
+    <string name="cancel">Отмена</string>
+    <string name="session_edited">Изменено</string>
+    <string name="edit_times_error_order">Время окончания должно быть позже времени начала.</string>
+    <string name="edit_times_error_future">Время не может быть в будущем.</string>
+    <string name="edit_times_error_short">Длительность сеанса должна быть не менее 1 минуты.</string>
+    <string name="edit_times_error_long">Длительность сеанса не может превышать 36 часов.</string>
 </resources>

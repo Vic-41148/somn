@@ -14,7 +14,8 @@ class ExportJsonUseCaseTest {
     private fun session(
         id: Long = 1L,
         avgBreathingRateBrpm: Float? = null,
-        healthConnectRecordId: String? = null
+        healthConnectRecordId: String? = null,
+        editedAtMillis: Long? = null
     ) = SleepSession(
         id = id,
         startTimeMillis = 1_700_000_000_000L,
@@ -39,7 +40,8 @@ class ExportJsonUseCaseTest {
         isPartial = false,
         sessionType = SessionType.MAIN_SLEEP,
         isOversleep = false,
-        healthConnectRecordId = healthConnectRecordId
+        healthConnectRecordId = healthConnectRecordId,
+        editedAtMillis = editedAtMillis
     )
 
     @Test
@@ -93,15 +95,25 @@ class ExportJsonUseCaseTest {
         val obj = JSONArray(json).getJSONObject(0)
         assertThat(obj.has("avgBreathingRateBrpm")).isFalse()
         assertThat(obj.has("healthConnectRecordId")).isFalse()
+        assertThat(obj.has("editedAtMillis")).isFalse()
     }
 
     @Test
     fun invoke_presentOptionalFields_areIncluded() {
-        val json = useCase(listOf(session(avgBreathingRateBrpm = 14.5f, healthConnectRecordId = "hc-record-123")))
+        val json = useCase(
+            listOf(
+                session(
+                    avgBreathingRateBrpm = 14.5f,
+                    healthConnectRecordId = "hc-record-123",
+                    editedAtMillis = 1_700_030_000_000L
+                )
+            )
+        )
 
         val obj = JSONArray(json).getJSONObject(0)
         assertThat(obj.getDouble("avgBreathingRateBrpm")).isEqualTo(14.5)
         assertThat(obj.getString("healthConnectRecordId")).isEqualTo("hc-record-123")
+        assertThat(obj.getLong("editedAtMillis")).isEqualTo(1_700_030_000_000L)
     }
 
     @Test

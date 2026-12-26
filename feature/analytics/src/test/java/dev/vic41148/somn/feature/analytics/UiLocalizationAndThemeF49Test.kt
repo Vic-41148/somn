@@ -87,6 +87,9 @@ class UiLocalizationAndThemeF49Test {
         val detail = File(root, "feature/analytics/src/main/java/dev/vic41148/somn/feature/analytics/ui/SessionDetailScreen.kt").readText()
         assertThat(detail).contains("showScores by viewModel.showStreaksScores.collectAsState()")
         assertThat(detail).contains("if (showScores)")
+        assertThat(detail).contains("R.string.edit_times")
+        assertThat(detail).contains("R.string.session_edited")
+        assertThat(detail).contains("HypnogramWithTable(")
 
         val review = File(root, "feature/tracking/src/main/java/dev/vic41148/somn/feature/tracking/ui/MorningReviewScreen.kt").readText()
         assertThat(review).contains("showScores by viewModel.showStreaksScores.collectAsState()")

@@ -8,14 +8,20 @@ import com.google.common.truth.Truth.assertThat
 import dev.vic41148.somn.core.data.audio.AudioClipStore
 import dev.vic41148.somn.core.data.backup.EncryptionUtils
 import dev.vic41148.somn.core.data.database.SleepDatabase
+import dev.vic41148.somn.core.data.repository.HealthConnectGatewayImpl
+import dev.vic41148.somn.core.data.repository.HealthConnectRepository
+import dev.vic41148.somn.core.data.repository.HealthConnectSync
 import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.data.repository.TagRepository
 import dev.vic41148.somn.core.data.repository.UserProfileRepository
+import dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase
 import dev.vic41148.somn.core.domain.usecase.ChronotypeAssessmentUseCase
 import dev.vic41148.somn.core.domain.usecase.ExportCsvUseCase
+import dev.vic41148.somn.core.domain.usecase.ManualSessionUseCase
 import dev.vic41148.somn.core.domain.usecase.SeasonalAnalysisUseCase
 import dev.vic41148.somn.core.domain.usecase.SocialJetLagUseCase
+import dev.vic41148.somn.core.health.HealthConnectManager
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -93,12 +99,22 @@ class CircadianAndTagsTest {
 
     @Test
     fun `ensureDefaultTags seeds default tags for fresh users before visiting Habits`() = runBlocking {
+        val hcManager = HealthConnectManager(context)
+        val hcRepo = HealthConnectRepository(hcManager, sleepRepository)
         val vm = AnalyticsViewModel(
             sleepRepository = sleepRepository,
             tagRepository = tagRepository,
             exportCsv = ExportCsvUseCase(),
             audioClipStore = AudioClipStore(context, EncryptionUtils()),
-            preferencesRepository = preferences
+            preferencesRepository = preferences,
+            manualSessionUseCase = ManualSessionUseCase(),
+            userProfileRepository = userProfileRepository,
+            calculateSleepScoreUseCase = CalculateSleepScoreUseCase(),
+            healthConnectSync = HealthConnectSync(
+                HealthConnectGatewayImpl(hcManager, hcRepo),
+                sleepRepository,
+                preferences
+            )
         )
         assertThat(tagRepository.observeAllTags().first()).isEmpty()
 

@@ -129,4 +129,16 @@
     <string name="trend_average">Average</string>
     <string name="trend_best">Best</string>
     <string name="trend_change">Change</string>
+    <string name="sleep_stages">Sleep Stages</string>
+    <string name="edit_times">Edit times</string>
+    <string name="edit_times_title">Edit Sleep Times</string>
+    <string name="start_time">Start time</string>
+    <string name="end_time">End time</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="session_edited">Edited</string>
+    <string name="edit_times_error_order">End time must be after start time.</string>
+    <string name="edit_times_error_future">Times cannot be in the future.</string>
+    <string name="edit_times_error_short">Session must be at least 1 minute long.</string>
+    <string name="edit_times_error_long">Session cannot be longer than 36 hours.</string>
 </resources>

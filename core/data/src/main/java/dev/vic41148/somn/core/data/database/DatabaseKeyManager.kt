@@ -111,7 +111,8 @@ class DatabaseKeyManager @Inject constructor(
             "sleepEfficiency", "sleepOnsetMinutes", "wakeEvents", "deepSleepPercent",
             "lightSleepPercent", "remSleepPercent", "sleepScore", "moodRating", "notes",
             "isCompleted", "timezoneId", "isHomeSleep", "alarmUsed", "avgBreathingRateBrpm",
-            "coughEventCount", "isPartial", "sessionType", "isOversleep", "healthConnectRecordId"
+            "coughEventCount", "isPartial", "sessionType", "isOversleep", "healthConnectRecordId",
+            "editedAtMillis"
         ),
         "sleep_epochs" to setOf(
             "id", "sessionId", "timestampMillis", "stage", "movementMagnitude", "movementVariability"

@@ -33,4 +33,7 @@ interface SleepEpochDao {
 
     @Query("DELETE FROM sleep_epochs WHERE sessionId = :sessionId")
     suspend fun deleteBySession(sessionId: Long)
+
+    @Query("DELETE FROM sleep_epochs WHERE sessionId = :sessionId AND (timestampMillis < :startMillis OR timestampMillis >= :endMillis)")
+    suspend fun deleteOutsideRange(sessionId: Long, startMillis: Long, endMillis: Long)
 }

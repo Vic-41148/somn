@@ -1,8 +1,25 @@
 package dev.vic41148.somn.core.domain.usecase
 
 import dev.vic41148.somn.core.domain.model.SessionType
+import dev.vic41148.somn.core.domain.model.SleepEpoch
 import dev.vic41148.somn.core.domain.model.SleepSession
 import java.time.ZoneId
+
+enum class EditSessionTimeError {
+    END_NOT_AFTER_START,
+    TOO_SHORT,
+    TOO_LONG,
+    IN_FUTURE
+}
+
+data class EditedSessionResult(
+    val session: SleepSession,
+    val keptEpochs: List<SleepEpoch>,
+    val droppedEpochCount: Int
+)
+
+private const val MIN_EDIT_WINDOW_MS = 60_000L
+private const val MAX_EDIT_WINDOW_MS = 36L * 3_600_000L
 
 /**
  * Use case for creating and editing sleep sessions manually.
@@ -92,5 +109,68 @@ class ManualSessionUseCase {
     fun extendSession(session: SleepSession, additionalMinutes: Int): SleepSession {
         val newEnd = session.endTimeMillis + (additionalMinutes * 60_000L)
         return adjustSessionTimes(session, newEndMillis = newEnd)
+    }
+
+    /** Validates a proposed session edit window against #144 bounds (1m..36h, no future times). */
+    fun validateEditWindow(
+        startTimeMillis: Long,
+        endTimeMillis: Long,
+        nowMillis: Long = System.currentTimeMillis()
+    ): EditSessionTimeError? = when {
+        endTimeMillis <= startTimeMillis -> EditSessionTimeError.END_NOT_AFTER_START
+        endTimeMillis > nowMillis -> EditSessionTimeError.IN_FUTURE
+        (endTimeMillis - startTimeMillis) < MIN_EDIT_WINDOW_MS -> EditSessionTimeError.TOO_SHORT
+        (endTimeMillis - startTimeMillis) > MAX_EDIT_WINDOW_MS -> EditSessionTimeError.TOO_LONG
+        else -> null
+    }
+
+    /**
+     * Applies user-corrected start/end times to an existing completed session (#144).
+     *
+     * Sessions with recorded epochs drop epochs outside `[newStartMillis, newEndMillis)` and
+     * recompute all metrics (duration, time in bed, efficiency, stage %, onset, wake events).
+     * Epochless sessions (manual add / CSV import) preserve stage percentages and scale duration.
+     */
+    fun editSessionTimes(
+        session: SleepSession,
+        epochs: List<SleepEpoch>,
+        newStartMillis: Long,
+        newEndMillis: Long,
+        editedAtMillis: Long = System.currentTimeMillis(),
+        targetSleepMinutes: Int = 480,
+        oversleepThresholdMinutes: Int = 120
+    ): EditedSessionResult? {
+        if (validateEditWindow(newStartMillis, newEndMillis, editedAtMillis) != null) return null
+
+        return if (epochs.isNotEmpty()) {
+            val kept = epochs
+                .filter { it.timestampMillis in newStartMillis until newEndMillis }
+                .sortedBy { it.timestampMillis }
+            val updated = summarizeEpochsIntoSession(
+                session = session,
+                epochs = kept,
+                startTimeMillis = newStartMillis,
+                endTimeMillis = newEndMillis,
+                targetSleepMinutes = targetSleepMinutes,
+                oversleepThresholdMinutes = oversleepThresholdMinutes
+            ).copy(editedAtMillis = editedAtMillis)
+            EditedSessionResult(
+                session = updated,
+                keptEpochs = kept,
+                droppedEpochCount = epochs.size - kept.size
+            )
+        } else {
+            val scaled = adjustSessionTimes(session, newStartMillis = newStartMillis, newEndMillis = newEndMillis)
+            val updated = scaled.copy(
+                isOversleep = scaled.sessionType == SessionType.MAIN_SLEEP &&
+                    scaled.sleepDurationMinutes > (targetSleepMinutes + oversleepThresholdMinutes),
+                editedAtMillis = editedAtMillis
+            )
+            EditedSessionResult(
+                session = updated,
+                keptEpochs = emptyList(),
+                droppedEpochCount = 0
+            )
+        }
     }
 }

@@ -1,5 +1,10 @@
 package dev.vic41148.somn.feature.analytics.ui
 
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.content.Context
+import android.content.pm.PackageManager
+import android.text.format.DateFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -15,64 +20,75 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import android.text.format.DateFormat
-import dev.vic41148.somn.core.ui.localization.resolve24h
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import dev.vic41148.somn.core.ui.components.Hypnogram
+import dev.vic41148.somn.core.domain.model.AudioEvent
+import dev.vic41148.somn.core.domain.model.AudioEventType
+import dev.vic41148.somn.core.domain.usecase.EditSessionTimeError
+import dev.vic41148.somn.core.ui.components.AudioTimeline
+import dev.vic41148.somn.core.ui.components.ExpandablePickerCard
+import dev.vic41148.somn.core.ui.components.HypnogramWithTable
 import dev.vic41148.somn.core.ui.components.MetricChip
 import dev.vic41148.somn.core.ui.components.PillRow
 import dev.vic41148.somn.core.ui.components.SleepCard
 import dev.vic41148.somn.core.ui.components.SleepScoreRing
-import dev.vic41148.somn.core.domain.model.AudioEvent
-import dev.vic41148.somn.core.domain.model.AudioEventType
+import dev.vic41148.somn.core.ui.components.label
+import dev.vic41148.somn.core.ui.localization.resolve24h
 import dev.vic41148.somn.feature.analytics.AnalyticsViewModel
 import dev.vic41148.somn.feature.analytics.R
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
-import android.content.Context
-import android.content.pm.PackageManager
-import dev.vic41148.somn.core.ui.components.AudioTimeline
-import dev.vic41148.somn.core.ui.components.ExpandablePickerCard
-import dev.vic41148.somn.core.ui.components.label
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -88,6 +104,7 @@ fun SessionDetailScreen(
     val session = sessions.find { it.id == sessionId } ?: return
     
     val audioEvents by viewModel.observeAudioEvents(sessionId).collectAsState(initial = emptyList())
+    val epochs by viewModel.observeEpochs(sessionId).collectAsState(initial = emptyList())
     val externalVitals by produceState<dev.vic41148.somn.core.domain.model.ExternalVitalsSnapshot?>(
         initialValue = null,
         key1 = sessionId
@@ -99,15 +116,25 @@ fun SessionDetailScreen(
     val showScores by viewModel.showStreaksScores.collectAsState()
     val locale = LocalConfiguration.current.locales[0]
     val use24h = resolve24h(timeFormatPref, locale, DateFormat.is24HourFormat(LocalContext.current))
-    val dateFormat = remember(locale) { SimpleDateFormat("EEEE, MMM d, yyyy", locale) }
-    val timeFormat = remember(locale, use24h) {
-        SimpleDateFormat(if (use24h) "HH:mm" else "h:mm a", locale)
+    val sessionZone = remember(session.timezoneId) {
+        runCatching { ZoneId.of(session.timezoneId) }.getOrElse { ZoneId.systemDefault() }
+    }
+    val dateFormat = remember(locale, sessionZone) {
+        SimpleDateFormat("EEEE, MMM d, yyyy", locale).apply {
+            timeZone = java.util.TimeZone.getTimeZone(sessionZone.id)
+        }
+    }
+    val timeFormat = remember(locale, use24h, sessionZone) {
+        SimpleDateFormat(if (use24h) "HH:mm" else "h:mm a", locale).apply {
+            timeZone = java.util.TimeZone.getTimeZone(sessionZone.id)
+        }
     }
     val context = LocalContext.current
 
     // Sleep-talk clips live here: no screenshots, no recordings, no switcher thumbnail.
     dev.vic41148.somn.core.ui.components.SecureScreen()
 
+    var showEditTimesDialog by rememberSaveable { mutableStateOf(false) }
     var selectedAudioEventId by remember { mutableStateOf<Long?>(null) }
     var eventFilter by remember { mutableStateOf<AudioEventType?>(null) }
     var timelineExpanded by remember { mutableStateOf(false) }
@@ -161,13 +188,24 @@ fun SessionDetailScreen(
                 Spacer(modifier = Modifier.height(8.dp))
             }
 
+            val timeRangeLabel = "${timeFormat.format(Date(session.startTimeMillis))} → ${timeFormat.format(Date(session.endTimeMillis))}"
             Text(
-                text = "${timeFormat.format(Date(session.startTimeMillis))} → ${timeFormat.format(Date(session.endTimeMillis))}",
+                text = if (session.editedAtMillis != null) {
+                    "$timeRangeLabel · ${stringResource(R.string.session_edited)}"
+                } else {
+                    timeRangeLabel
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            TextButton(onClick = { showEditTimesDialog = true }) {
+                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(stringResource(R.string.edit_times))
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
 
             // Metrics, uniform 3-column grid so every stat reads at the same weight.
             SleepCard(title = stringResource(R.string.sleep_metrics)) {
@@ -189,6 +227,18 @@ fun SessionDetailScreen(
                     MetricChip(label = stringResource(R.string.light), value = "${session.lightSleepPercent.toInt()}%", modifier = Modifier.weight(1f).fillMaxHeight())
                     MetricChip(label = stringResource(R.string.wakes), value = "${session.wakeEvents}", modifier = Modifier.weight(1f).fillMaxHeight())
                     MetricChip(label = stringResource(R.string.sounds), value = "${audioEvents.size}", modifier = Modifier.weight(1f).fillMaxHeight())
+                }
+            }
+
+            if (epochs.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(16.dp))
+                SleepCard(title = stringResource(R.string.sleep_stages)) {
+                    val stages = remember(epochs) { epochs.map { it.stage } }
+                    HypnogramWithTable(
+                        stages = stages,
+                        modifier = Modifier.fillMaxWidth(),
+                        height = 100.dp
+                    )
                 }
             }
 
@@ -381,6 +431,159 @@ fun SessionDetailScreen(
 
         }
     }
+
+    if (showEditTimesDialog) {
+        EditSessionTimesDialog(
+            initialStartMillis = session.startTimeMillis,
+            initialEndMillis = session.endTimeMillis,
+            timezoneId = session.timezoneId,
+            use24h = use24h,
+            validateWindow = viewModel::validateEditWindow,
+            onDismiss = { showEditTimesDialog = false },
+            onSave = { newStart, newEnd ->
+                viewModel.editSessionTimes(session.id, newStart, newEnd)
+            }
+        )
+    }
+}
+
+@Composable
+private fun EditSessionTimesDialog(
+    initialStartMillis: Long,
+    initialEndMillis: Long,
+    timezoneId: String,
+    use24h: Boolean,
+    validateWindow: (Long, Long) -> EditSessionTimeError?,
+    onDismiss: () -> Unit,
+    onSave: suspend (Long, Long) -> EditSessionTimeError?
+) {
+    val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0]
+    val sessionZone = remember(timezoneId) {
+        runCatching { ZoneId.of(timezoneId) }.getOrElse { ZoneId.systemDefault() }
+    }
+    val formatter = remember(locale, use24h, sessionZone) {
+        val timePattern = if (use24h) "HH:mm" else "h:mm a"
+        DateTimeFormatter.ofPattern(
+            if (locale.language == "ru") "EEE, d MMM, $timePattern" else "EEE, MMM d, $timePattern",
+            locale
+        )
+    }
+
+    var startMillis by rememberSaveable { mutableLongStateOf(initialStartMillis) }
+    var endMillis by rememberSaveable { mutableLongStateOf(initialEndMillis) }
+    var saveError by remember { mutableStateOf<EditSessionTimeError?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    val validationError = saveError ?: validateWindow(startMillis, endMillis)
+    val errorText = when (validationError) {
+        EditSessionTimeError.END_NOT_AFTER_START -> stringResource(R.string.edit_times_error_order)
+        EditSessionTimeError.IN_FUTURE -> stringResource(R.string.edit_times_error_future)
+        EditSessionTimeError.TOO_SHORT -> stringResource(R.string.edit_times_error_short)
+        EditSessionTimeError.TOO_LONG -> stringResource(R.string.edit_times_error_long)
+        null -> null
+    }
+
+    fun pickDateTime(currentMillis: Long, onPicked: (Long) -> Unit) {
+        val zoned = Instant.ofEpochMilli(currentMillis).atZone(sessionZone)
+        DatePickerDialog(
+            context,
+            { _, year, month, day ->
+                TimePickerDialog(
+                    context,
+                    { _, hour, minute ->
+                        onPicked(
+                            LocalDateTime.of(year, month + 1, day, hour, minute)
+                                .atZone(sessionZone)
+                                .toInstant()
+                                .toEpochMilli()
+                        )
+                    },
+                    zoned.hour,
+                    zoned.minute,
+                    use24h
+                ).show()
+            },
+            zoned.year,
+            zoned.monthValue - 1,
+            zoned.dayOfMonth
+        ).apply {
+            datePicker.maxDate = System.currentTimeMillis()
+        }.show()
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text(stringResource(R.string.edit_times_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = stringResource(R.string.start_time),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    onClick = {
+                        pickDateTime(startMillis) {
+                            saveError = null
+                            startMillis = it
+                        }
+                    },
+                    enabled = !saving,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(Instant.ofEpochMilli(startMillis).atZone(sessionZone).format(formatter))
+                }
+
+                Text(
+                    text = stringResource(R.string.end_time),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    onClick = {
+                        pickDateTime(endMillis) {
+                            saveError = null
+                            endMillis = it
+                        }
+                    },
+                    enabled = !saving,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(Instant.ofEpochMilli(endMillis).atZone(sessionZone).format(formatter))
+                }
+
+                if (errorText != null) {
+                    Text(
+                        text = errorText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !saving && validationError == null,
+                onClick = {
+                    saving = true
+                    scope.launch {
+                        val err = onSave(startMillis, endMillis)
+                        saving = false
+                        if (err == null) onDismiss() else saveError = err
+                    }
+                }
+            ) {
+                Text(stringResource(R.string.save))
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !saving, onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        }
+    )
 }
 
 /**

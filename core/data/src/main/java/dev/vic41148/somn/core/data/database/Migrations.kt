@@ -214,6 +214,13 @@ val MIGRATION_13_14 = object : Migration(13, 14) {
     }
 }
 
+/** v14 → v15: nullable editedAtMillis column on sleep_sessions (#144). */
+val MIGRATION_14_15 = object : Migration(14, 15) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `sleep_sessions` ADD COLUMN `editedAtMillis` INTEGER")
+    }
+}
+
 /**
  * Every migration, in order. Pass to `RoomDatabase.Builder.addMigrations`.
  *
@@ -232,5 +239,6 @@ val ALL_MIGRATIONS: Array<Migration> = arrayOf(
     MIGRATION_10_11,
     MIGRATION_11_12,
     MIGRATION_12_13,
-    MIGRATION_13_14
+    MIGRATION_13_14,
+    MIGRATION_14_15
 )
