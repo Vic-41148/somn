@@ -40,4 +40,15 @@
     <string name="habit_save_failed">Failed to save. Please try again.</string>
     <string name="caffeine_pk_summary">Estimate at bedtime: %1$d%% of peak caffeine left</string>
     <string name="caffeine_pk_below_quarter">Below 25%% of peak around %1$s</string>
+    <string name="debt_level_none">None</string>
+    <string name="debt_level_mild">Mild</string>
+    <string name="debt_level_moderate">Moderate</string>
+    <string name="debt_level_severe">Severe</string>
+    <string name="debt_trend_improving">Improving</string>
+    <string name="debt_trend_stable">Stable</string>
+    <string name="debt_trend_worsening">Worsening</string>
+    <string name="correlation_strength_none">No link</string>
+    <string name="correlation_strength_mild">Mild link</string>
+    <string name="correlation_strength_moderate">Moderate link</string>
+    <string name="correlation_strength_strong">Strong link</string>
 </resources>

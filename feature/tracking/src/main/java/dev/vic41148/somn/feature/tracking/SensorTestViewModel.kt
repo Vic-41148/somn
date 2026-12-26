@@ -95,10 +95,22 @@ class SensorTestViewModel @Inject constructor(
                     ) {
                         settled = true
                     }
+                    val preserveSettledMetrics =
+                        snapshot.state == SonarCollector.SonarCalibrationState.IDLE &&
+                            (nextVerdict == SonarVerdict.VIABLE ||
+                                nextVerdict == SonarVerdict.USE_ACCELEROMETER)
                     current.copy(
                         sonarState = snapshot.state,
-                        sonarBaseline = snapshot.baselineAmplitude,
-                        sonarSnr = snapshot.lastSnr,
+                        sonarBaseline = if (preserveSettledMetrics) {
+                            current.sonarBaseline
+                        } else {
+                            snapshot.baselineAmplitude
+                        },
+                        sonarSnr = if (preserveSettledMetrics) {
+                            current.sonarSnr
+                        } else {
+                            snapshot.lastSnr
+                        },
                         sonarVerdict = nextVerdict,
                         sonarProbeSecondsLeft = if (settled) null else current.sonarProbeSecondsLeft
                     )
@@ -133,6 +145,8 @@ class SensorTestViewModel @Inject constructor(
         countdownJob?.cancel()
         _state.update {
             it.copy(
+                sonarBaseline = 0f,
+                sonarSnr = null,
                 sonarVerdict = SonarVerdict.PROBING,
                 sonarProbeSecondsLeft = SONAR_PROBE_SECONDS
             )
