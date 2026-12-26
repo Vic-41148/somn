@@ -381,7 +381,11 @@ private fun NowPlayingCard(
             }
             is ClipPlayback.Failed -> {
                 Text(
-                    text = playback.message.localized(),
+                    text = when (playback.message) {
+                        "Recording file is missing." -> stringResource(R.string.recording_file_missing)
+                        "Could not play this recording." -> stringResource(R.string.recording_play_failed)
+                        else -> playback.message
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error
                 )

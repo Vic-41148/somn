@@ -195,6 +195,44 @@ class SensorTestViewModelTest {
     }
 
     @Test
+    fun sonarBaselineAndSnrSurviveIdleSnapshotAfterVerdictSettles() = runTest(dispatcher) {
+        val sources = FakeSources()
+        val viewModel = SensorTestViewModel(sources)
+
+        viewModel.start(micGranted = true)
+        advanceUntilIdle()
+        viewModel.startSonarProbe()
+        sources.sonarSnapshot.emit(
+            SonarCollector.SonarCalibrationSnapshot(
+                state = SonarCollector.SonarCalibrationState.READY,
+                baselineAmplitude = 0.8f,
+                lastSnr = 0.9f
+            )
+        )
+        advanceUntilIdle()
+        // Simulate SonarCollector.stop() emitting its reset IDLE snapshot.
+        sources.sonarSnapshot.emit(
+            SonarCollector.SonarCalibrationSnapshot(
+                state = SonarCollector.SonarCalibrationState.IDLE,
+                baselineAmplitude = 0f,
+                lastSnr = null
+            )
+        )
+        advanceUntilIdle()
+
+        assertThat(viewModel.state.value.sonarVerdict)
+            .isEqualTo(SensorTestViewModel.SonarVerdict.VIABLE)
+        assertThat(viewModel.state.value.sonarBaseline).isEqualTo(0.8f)
+        assertThat(viewModel.state.value.sonarSnr).isEqualTo(0.9f)
+
+        // Re-running the probe clears previous run metrics.
+        viewModel.startSonarProbe()
+        assertThat(viewModel.state.value.sonarBaseline).isEqualTo(0f)
+        assertThat(viewModel.state.value.sonarSnr).isNull()
+        Unit
+    }
+
+    @Test
     fun sonarLowSnrVerdictsUseAccelerometer() = runTest(dispatcher) {
         val sources = FakeSources()
         val viewModel = SensorTestViewModel(sources)

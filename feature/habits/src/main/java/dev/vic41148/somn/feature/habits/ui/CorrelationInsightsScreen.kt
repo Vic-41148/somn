@@ -302,12 +302,19 @@ private fun StrengthBadge(strength: CorrelationStrength, isFavorable: Boolean) {
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Text(
-            text = strength.displayName.localized(),
+            text = stringResource(strengthLabelRes(strength)),
             style = MaterialTheme.typography.labelSmall,
             color = textColor,
             fontWeight = FontWeight.SemiBold
         )
     }
+}
+
+private fun strengthLabelRes(strength: CorrelationStrength): Int = when (strength) {
+    CorrelationStrength.NONE -> R.string.correlation_strength_none
+    CorrelationStrength.MILD -> R.string.correlation_strength_mild
+    CorrelationStrength.MODERATE -> R.string.correlation_strength_moderate
+    CorrelationStrength.STRONG -> R.string.correlation_strength_strong
 }
 
 /** R4 shift flag: a material move. The code surfaces it without being asked. */
