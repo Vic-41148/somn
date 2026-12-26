@@ -32,31 +32,30 @@ fun BreathingExerciseScreen(
     var phase by remember { mutableStateOf(0) }
     val haptic = LocalHapticFeedback.current
 
-    val infiniteTransition = rememberInfiniteTransition(label = "breathing")
-    val animatedSize by infiniteTransition.animateFloat(
-        initialValue = 0.5f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(4000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "animatedSize"
-    )
+    // Drive circle radius directly from the 4-7-8 phases so expansion (4s), steady hold
+    // (7s), and contraction (8s) stay synchronized with the prompt and haptics (F-47).
+    val animatedRadius = remember { Animatable(0.5f) }
 
     LaunchedEffect(Unit) {
         // 4-7-8 Breathing logic
         while (true) {
-            phase = 0 // 4 seconds
+            phase = 0 // 4 seconds breathe in
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            delay(4000)
-            
-            phase = 1 // 7 seconds
+            animatedRadius.animateTo(
+                targetValue = 1.0f,
+                animationSpec = tween(durationMillis = 4000, easing = FastOutSlowInEasing)
+            )
+
+            phase = 1 // 7 seconds hold
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             delay(7000)
-            
-            phase = 2 // 8 seconds
+
+            phase = 2 // 8 seconds exhale
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            delay(8000)
+            animatedRadius.animateTo(
+                targetValue = 0.5f,
+                animationSpec = tween(durationMillis = 8000, easing = FastOutSlowInEasing)
+            )
         }
     }
 
@@ -90,6 +89,7 @@ fun BreathingExerciseScreen(
             val breathPrimary = MaterialTheme.colorScheme.primary
             Canvas(modifier = Modifier.size(200.dp)) {
                 val breathColor = breathPrimary
+                val animatedSize = animatedRadius.value
                 drawCircle(
                     color = breathColor.copy(alpha = 0.3f),
                     radius = animatedSize * (size.width / 2f),

@@ -88,6 +88,15 @@ fun TrendsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(24.dp)
         ) {
+            // Render the range selector above the <2-night empty state so selecting a narrow
+            // window (e.g. 7d) never traps the user without a way back to 90d / All (F-47).
+            TrendRangeRow(
+                selectedDays = rangeDays,
+                onSelect = { viewModel.selectRange(it) }
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
             if (sessions.size < 2) {
                 Text(
                     text = "Track a few more nights to see trends over time.".localized(),
@@ -115,13 +124,6 @@ fun TrendsScreen(
                 options = metricOptions.map { it.displayName.localized() },
                 selectedIndex = metricOptions.indexOf(metric).coerceAtLeast(0),
                 onSelect = { viewModel.selectMetric(metricOptions[it]) }
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            TrendRangeRow(
-                selectedDays = rangeDays,
-                onSelect = { viewModel.selectRange(it) }
             )
 
             Spacer(modifier = Modifier.height(16.dp))

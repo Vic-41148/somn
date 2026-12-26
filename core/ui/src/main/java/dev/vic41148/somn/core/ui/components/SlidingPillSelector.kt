@@ -34,11 +34,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
@@ -58,6 +60,8 @@ fun SlidingPillSelector(
 ) {
     val safeIndex = selectedIndex.coerceIn(0, (options.size - 1).coerceAtLeast(0))
     val density = LocalDensity.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val dragSign = if (isRtl) -1f else 1f
     // NaN = not dragging, a pixel offset into the content while a drag is live.
     var dragOffsetPx by remember { mutableFloatStateOf(Float.NaN) }
     // Release bookkeeping: the px we let go at plus the index we committed.
@@ -132,7 +136,7 @@ fun SlidingPillSelector(
         // Drag lives on the content box (segment pixels are known here), taps
         // still land on the per-segment click targets below.
         Box(
-            modifier = Modifier.pointerInput(segmentWidthPx, safeIndex) {
+            modifier = Modifier.pointerInput(segmentWidthPx, safeIndex, dragSign) {
                 detectHorizontalDragGestures(
                     onDragStart = {
                         // A fresh drag while a release is still settling takes
@@ -141,7 +145,7 @@ fun SlidingPillSelector(
                         settleIndex = null
                     },
                     onHorizontalDrag = { _, dragAmount ->
-                        dragOffsetPx = (dragOffsetPx + dragAmount)
+                        dragOffsetPx = (dragOffsetPx + dragAmount * dragSign)
                             .coerceIn(0f, segmentWidthPx * (options.size - 1))
                     },
                     onDragEnd = {

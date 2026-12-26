@@ -292,9 +292,11 @@ fun TrendLineChart(
                 )
                 continue
             }
-            val left = xFor(band.startMillis.coerceIn(minX, maxX))
-            val right = xFor(band.endMillis.coerceIn(minX, maxX))
-            if (right <= left) continue
+            val x1 = xFor(band.startMillis.coerceIn(minX, maxX))
+            val x2 = xFor(band.endMillis.coerceIn(minX, maxX))
+            val left = minOf(x1, x2)
+            val right = maxOf(x1, x2)
+            if (right - left <= 0.5f) continue
             drawRect(
                 color = band.color.copy(alpha = band.color.alpha * bandAlpha),
                 topLeft = Offset(x = left, y = 0f),
