@@ -43,6 +43,9 @@ interface SleepSessionDao {
     @Query("SELECT * FROM sleep_sessions WHERE isCompleted = 1 ORDER BY startTimeMillis DESC LIMIT :limit")
     suspend fun getRecentSessions(limit: Int): List<SleepSessionEntity>
 
+    @Query("SELECT * FROM sleep_sessions WHERE isCompleted = 1 ORDER BY startTimeMillis DESC")
+    suspend fun getAllCompletedSessions(): List<SleepSessionEntity>
+
     @Query(
         "SELECT * FROM sleep_sessions WHERE isCompleted = 1 AND sessionType = 'MAIN_SLEEP' " +
             "ORDER BY startTimeMillis DESC LIMIT :limit"

@@ -161,6 +161,11 @@ class SleepRepository @Inject constructor(
         return sessionDao.getRecentSessions(limit).map { it.toDomain() }
     }
 
+    /** Full archive query for data export (no 1,000-row cap, F-38). */
+    suspend fun getAllCompletedSessions(): List<SleepSession> {
+        return sessionDao.getAllCompletedSessions().map { it.toDomain() }
+    }
+
     /** SESS-04: main-sleep-only variant for consistency/streak/circadian aggregates, excludes naps/commute/shift. */
     suspend fun getRecentMainSleepSessions(limit: Int): List<SleepSession> {
         return sessionDao.getRecentMainSleepSessions(limit).map { it.toDomain() }

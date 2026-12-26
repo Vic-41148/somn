@@ -1037,7 +1037,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    val sessions = sleepRepository.getRecentSessions(1000)
+                    val sessions = sleepRepository.getAllCompletedSessions()
                     val csv = exportCsv(sessions)
                     context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
                         out.write(csv.toByteArray(Charsets.UTF_8))
@@ -1061,7 +1061,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    val sessions = sleepRepository.getRecentSessions(1000)
+                    val sessions = sleepRepository.getAllCompletedSessions()
                     val csv = exportCsv(sessions)
                     val json = exportJson(sessions)
 
