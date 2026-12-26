@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
-import dev.vic41148.somn.core.data.backup.CreateExportZipUseCase
+import dev.vic41148.somn.core.data.repository.BackupRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.domain.model.StagedRelease
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +26,7 @@ class UpdateFlow @Inject constructor(
     @ApplicationContext private val context: Context,
     private val updateRepository: UpdateRepository,
     private val updateBackupStore: UpdateBackupStore,
-    private val createExportZipUseCase: CreateExportZipUseCase,
+    private val backupRepository: BackupRepository,
     private val preferencesRepository: SomnPreferencesRepository
 ) {
 
@@ -49,15 +49,30 @@ class UpdateFlow @Inject constructor(
     }
 
     /**
-     * The mandatory pre-update backup: full export ZIP in app-private storage (survives an
-     * in-place update). Returns the backup file name, or the failure that must abort the update.
+     * The mandatory pre-update backup: a real portable database snapshot in
+     * app-private storage (survives an in-place update), restorable through the
+     * standard database restore so the post-update prompt brings back exactly what
+     * was there. Returns the snapshot name, or the failure that must abort the
+     * update. With no user data there is nothing to protect: no snapshot is written
+     * and the update proceeds (empty string). An encrypted visible mirror is
+     * best-effort on top — the private snapshot is the gate.
      */
     suspend fun createBackup(): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
+            if (!backupRepository.hasUserData()) return@runCatching ""
             val dir = File(context.cacheDir, "pre_update").apply { mkdirs() }
-            val target = File(dir, preUpdateBackupFileName())
-            createExportZipUseCase.create(target)
-            updateBackupStore.keepPreUpdateBackup(target)
+            val target = File(dir, preUpdateSnapshotFileName())
+            try {
+                if (!backupRepository.writeEncryptedPreUpdateSnapshot(target)) {
+                    error("Pre-update backup could not be written and verified; update aborted.")
+                }
+                updateBackupStore.keepPreUpdateBackup(target)
+            } finally {
+                // Always clean up the temporary cache staging copy; the verified encrypted
+                // snapshot remains protected in filesDir/update_backups/ (F-08).
+                target.delete()
+            }
+            runCatching { updateBackupStore.mirrorEncryptedSnapshot() }
             target.name
         }
     }
@@ -84,6 +99,16 @@ class UpdateFlow @Inject constructor(
     /** Launches the platform installer overlay for [apk], returns the failure, or null on success. */
     fun launchSystemInstaller(apk: File): String? {
         return try {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+                !context.packageManager.canRequestPackageInstalls()
+            ) {
+                val permIntent = Intent(
+                    android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    android.net.Uri.parse("package:${context.packageName}")
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { context.startActivity(permIntent) }
+                return "Allow Somn to install updates in system settings, then tap Update again."
+            }
             val authorities = "${context.packageName}.fileprovider"
             val uri = FileProvider.getUriForFile(context, authorities, apk)
             val intent = Intent(Intent.ACTION_VIEW).apply {

@@ -1,5 +1,6 @@
 package dev.vic41148.somn.feature.settings.ui
 
+import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -12,12 +13,23 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import dev.vic41148.somn.feature.settings.SettingsViewModel
+
+/** F-R7: relaunches the app process so Room reopens the restored database from scratch. */
+private fun restartApp(context: Context) {
+    val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+    if (intent != null) {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        context.startActivity(intent)
+    }
+    Runtime.getRuntime().exit(0)
+}
 
 /**
  * Sub-screen behind Settings -> "Data Export & Backup". The export/backup/import group hit 10+
@@ -53,6 +65,11 @@ fun DataExportBackupScreen(
     val saveKeyLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/plain")
     ) { uri -> if (uri != null) viewModel.saveRecoveryKeyToFile(context, uri) }
+
+    // F-R2: where the pre-restore safety copy goes when no backup folder is usable.
+    val safetyCopyLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri -> if (uri != null) viewModel.onSafetyCopyDestinationChosen(uri) }
 
     Scaffold(
         topBar = {
@@ -137,6 +154,18 @@ fun DataExportBackupScreen(
                         modifier = Modifier.padding(top = 4.dp)
                     )
                 }
+                // Legacy plaintext file (F-R1): current code never writes or deletes it,
+                // so the user is warned and left to move or delete it themselves.
+                if (settings.legacyPlaintextBackupPresent) {
+                    Text(
+                        text = "This folder still holds an older unencrypted backup " +
+                            "(sleep_tracker.db). Somn keeps that file untouched and will " +
+                            "not delete it. Move or delete it yourself if you do not need it.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
                 if (settings.backupUri != null) {
                     Text(
                         text = "Auto-backup runs on alarm dismiss",
@@ -174,7 +203,7 @@ fun DataExportBackupScreen(
                     modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
                 )
 
-                var confirmReplaceKey by remember { mutableStateOf(false) }
+                var confirmReplaceKey by rememberSaveable { mutableStateOf(false) }
                 Button(
                     onClick = {
                         // Replacing a key orphans every backup written under the old one, so make the
@@ -186,6 +215,65 @@ fun DataExportBackupScreen(
                     colors = ButtonDefaults.outlinedButtonColors()
                 ) {
                     Text(if (settings.backupPassphraseSet) "Replace Recovery Key" else "Generate Recovery Key")
+                }
+
+                // Re-enter an existing key (F-R1) instead of generating a new one that
+                // would orphan the encrypted backups written under the old key. The key
+                // is only saved after it opens a backup the user picks to verify against.
+                if (!settings.backupPassphraseSet) {
+                    var showExistingKeyDialog by rememberSaveable { mutableStateOf(false) }
+                    var existingKeyInput by rememberSaveable { mutableStateOf("") }
+                    val verifyBackupLauncher = rememberLauncherForActivityResult(
+                        ActivityResultContracts.OpenDocument()
+                    ) { uri ->
+                        if (uri != null) {
+                            viewModel.adoptExistingRecoveryKey(uri, existingKeyInput)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Button(
+                        onClick = { showExistingKeyDialog = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.outlinedButtonColors()
+                    ) {
+                        Text("I already have a recovery key")
+                    }
+                    if (showExistingKeyDialog) {
+                        AlertDialog(
+                            onDismissRequest = { showExistingKeyDialog = false },
+                            title = { Text("I already have a recovery key") },
+                            text = {
+                                Column {
+                                    Text(
+                                        "Enter your existing recovery key, then choose an " +
+                                            "encrypted backup to verify it against. Future " +
+                                            "backups in your folder will be encrypted with " +
+                                            "this key."
+                                    )
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    OutlinedTextField(
+                                        value = existingKeyInput,
+                                        onValueChange = { existingKeyInput = it },
+                                        label = { Text("Recovery key") },
+                                        singleLine = true,
+                                        visualTransformation = PasswordVisualTransformation()
+                                    )
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(
+                                    onClick = {
+                                        showExistingKeyDialog = false
+                                        verifyBackupLauncher.launch(arrayOf("*/*"))
+                                    },
+                                    enabled = existingKeyInput.isNotBlank()
+                                ) { Text("Choose a backup to verify…") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showExistingKeyDialog = false }) { Text("Cancel") }
+                            }
+                        )
+                    }
                 }
 
                 if (confirmReplaceKey) {
@@ -232,7 +320,7 @@ fun DataExportBackupScreen(
                             }
                         },
                         confirmButton = {
-                            TextButton(onClick = { viewModel.dismissRecoveryKey() }) {
+                            TextButton(onClick = { viewModel.confirmRecoveryKey() }) {
                                 Text("I saved it")
                             }
                         },
@@ -248,16 +336,16 @@ fun DataExportBackupScreen(
             }
 
             SettingSection(title = "Restore") {
-                var pendingRestoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
+                var pendingRestoreUriString by rememberSaveable { mutableStateOf<String?>(null) }
                 val restoreLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.OpenDocument()
-                ) { uri -> if (uri != null) pendingRestoreUri = uri }
+                ) { uri -> if (uri != null) pendingRestoreUriString = uri.toString() }
 
                 Text(
-                    text = "Replace everything on this device with the contents of a backup file. " +
-                        "Sessions recorded after that backup are discarded, so a copy of the " +
-                        "current data is saved first. The app re-arms the restored alarms " +
-                        "automatically on the next app start.",
+                    text = "Replace the sleep data on this device with the contents of a backup file. " +
+                        "Settings are not restored. Sessions recorded after that backup are " +
+                        "discarded, so a copy of the current data is saved first. The app " +
+                        "re-arms the restored alarms automatically on the next app start.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 4.dp)
@@ -270,10 +358,11 @@ fun DataExportBackupScreen(
                     Text("Restore From Backup File")
                 }
 
-                pendingRestoreUri?.let { uri ->
-                    var passphrase by remember(uri) { mutableStateOf("") }
+                pendingRestoreUriString?.let { uriStr ->
+                    val uri = android.net.Uri.parse(uriStr)
+                    var passphrase by rememberSaveable(uriStr) { mutableStateOf("") }
                     AlertDialog(
-                        onDismissRequest = { pendingRestoreUri = null },
+                        onDismissRequest = { pendingRestoreUriString = null },
                         title = { Text("Restore database?") },
                         text = {
                             Column {
@@ -296,22 +385,97 @@ fun DataExportBackupScreen(
                         confirmButton = {
                             TextButton(onClick = {
                                 viewModel.restoreDatabase(uri, passphrase.ifBlank { null })
-                                pendingRestoreUri = null
+                                pendingRestoreUriString = null
                             }) { Text("Restore") }
                         },
                         dismissButton = {
-                            TextButton(onClick = { pendingRestoreUri = null }) { Text("Cancel") }
+                            TextButton(onClick = { pendingRestoreUriString = null }) { Text("Cancel") }
                         }
                     )
                 }
 
+                // Safety-copy destination (F-R2): the restore paused because there is data
+                // to lose and nowhere reachable to save the safety copy. Nothing was
+                // restored yet; picking a file retries, cancelling abandons the restore.
+                val needsSafetyCopyDestination by viewModel.needsSafetyCopyDestination.collectAsState()
+                if (needsSafetyCopyDestination) {
+                    AlertDialog(
+                        onDismissRequest = { viewModel.cancelPendingRestore() },
+                        title = { Text("Save a copy of your current data first") },
+                        text = {
+                            Text(
+                                "Restoring this backup would replace the sleep data now on " +
+                                    "this device. Somn has no reachable place to save a " +
+                                    "safety copy yet, so nothing has been restored. Choose a " +
+                                    "file for the safety copy, or cancel the restore."
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                safetyCopyLauncher.launch(
+                                    if (settings.backupPassphraseSet) {
+                                        "somn-pre-restore.db.enc"
+                                    } else {
+                                        "somn-pre-restore.db"
+                                    }
+                                )
+                            }) { Text("Choose where to save it…") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { viewModel.cancelPendingRestore() }) {
+                                Text("Cancel restore")
+                            }
+                        }
+                    )
+                }
+
+                // Adopt-key offer (F-R4): the backup just opened with a key this install
+                // does not hold yet. Adopting it keeps future backups encrypted under
+                // the same key instead of falling back to plaintext.
+                val adoptRestoreKey by viewModel.adoptRestoreKeyOffer.collectAsState()
+                if (adoptRestoreKey != null) {
+                    AlertDialog(
+                        onDismissRequest = { viewModel.dismissAdoptRestoreKey() },
+                        title = { Text("Use this recovery key?") },
+                        text = {
+                            Text(
+                                "This backup opened with a recovery key. Use the same key " +
+                                    "for future backups, so they stay encrypted with the key " +
+                                    "you already hold?"
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { viewModel.confirmAdoptRestoreKey() }) {
+                                Text("Use this key")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { viewModel.dismissAdoptRestoreKey() }) {
+                                Text("Not now")
+                            }
+                        }
+                    )
+                }
+
+                // Forced restart (F-R7): Room was closed for the swap, so the process
+                // relaunches instead of asking the user to close Somn by hand. Shown
+                // after the adopt-key offer so that choice is not lost behind it.
                 val restartRequired by viewModel.restartRequired.collectAsState()
-                if (restartRequired) {
-                    Text(
-                        text = "Restore is complete. Close Somn fully. Reopen Somn to load the restored data.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 8.dp)
+                if (restartRequired && adoptRestoreKey == null) {
+                    AlertDialog(
+                        onDismissRequest = { /* forced restart: no dismissing this */ },
+                        title = { Text("Restart Somn") },
+                        text = {
+                            Text(
+                                "Somn must restart now so your data loads safely. " +
+                                    "Please restart instead of continuing here."
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { restartApp(context) }) {
+                                Text("Restart now")
+                            }
+                        }
                     )
                 }
             }
@@ -370,14 +534,14 @@ fun DataExportBackupScreen(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 val importLauncher = rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.GetContent()
+                    contract = ActivityResultContracts.OpenDocument()
                 ) { uri ->
                     if (uri != null) {
                         viewModel.importSleepAsAndroidFile(context, uri)
                     }
                 }
                 Button(
-                    onClick = { importLauncher.launch("text/*") },
+                    onClick = { importLauncher.launch(arrayOf("*/*")) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.outlinedButtonColors()
                 ) {

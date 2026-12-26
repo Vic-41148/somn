@@ -20,6 +20,14 @@ class BackupWorkerOutcomesTest {
     }
 
     @Test
+    fun `empty database is a no-op success`() {
+        assertEquals(
+            WorkerOutcome.SUCCESS,
+            localBackupOutcome(BackupRepository.BackupResult.SkippedEmpty)
+        )
+    }
+
+    @Test
     fun `unconfigured backup folder is a no-op success, failed backup retries`() {
         assertEquals(
             WorkerOutcome.SUCCESS,
@@ -29,5 +37,14 @@ class BackupWorkerOutcomesTest {
             WorkerOutcome.RETRY,
             localBackupOutcome(BackupRepository.BackupResult.Failure("folder not writable"))
         )
+    }
+
+    @Test
+    fun `nas sync retries within budget and fails once retry budget is exhausted`() {
+        assertEquals(WorkerOutcome.SUCCESS, nasSyncOutcome(hadFailure = false, runAttemptCount = 0))
+        assertEquals(WorkerOutcome.RETRY, nasSyncOutcome(hadFailure = true, runAttemptCount = 0))
+        assertEquals(WorkerOutcome.RETRY, nasSyncOutcome(hadFailure = true, runAttemptCount = MAX_NAS_RETRY_ATTEMPTS - 1))
+        assertEquals(WorkerOutcome.FAILURE, nasSyncOutcome(hadFailure = true, runAttemptCount = MAX_NAS_RETRY_ATTEMPTS))
+        assertEquals(WorkerOutcome.FAILURE, nasSyncOutcome(hadFailure = true, runAttemptCount = MAX_NAS_RETRY_ATTEMPTS + 4))
     }
 }

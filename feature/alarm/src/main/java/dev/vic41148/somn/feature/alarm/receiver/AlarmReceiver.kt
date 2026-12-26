@@ -28,6 +28,50 @@ class AlarmReceiver : BroadcastReceiver() {
         const val EXTRA_GRADUAL_SECONDS = "gradual_seconds"
         const val EXTRA_CAPTCHA_TYPE = "captcha_type"
         const val EXTRA_WAKE_WINDOW_MINUTES = "wake_window_minutes"
+        const val EXTRA_IS_SNOOZE = "is_snooze"
+        const val EXTRA_START_FROM_FALLBACK = "start_from_fallback"
+        const val EXTRA_OPEN_ALARMS = "open_alarms"
+        const val EXTRA_SCHEDULED_TRIGGER_MILLIS = "scheduled_trigger_millis"
+        const val EXTRA_FIRED_BY_SMART_WAKE = "fired_by_smart_wake"
+        private const val SHOW_INTENT_REQUEST_CODE = 0x30000001
+
+        /**
+         * Explicit Activity PendingIntent for [AlarmManager.AlarmClockInfo.getShowIntent].
+         * Tapping the system Quick Settings / lock-screen next-alarm chip opens the Alarms
+         * tab instead of firing [AlarmReceiver] (F-04).
+         */
+        internal fun buildShowAlarmPendingIntent(context: Context): PendingIntent {
+            val launchIntent = (context.packageManager.getLaunchIntentForPackage(context.packageName)
+                ?: Intent().setClassName(context.packageName, "dev.vic41148.somn.app.MainActivity"))
+                .apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    putExtra(EXTRA_OPEN_ALARMS, true)
+                }
+            return PendingIntent.getActivity(
+                context,
+                SHOW_INTENT_REQUEST_CODE,
+                launchIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
+
+        internal fun buildServiceIntent(context: Context, source: Intent): Intent =
+            Intent(context, AlarmService::class.java).apply {
+                putExtra(EXTRA_ALARM_ID, source.getLongExtra(EXTRA_ALARM_ID, -1))
+                putExtra(EXTRA_ALARM_LABEL, source.getStringExtra(EXTRA_ALARM_LABEL))
+                putExtra(EXTRA_VIBRATION, source.getBooleanExtra(EXTRA_VIBRATION, true))
+                putExtra(EXTRA_GRADUAL_SECONDS, source.getIntExtra(EXTRA_GRADUAL_SECONDS, 60))
+                putExtra(EXTRA_CAPTCHA_TYPE, source.getStringExtra(EXTRA_CAPTCHA_TYPE))
+                putExtra(EXTRA_WAKE_WINDOW_MINUTES, source.getIntExtra(EXTRA_WAKE_WINDOW_MINUTES, NO_WAKE_WINDOW))
+                putExtra(EXTRA_IS_SNOOZE, source.getBooleanExtra(EXTRA_IS_SNOOZE, false))
+                putExtra(EXTRA_SCHEDULED_TRIGGER_MILLIS, source.getLongExtra(EXTRA_SCHEDULED_TRIGGER_MILLIS, -1L))
+                putExtra(EXTRA_FIRED_BY_SMART_WAKE, source.getBooleanExtra(EXTRA_FIRED_BY_SMART_WAKE, false))
+            }
+
+        /** Distinct PendingIntent request code for snoozes so regular rescheduling never overwrites a pending snooze. */
+        internal fun snoozeRequestCode(alarmId: Long): Int = alarmId.toInt() xor 0x40000000
 
         /** Sentinel returned when the intent carries no per-alarm wake window (legacy pending intents). */
         const val NO_WAKE_WINDOW = -1
@@ -75,6 +119,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 putExtra(EXTRA_GRADUAL_SECONDS, gradualSeconds)
                 putExtra(EXTRA_CAPTCHA_TYPE, captchaType)
                 putExtra(EXTRA_WAKE_WINDOW_MINUTES, wakeWindowMinutes)
+                putExtra(EXTRA_SCHEDULED_TRIGGER_MILLIS, timeInMillis)
             }
 
             val pendingIntent = PendingIntent.getBroadcast(
@@ -84,14 +129,91 @@ class AlarmReceiver : BroadcastReceiver() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            // Explicit component (AlarmReceiver::class.java) + FLAG_IMMUTABLE: no
-            // third party can intercept or mutate this. (CodeQL implicit-pendingintents
-            // flags the setAlarmClock showIntent position; it is the same explicit
-            // intent, dismissed as false positive with this note.)
+            val showIntent = buildShowAlarmPendingIntent(context)
             alarmManager.setAlarmClock(
-                AlarmManager.AlarmClockInfo(timeInMillis, pendingIntent),
+                AlarmManager.AlarmClockInfo(timeInMillis, showIntent),
                 pendingIntent
             )
+        }
+
+        fun scheduleSnooze(
+            context: Context,
+            alarmId: Long,
+            timeInMillis: Long,
+            label: String,
+            vibration: Boolean,
+            gradualSeconds: Int,
+            captchaType: String,
+            wakeWindowMinutes: Int
+        ) {
+            dev.vic41148.somn.feature.alarm.service.PendingSnoozeStore.save(
+                context,
+                dev.vic41148.somn.feature.alarm.service.PendingSnoozeStore.PendingSnooze(
+                    alarmId = alarmId,
+                    triggerAtMillis = timeInMillis,
+                    label = label,
+                    vibration = vibration,
+                    gradualSeconds = gradualSeconds,
+                    captchaType = captchaType,
+                    wakeWindowMinutes = wakeWindowMinutes
+                )
+            )
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val intent = Intent(context, AlarmReceiver::class.java).apply {
+                putExtra(EXTRA_ALARM_ID, alarmId)
+                putExtra(EXTRA_ALARM_LABEL, label)
+                putExtra(EXTRA_VIBRATION, vibration)
+                putExtra(EXTRA_GRADUAL_SECONDS, gradualSeconds)
+                putExtra(EXTRA_CAPTCHA_TYPE, captchaType)
+                putExtra(EXTRA_WAKE_WINDOW_MINUTES, wakeWindowMinutes)
+                putExtra(EXTRA_IS_SNOOZE, true)
+            }
+            val pendingIntent = PendingIntent.getBroadcast(
+                context,
+                snoozeRequestCode(alarmId),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val showIntent = buildShowAlarmPendingIntent(context)
+            alarmManager.setAlarmClock(
+                AlarmManager.AlarmClockInfo(timeInMillis, showIntent),
+                pendingIntent
+            )
+        }
+
+        fun cancelSnooze(context: Context, alarmId: Long) {
+            dev.vic41148.somn.feature.alarm.service.PendingSnoozeStore.remove(context, alarmId)
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val intent = Intent(context, AlarmReceiver::class.java)
+            val pendingIntent = PendingIntent.getBroadcast(
+                context,
+                snoozeRequestCode(alarmId),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            alarmManager.cancel(pendingIntent)
+        }
+
+        fun cancelAllPendingSnoozes(context: Context) {
+            val ids = dev.vic41148.somn.feature.alarm.service.PendingSnoozeStore.getAllIds(context)
+            ids.forEach { cancelSnooze(context, it) }
+            dev.vic41148.somn.feature.alarm.service.PendingSnoozeStore.clearAll(context)
+        }
+
+        fun rearmPendingSnoozes(context: Context, nowMillis: Long = System.currentTimeMillis()) {
+            dev.vic41148.somn.feature.alarm.service.PendingSnoozeStore.getActive(context, nowMillis)
+                .forEach { snooze ->
+                    scheduleSnooze(
+                        context = context,
+                        alarmId = snooze.alarmId,
+                        timeInMillis = snooze.triggerAtMillis,
+                        label = snooze.label,
+                        vibration = snooze.vibration,
+                        gradualSeconds = snooze.gradualSeconds,
+                        captchaType = snooze.captchaType,
+                        wakeWindowMinutes = snooze.wakeWindowMinutes
+                    )
+                }
         }
 
         fun cancelAlarm(context: Context, alarmId: Long) {
@@ -109,14 +231,7 @@ class AlarmReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         acquireFireWakeLock(context)
-        val serviceIntent = Intent(context, AlarmService::class.java).apply {
-            putExtra(EXTRA_ALARM_ID, intent.getLongExtra(EXTRA_ALARM_ID, -1))
-            putExtra(EXTRA_ALARM_LABEL, intent.getStringExtra(EXTRA_ALARM_LABEL))
-            putExtra(EXTRA_VIBRATION, intent.getBooleanExtra(EXTRA_VIBRATION, true))
-            putExtra(EXTRA_GRADUAL_SECONDS, intent.getIntExtra(EXTRA_GRADUAL_SECONDS, 60))
-            putExtra(EXTRA_CAPTCHA_TYPE, intent.getStringExtra(EXTRA_CAPTCHA_TYPE))
-            putExtra(EXTRA_WAKE_WINDOW_MINUTES, intent.getIntExtra(EXTRA_WAKE_WINDOW_MINUTES, NO_WAKE_WINDOW))
-        }
+        val serviceIntent = buildServiceIntent(context, intent)
         try {
             context.startForegroundService(serviceIntent)
         } catch (e: Exception) {
@@ -126,21 +241,24 @@ class AlarmReceiver : BroadcastReceiver() {
             // post a fallback notification whose action starts the service on tap
             // (a user interaction, which is always allowed to start a service).
             android.util.Log.e("AlarmReceiver", "Failed to start alarm service", e)
-            runCatching { CrashLogStore.writeCrashLog(context, e) }
+            if (dev.vic41148.somn.feature.alarm.service.DirectBootAlarmStore.isUserUnlocked(context)) {
+                runCatching { CrashLogStore.writeCrashLog(context, e) }
+            }
             postFallbackNotification(context, intent, serviceIntent)
         }
     }
 
     private fun postFallbackNotification(context: Context, source: Intent, serviceIntent: Intent) {
         runCatching {
+            val localizedContext = runCatching { context.withAppLocale() }.getOrDefault(context)
             val manager = context.getSystemService(NotificationManager::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val channel = NotificationChannel(
                     AlarmService.CHANNEL_ID,
-                    context.withAppLocale().getString(dev.vic41148.somn.feature.alarm.R.string.alarm),
+                    localizedContext.getString(dev.vic41148.somn.feature.alarm.R.string.alarm),
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
-                    description = context.withAppLocale()
+                    description = localizedContext
                         .getString(dev.vic41148.somn.feature.alarm.R.string.alarm_notifications)
                     setBypassDnd(true)
                     lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
@@ -148,26 +266,37 @@ class AlarmReceiver : BroadcastReceiver() {
                 manager.createNotificationChannel(channel)
             }
             val alarmId = source.getLongExtra(EXTRA_ALARM_ID, -1)
-            val firePendingIntent = PendingIntent.getService(
+            val firePendingIntent = PendingIntent.getForegroundService(
                 context,
                 alarmId.toInt(),
                 serviceIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+            val activityIntent = Intent(context, AlarmActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_START_FROM_FALLBACK, true)
+                putExtra(EXTRA_ALARM_ID, alarmId)
+                putExtra(EXTRA_ALARM_LABEL, source.getStringExtra(EXTRA_ALARM_LABEL))
+                putExtra(EXTRA_VIBRATION, source.getBooleanExtra(EXTRA_VIBRATION, true))
+                putExtra(EXTRA_GRADUAL_SECONDS, source.getIntExtra(EXTRA_GRADUAL_SECONDS, 60))
+                putExtra(EXTRA_CAPTCHA_TYPE, source.getStringExtra(EXTRA_CAPTCHA_TYPE))
+                putExtra(EXTRA_WAKE_WINDOW_MINUTES, source.getIntExtra(EXTRA_WAKE_WINDOW_MINUTES, NO_WAKE_WINDOW))
+                putExtra(EXTRA_IS_SNOOZE, source.getBooleanExtra(EXTRA_IS_SNOOZE, false))
+                putExtra(EXTRA_SCHEDULED_TRIGGER_MILLIS, source.getLongExtra(EXTRA_SCHEDULED_TRIGGER_MILLIS, -1L))
+                putExtra(EXTRA_FIRED_BY_SMART_WAKE, source.getBooleanExtra(EXTRA_FIRED_BY_SMART_WAKE, false))
+            }
             val fullScreenPendingIntent = PendingIntent.getActivity(
                 context,
-                0,
-                Intent(context, AlarmActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                },
+                alarmId.toInt(),
+                activityIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val label = source.getStringExtra(EXTRA_ALARM_LABEL)?.takeIf { it.isNotBlank() }
-                ?: context.withAppLocale().getString(dev.vic41148.somn.feature.alarm.R.string.alarm)
+                ?: localizedContext.getString(dev.vic41148.somn.feature.alarm.R.string.alarm)
             val notification = NotificationCompat.Builder(context, AlarmService.CHANNEL_ID)
                 .setContentTitle(label)
                 .setContentText(
-                    context.withAppLocale().getString(dev.vic41148.somn.feature.alarm.R.string.time_to_wake)
+                    localizedContext.getString(dev.vic41148.somn.feature.alarm.R.string.time_to_wake)
                 )
                 .setSmallIcon(dev.vic41148.somn.core.ui.R.drawable.ic_somn_notification)
                 .setPriority(NotificationCompat.PRIORITY_MAX)
@@ -177,7 +306,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 .setContentIntent(fullScreenPendingIntent)
                 .addAction(
                     0,
-                    context.withAppLocale()
+                    localizedContext
                         .getString(dev.vic41148.somn.feature.alarm.R.string.alarm_start_failed_action),
                     firePendingIntent
                 )

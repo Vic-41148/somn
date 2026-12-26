@@ -34,14 +34,26 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+
+/**
+ * Computes each segment's width inside [SlidingPillSelector]. [BoxWithConstraints]
+ * applies `.padding(4.dp)` before measuring its content, so [paddedContentWidth]
+ * already matches the inner `Row`'s full width.
+ */
+internal fun pillSegmentWidth(paddedContentWidth: Dp, optionCount: Int): Dp =
+    if (optionCount <= 0) 0.dp else paddedContentWidth / optionCount
 
 /**
  * The standardized big pill: one sliding thumb in primary/onPrimary (the dock
@@ -58,6 +70,8 @@ fun SlidingPillSelector(
 ) {
     val safeIndex = selectedIndex.coerceIn(0, (options.size - 1).coerceAtLeast(0))
     val density = LocalDensity.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val dragSign = if (isRtl) -1f else 1f
     // NaN = not dragging, a pixel offset into the content while a drag is live.
     var dragOffsetPx by remember { mutableFloatStateOf(Float.NaN) }
     // Release bookkeeping: the px we let go at plus the index we committed.
@@ -81,11 +95,10 @@ fun SlidingPillSelector(
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .padding(4.dp)
     ) {
-        // Segments split the padded content width: maxWidth still spans the 4.dp
-        // padding on both sides, so dividing it raw made the thumb a touch too
-        // wide per segment and drift right, clipping flat against the pill edge
-        // on the last option.
-        val segmentWidth = (maxWidth - 8.dp) / options.size
+        // maxWidth already excludes the outer 4.dp horizontal padding applied to
+        // BoxWithConstraints, so dividing maxWidth directly aligns each thumb slot
+        // with the Row's weight(1f) text cells (#213).
+        val segmentWidth = pillSegmentWidth(maxWidth, options.size)
         val segmentWidthPx = with(density) { segmentWidth.toPx() }
         val glide = spring<Float>(
             dampingRatio = Spring.DampingRatioNoBouncy,
@@ -132,7 +145,7 @@ fun SlidingPillSelector(
         // Drag lives on the content box (segment pixels are known here), taps
         // still land on the per-segment click targets below.
         Box(
-            modifier = Modifier.pointerInput(segmentWidthPx, safeIndex) {
+            modifier = Modifier.pointerInput(segmentWidthPx, safeIndex, dragSign) {
                 detectHorizontalDragGestures(
                     onDragStart = {
                         // A fresh drag while a release is still settling takes
@@ -141,7 +154,7 @@ fun SlidingPillSelector(
                         settleIndex = null
                     },
                     onHorizontalDrag = { _, dragAmount ->
-                        dragOffsetPx = (dragOffsetPx + dragAmount)
+                        dragOffsetPx = (dragOffsetPx + dragAmount * dragSign)
                             .coerceIn(0f, segmentWidthPx * (options.size - 1))
                     },
                     onDragEnd = {
@@ -203,14 +216,15 @@ fun SlidingPillSelector(
                                 role = Role.Tab
                             ) { onSelect(index) }
                             .semantics { this.selected = selected }
-                            .padding(vertical = 10.dp)
+                            .padding(horizontal = 4.dp, vertical = 10.dp)
                     ) {
                         Text(
                             text = label,
                             style = MaterialTheme.typography.titleSmall,
-                            fontSize = 13.sp,
+                            fontSize = if (options.size >= 5) 12.sp else 13.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                             color = labelColor,
+                            textAlign = TextAlign.Center,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

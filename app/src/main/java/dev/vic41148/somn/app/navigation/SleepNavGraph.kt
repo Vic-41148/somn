@@ -1,5 +1,6 @@
 package dev.vic41148.somn.app.navigation
 
+import android.content.Intent
 import dev.vic41148.somn.app.R
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -47,6 +48,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dev.vic41148.somn.app.integration.UpdateIntegration
+import dev.vic41148.somn.feature.alarm.receiver.AlarmReceiver
 import dev.vic41148.somn.feature.alarm.service.AlarmService
 import dev.vic41148.somn.feature.alarm.ui.AlarmEditScreen
 import dev.vic41148.somn.feature.alarm.ui.AlarmFiringScreen
@@ -115,6 +117,7 @@ private val hideNavRoutes = setOf(
     "onboarding",
     "tracking",
     "morning_review/{sessionId}",
+    "session_detail/{sessionId}",
     "alarm_firing",
     "alarm_edit/{alarmId}",
     "medication_log",
@@ -131,14 +134,17 @@ private val hideNavRoutes = setOf(
     "adhd_cooldown",
     "wind_down",
     "alarm_history",
-    "data_export"
+    "data_export",
+    "licenses",
+    "updates"
 )
 
 @Composable
 fun SleepNavGraph(
     isOnboardingCompleted: Boolean,
     updateIntegrations: Set<@JvmSuppressWildcards UpdateIntegration>,
-    dockBubbleOnPress: Boolean = true
+    dockBubbleOnPress: Boolean = true,
+    launchIntent: Intent? = null
 ) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -180,10 +186,18 @@ fun SleepNavGraph(
     // intent so both cold starts (original intent) and warm taps (MainActivity.onNewIntent ->
     // setIntent) fire it. launchSingleTop keeps an already-open tracking screen from duplicating.
     val activity = LocalContext.current as? ComponentActivity
-    LaunchedEffect(activity?.intent) {
-        if (activity?.intent?.getBooleanExtra(SleepTrackingService.EXTRA_OPEN_TRACKING, false) == true) {
+    val activeIntent = launchIntent ?: activity?.intent
+    LaunchedEffect(activeIntent) {
+        if (activeIntent?.getBooleanExtra(SleepTrackingService.EXTRA_OPEN_TRACKING, false) == true) {
+            activeIntent.removeExtra(SleepTrackingService.EXTRA_OPEN_TRACKING)
             navController.navigate("tracking") {
                 launchSingleTop = true
+            }
+        }
+        if (activeIntent?.getBooleanExtra(AlarmReceiver.EXTRA_OPEN_ALARMS, false) == true) {
+            activeIntent.removeExtra(AlarmReceiver.EXTRA_OPEN_ALARMS)
+            if (isOnboardingCompleted) {
+                navController.navigateToTab(Screen.Alarms)
             }
         }
     }
@@ -255,6 +269,9 @@ fun SleepNavGraph(
                         navController.navigate(Screen.Home.route) {
                             popUpTo("onboarding") { inclusive = true }
                         }
+                    },
+                    onRestoreFromBackup = {
+                        navController.navigate("data_export")
                     }
                 )
             }
@@ -264,9 +281,16 @@ fun SleepNavGraph(
             composable(Screen.Home.route) {
                 Box {
                     HomeScreen(
-                        onNavigateToTracking = { navController.navigate("tracking") },
+                        onNavigateToTracking = {
+                            navController.navigate("tracking") {
+                                launchSingleTop = true
+                            }
+                        },
                         onNavigateToMorningReview = { sessionId ->
                             navController.navigate("morning_review/$sessionId")
+                        },
+                        onNavigateToSessionDetail = { sessionId ->
+                            navController.navigate("session_detail/$sessionId")
                         },
                         onNavigateToDebt = { navController.navigate("sleep_debt") },
                         onNavigateToTrends = { navController.navigate("trends") },
@@ -517,7 +541,11 @@ fun SleepNavGraph(
 
             // Channel-scoped routes (updates screen only on standalone builds, no-op on store).
             updateIntegrations.forEach {
-                it.registerUpdateRoutes(builder = this, onBack = { navController.popBackStack() })
+                it.registerUpdateRoutes(
+                    builder = this,
+                    onBack = { navController.popBackStack() },
+                    onGoToBackup = { navController.navigate("data_export") }
+                )
             }
         }
 

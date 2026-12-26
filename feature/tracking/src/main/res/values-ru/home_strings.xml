@@ -27,4 +27,6 @@
     <string name="tracking_home_debt_severe">Выраженный дефицит</string>
     <string name="tracking_home_duration_hr">%1$d ч %2$d мин</string>
     <string name="tracking_home_duration_min">%1$d мин</string>
+    <string name="tracking_home_audio_clips">Записи звуков (%1$d) →</string>
+    <string name="tracking_home_night_details">Фазы сна и звуки →</string>
 </resources>

@@ -232,10 +232,31 @@ class MigrationTest {
     }
 
     @Test
-    fun migrateAll_2To14_inOneShot() {
+    fun migrate14To15_addsEditedAtMillisColumn() {
+        helper.createDatabase(TEST_DB, 14).apply {
+            execSQL(
+                "INSERT INTO sleep_sessions " +
+                    "(id, startTimeMillis, endTimeMillis, sleepDurationMinutes, timeInBedMinutes, " +
+                    "sleepEfficiency, sleepOnsetMinutes, wakeEvents, deepSleepPercent, lightSleepPercent, " +
+                    "remSleepPercent, sleepScore, moodRating, notes, isCompleted, timezoneId, isHomeSleep, " +
+                    "alarmUsed, coughEventCount, isPartial, sessionType, isOversleep) " +
+                    "VALUES (1, 1000, 2000, 0, 0, 0.0, 0, 0, 0.0, 0.0, 0.0, 0, 0, '', 1, 'UTC', 1, 0, 0, 0, 'MAIN_SLEEP', 0)"
+            )
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(TEST_DB, 15, true, MIGRATION_14_15)
+        val cursor = db.query("SELECT editedAtMillis FROM sleep_sessions WHERE id = 1")
+        assertThat(cursor.moveToFirst()).isTrue()
+        assertThat(cursor.isNull(0)).isTrue()
+        cursor.close()
+    }
+
+    @Test
+    fun migrateAll_2To15_inOneShot() {
         helper.createDatabase(TEST_DB, 2).apply { close() }
 
-        helper.runMigrationsAndValidate(TEST_DB, 14, true, *ALL_MIGRATIONS)
+        helper.runMigrationsAndValidate(TEST_DB, 15, true, *ALL_MIGRATIONS)
     }
 
     companion object {

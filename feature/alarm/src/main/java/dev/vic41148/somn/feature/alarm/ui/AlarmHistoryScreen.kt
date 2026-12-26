@@ -71,9 +71,10 @@ fun AlarmHistoryScreen(
     val events by viewModel.events.collectAsState()
     val missedThisWeek by viewModel.missedThisWeek.collectAsState()
     val timeFormatPref by viewModel.timeFormatPreference.collectAsState()
+    val locale = LocalConfiguration.current.locales[0]
     val use24h = resolve24h(
         timeFormatPref,
-        LocalConfiguration.current.locales[0],
+        locale,
         DateFormat.is24HourFormat(LocalContext.current)
     )
 
@@ -142,7 +143,7 @@ fun AlarmHistoryScreen(
                     ) { (date, dayEvents) ->
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = date.headerLabel(),
+                                text = date.headerLabel(locale),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.primary
@@ -188,12 +189,11 @@ private fun SummaryCard(missedThisWeek: Int) {
             Spacer(modifier = Modifier.width(12.dp))
             Column {
                 Text(
-                    text = (if (missedThisWeek == 1)
-                        "1 missed alarm this week"
-                    else if (missedThisWeek > 0)
-                        "$missedThisWeek missed alarms this week"
-                    else
-                        "No missed alarms this week").localized(),
+                    text = when {
+                        missedThisWeek == 1 -> "1 missed alarm this week".localized()
+                        missedThisWeek > 0 -> "$missedThisWeek missed alarms this week".localized()
+                        else -> stringResource(R.string.no_missed_alarms_week)
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = if (missedThisWeek > 0)
@@ -289,11 +289,12 @@ private fun Long.toTimeLabel(locale: Locale, use24h: Boolean): String {
     return formatClock(time.hour, time.minute, locale, use24h)
 }
 
-private fun LocalDate.headerLabel(): String {
+@Composable
+private fun LocalDate.headerLabel(locale: Locale): String {
     val today = LocalDate.now()
     return when (this) {
-        today -> "Today"
-        today.minusDays(1) -> "Yesterday"
-        else -> format(DateTimeFormatter.ofPattern("EEE, MMM d"))
+        today -> stringResource(R.string.today)
+        today.minusDays(1) -> stringResource(R.string.yesterday)
+        else -> format(DateTimeFormatter.ofPattern("EEE, MMM d", locale))
     }
 }

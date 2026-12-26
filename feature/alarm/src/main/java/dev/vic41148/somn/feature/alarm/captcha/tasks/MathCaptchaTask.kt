@@ -70,8 +70,7 @@ class MathCaptchaTask : CaptchaTask {
         var error by remember { mutableStateOf<String?>(null) }
 
         fun submit() {
-            val result = userInput.toIntOrNull()
-            if (result == expectedResult) {
+            if (evaluateMathInput(userInput, expectedResult)) {
                 isSolved = true
                 onComplete()
             } else {
@@ -103,6 +102,7 @@ class MathCaptchaTask : CaptchaTask {
                     error = null 
                 },
                 label = { Text(stringResource(R.string.result)) },
+                singleLine = true,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Number,
                     imeAction = ImeAction.Done
@@ -127,5 +127,10 @@ class MathCaptchaTask : CaptchaTask {
                 Text(stringResource(R.string.submit))
             }
         }
+    }
+
+    internal companion object {
+        internal fun evaluateMathInput(input: String, expected: Int): Boolean =
+            input.trim().toIntOrNull() == expected
     }
 }

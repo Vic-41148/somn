@@ -3,7 +3,7 @@
     <!-- targetSdk 36 is the current Play/F-Droid ceiling (Sept 2026); lint's
          bundled API database predates it, so OldTargetApi is a false positive. -->
     <issue id="OldTargetApi" severity="ignore" />
-    <!-- Phones only by design (see ndk abiFilters comment in app/build.gradle.kts):
+    <!-- Phones only by design (see splits.abi comment in app/build.gradle.kts):
          x86/x86_64 exist for emulators and cost ~14 MB of .so weight. -->
     <issue id="ChromeOsAbiSupport" severity="ignore" />
     <!-- mipmap-anydpi-v26 is the adaptive-icon mechanism, not a redundant

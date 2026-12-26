@@ -134,15 +134,19 @@ class TrendsViewModel @Inject constructor(
             current = formatTrendValue(current, metric),
             average = formatTrendValue(avg, metric),
             best = formatTrendValue(best, metric),
-            delta = (if (delta >= 0) "+" else "") + formatTrendValue(delta, metric, signed = true),
+            delta = formatTrendValue(delta, metric, signed = true),
             deltaPositive = delta >= 0,
             nights = list.size
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    private fun formatTrendValue(value: Float, metric: TrendMetric, signed: Boolean = false): String =
+    internal fun formatTrendValue(value: Float, metric: TrendMetric, signed: Boolean = false): String =
         when (metric) {
-            TrendMetric.SCORE -> "${value.toInt()}"
+            TrendMetric.SCORE -> {
+                val points = value.toInt()
+                val sign = if (signed && points > 0) "+" else ""
+                "$sign$points"
+            }
             TrendMetric.DURATION_HOURS -> {
                 val mins = (value * 60).toInt()
                 val sign = if (signed && mins > 0) "+" else ""
@@ -150,9 +154,13 @@ class TrendsViewModel @Inject constructor(
                 val body = formatDurationShort(abs)
                 if (mins < 0) "-$body" else "$sign$body"
             }
-            TrendMetric.EFFICIENCY -> "${value.toInt()}%"
-            TrendMetric.DEEP_PERCENT -> "${value.toInt()}%"
-            TrendMetric.REM_PERCENT -> "${value.toInt()}%"
+            TrendMetric.EFFICIENCY,
+            TrendMetric.DEEP_PERCENT,
+            TrendMetric.REM_PERCENT -> {
+                val pct = value.toInt()
+                val sign = if (signed && pct > 0) "+" else ""
+                "$sign$pct%"
+            }
         }
 
     fun valueFor(session: SleepSession, metric: TrendMetric): Float = when (metric) {

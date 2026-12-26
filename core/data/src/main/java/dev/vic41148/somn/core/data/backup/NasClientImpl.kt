@@ -1,17 +1,29 @@
 package dev.vic41148.somn.core.data.backup
 
+import android.security.NetworkSecurityPolicy
 import android.util.Log
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.domain.model.NasConfig
 import dev.vic41148.somn.core.domain.model.NasProtocol
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
+import java.io.EOFException
+import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.URL
+import java.net.URLDecoder
+import java.net.URLEncoder
 import javax.inject.Inject
 import javax.inject.Singleton
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 
 /** WebDAV NasClient implementation, the only transport [NasProtocol] currently offers. */
 @Singleton
@@ -39,9 +51,29 @@ class NasClientImpl @Inject constructor(
             val scheme = if (config.useHttps) "https" else "http"
             val defaultPort = if (config.useHttps) 443 else 80
             val portSuffix = if (config.port == defaultPort) "" else ":${config.port}"
-            val path = config.path.trimStart('/')
-            return "$scheme://${config.host}$portSuffix/$path"
+            val host = if (config.host.contains(':') && !config.host.startsWith("[")) {
+                "[${config.host}]"
+            } else {
+                config.host
+            }
+            val segments = pathSegments(config.path).map(::encodePathSegment)
+            val pathSuffix = if (segments.isEmpty()) "" else "/${segments.joinToString("/")}"
+            return "$scheme://$host$portSuffix$pathSuffix"
         }
+
+        internal fun buildTargetUrl(config: NasConfig, remotePath: String): String {
+            val base = buildBaseUrl(config).trimEnd('/')
+            val encodedRemote = pathSegments(remotePath).joinToString("/", transform = ::encodePathSegment)
+            return if (encodedRemote.isEmpty()) base else "$base/$encodedRemote"
+        }
+
+        private fun pathSegments(path: String): List<String> =
+            path.trim('/').split('/').filter { it.isNotEmpty() }
+
+        private fun encodePathSegment(segment: String): String =
+            URLEncoder.encode(segment, Charsets.UTF_8.name())
+                .replace("+", "%20")
+                .replace("*", "%2A")
     }
 
     override suspend fun testConnection(config: NasConfig): Boolean = withContext(Dispatchers.IO) {
@@ -100,21 +132,273 @@ class NasClientImpl @Inject constructor(
         }
     }
 
+    private fun isCleartextAllowed(url: URL): Boolean {
+        val host = url.host
+        if (host == "localhost" || host == "127.0.0.1" || host == "::1") return true
+        return try {
+            NetworkSecurityPolicy.getInstance()?.isCleartextTrafficPermitted(host) ?: true
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
+    private suspend fun basicAuthHeader(config: NasConfig): String? {
+        if (config.username.isBlank()) return null
+        val password = preferencesRepository.getNasPassword() ?: ""
+        val credentialsBytes = "${config.username}:$password".toByteArray(Charsets.UTF_8)
+        val encoded = try {
+            android.util.Base64.encodeToString(credentialsBytes, android.util.Base64.NO_WRAP)
+        } catch (_: Throwable) {
+            java.util.Base64.getEncoder().encodeToString(credentialsBytes)
+        }
+        return "Basic $encoded"
+    }
+
     private suspend fun openConnection(url: String, method: String, config: NasConfig): HttpURLConnection {
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.requestMethod = method
         conn.connectTimeout = CONNECT_TIMEOUT
         conn.readTimeout = READ_TIMEOUT
 
-        if (config.username.isNotBlank()) {
-            val password = preferencesRepository.getNasPassword() ?: ""
-            val credentials = android.util.Base64.encodeToString(
-                "${config.username}:$password".toByteArray(),
-                android.util.Base64.NO_WRAP
-            )
-            conn.setRequestProperty("Authorization", "Basic $credentials")
+        basicAuthHeader(config)?.let { auth ->
+            conn.setRequestProperty("Authorization", auth)
         }
         return conn
+    }
+
+    private data class WebDavResponse(val code: Int, val headers: Map<String, String>, val body: ByteArray)
+
+    /**
+     * Java and Android [HttpURLConnection] reject WebDAV methods (`MKCOL`, `PROPFIND`) in
+     * `setRequestMethod` with `ProtocolException`. Issuing those short control requests directly
+     * over a socket/SSLSocket keeps HTTPS certificate + hostname verification intact while working
+     * on both Android and JVM tests.
+     */
+    private suspend fun executeWebDavMethod(
+        urlString: String,
+        method: String,
+        config: NasConfig,
+        extraHeaders: Map<String, String> = emptyMap(),
+        maxBodyBytes: Long = 64L * 1024,
+        redirectsRemaining: Int = 2
+    ): WebDavResponse {
+        val url = URL(urlString)
+        val isHttps = url.protocol.equals("https", ignoreCase = true)
+        if (!isHttps && !isCleartextAllowed(url)) {
+            throw IOException("Cleartext HTTP traffic to ${url.host} not permitted")
+        }
+        val port = if (url.port != -1) url.port else url.defaultPort
+        val hostHeader = if (url.port != -1 && url.port != url.defaultPort) {
+            "${url.host}:$port"
+        } else {
+            url.host
+        }
+        val rawPath = url.path.ifEmpty { "/" }
+        val requestTarget = if (url.query.isNullOrEmpty()) rawPath else "$rawPath?${url.query}"
+
+        val socket: Socket = if (isHttps) {
+            val sslSocket = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+                .createSocket() as SSLSocket
+            try {
+                sslSocket.connect(InetSocketAddress(url.host, port), CONNECT_TIMEOUT)
+                sslSocket.soTimeout = READ_TIMEOUT
+                sslSocket.startHandshake()
+                val verified = HttpsURLConnection.getDefaultHostnameVerifier()
+                    .verify(url.host, sslSocket.session)
+                if (!verified) {
+                    throw javax.net.ssl.SSLPeerUnverifiedException(
+                        "Hostname ${url.host} not verified"
+                    )
+                }
+            } catch (t: Throwable) {
+                try {
+                    sslSocket.close()
+                } catch (_: Throwable) {
+                }
+                throw t
+            }
+            sslSocket
+        } else {
+            Socket().apply {
+                connect(InetSocketAddress(url.host, port), CONNECT_TIMEOUT)
+                soTimeout = READ_TIMEOUT
+            }
+        }
+
+        val response = socket.use { sock ->
+            val out = BufferedOutputStream(sock.getOutputStream())
+            val req = StringBuilder().apply {
+                append("$method $requestTarget HTTP/1.1\r\n")
+                append("Host: $hostHeader\r\n")
+                basicAuthHeader(config)?.let { append("Authorization: $it\r\n") }
+                for ((k, v) in extraHeaders) {
+                    append("$k: $v\r\n")
+                }
+                append("Content-Length: 0\r\n")
+                append("Connection: close\r\n\r\n")
+            }
+            out.write(req.toString().toByteArray(Charsets.ISO_8859_1))
+            out.flush()
+
+            val input = BufferedInputStream(sock.getInputStream())
+            val statusLine = readAsciiLine(input) ?: throw EOFException("Empty HTTP response")
+            val code = statusLine.split(' ').getOrNull(1)?.toIntOrNull()
+                ?: throw IOException("Malformed HTTP status line: $statusLine")
+
+            val headers = linkedMapOf<String, String>()
+            while (true) {
+                val line = readAsciiLine(input) ?: break
+                if (line.isEmpty()) break
+                val colon = line.indexOf(':')
+                if (colon > 0) {
+                    headers[line.substring(0, colon).trim().lowercase()] =
+                        line.substring(colon + 1).trim()
+                }
+            }
+
+            val body = readHttpBody(input, method, code, headers, maxBodyBytes)
+            WebDavResponse(code, headers, body)
+        }
+
+        if (response.code in listOf(301, 302, 307, 308) && redirectsRemaining > 0) {
+            val location = response.headers["location"]
+            if (!location.isNullOrBlank()) {
+                val resolved = URL(url, location)
+                // Never downgrade HTTPS redirects to plain HTTP.
+                if (!isHttps || resolved.protocol.equals("https", ignoreCase = true)) {
+                    return executeWebDavMethod(
+                        resolved.toString(),
+                        method,
+                        config,
+                        extraHeaders,
+                        maxBodyBytes,
+                        redirectsRemaining - 1
+                    )
+                }
+            }
+        }
+        return response
+    }
+
+    private fun readAsciiLine(input: InputStream): String? {
+        val bytes = ByteArrayOutputStream()
+        while (true) {
+            val b = input.read()
+            if (b == -1) {
+                return if (bytes.size() == 0) null else bytes.toString(Charsets.ISO_8859_1.name())
+            }
+            if (b == '\n'.code) {
+                val raw = bytes.toByteArray()
+                val len = if (raw.isNotEmpty() && raw.last() == '\r'.code.toByte()) raw.size - 1 else raw.size
+                return String(raw, 0, len, Charsets.ISO_8859_1)
+            }
+            bytes.write(b)
+        }
+    }
+
+    private fun readHttpBody(
+        input: InputStream,
+        method: String,
+        code: Int,
+        headers: Map<String, String>,
+        maxBytes: Long
+    ): ByteArray {
+        if (method == "HEAD" || code == 204 || code == 304 || code in 100..199) {
+            return ByteArray(0)
+        }
+        val transferEncoding = headers["transfer-encoding"]?.lowercase()
+        val out = ByteArrayOutputStream()
+        if (transferEncoding?.contains("chunked") == true) {
+            while (true) {
+                val sizeLine = readAsciiLine(input) ?: break
+                val chunkSize = sizeLine.substringBefore(';').trim().toIntOrNull(16) ?: break
+                if (chunkSize == 0) break
+                val remainingAllowed = (maxBytes - out.size()).coerceAtLeast(0L)
+                val toRead = minOf(chunkSize.toLong(), remainingAllowed).toInt()
+                if (toRead > 0) {
+                    val buf = ByteArray(toRead)
+                    var readTotal = 0
+                    while (readTotal < toRead) {
+                        val n = input.read(buf, readTotal, toRead - readTotal)
+                        if (n <= 0) break
+                        readTotal += n
+                    }
+                    out.write(buf, 0, readTotal)
+                }
+                if (chunkSize > toRead) {
+                    var skipLeft = (chunkSize - toRead).toLong()
+                    val skipBuf = ByteArray(1024)
+                    while (skipLeft > 0) {
+                        val n = input.read(skipBuf, 0, minOf(skipLeft, skipBuf.size.toLong()).toInt())
+                        if (n <= 0) break
+                        skipLeft -= n
+                    }
+                }
+                readAsciiLine(input) // Trailing CRLF after chunk.
+            }
+            return out.toByteArray()
+        }
+
+        val contentLength = headers["content-length"]?.toLongOrNull()
+        val limit = if (contentLength != null && contentLength >= 0) minOf(contentLength, maxBytes) else maxBytes
+        val buf = ByteArray(4096)
+        var total = 0L
+        while (total < limit) {
+            val n = input.read(buf, 0, minOf(buf.size.toLong(), limit - total).toInt())
+            if (n <= 0) break
+            out.write(buf, 0, n)
+            total += n
+        }
+        return out.toByteArray()
+    }
+
+    private suspend fun ensureCollectionPath(
+        url: String,
+        config: NasConfig
+    ): Int = executeWebDavMethod(url, "MKCOL", config).code
+
+    /**
+     * WebDAV `PUT` does not implicitly create parent directories (`db/`, `clips/<sessionId>/`)
+     * and standard RFC 4918 servers reject it with `409 Conflict` until every ancestor
+     * collection exists via `MKCOL` (`201 Created` / `405 Method Not Allowed` = already exists).
+     */
+    private suspend fun ensureWebDavCollections(config: NasConfig, remotePath: String): Boolean {
+        val parentSegments = pathSegments(remotePath).dropLast(1)
+        if (parentSegments.isEmpty()) return true
+
+        var currentUrl = buildBaseUrl(config).trimEnd('/')
+        var ensuredBase = false
+        for (segment in parentSegments) {
+            currentUrl = "$currentUrl/${encodePathSegment(segment)}"
+            var code = ensureCollectionPath(currentUrl, config)
+            if (code == 409 && !ensuredBase && pathSegments(config.path).isNotEmpty()) {
+                // If the configured base subfolder doesn't exist yet, create its hierarchy once.
+                ensuredBase = true
+                if (ensureBasePathCollections(config)) {
+                    code = ensureCollectionPath(currentUrl, config)
+                }
+            }
+            if (code !in 200..299 && code != 405) {
+                Log.e(TAG, "WebDAV MKCOL rejected (HTTP $code)")
+                return false
+            }
+        }
+        return true
+    }
+
+    private suspend fun ensureBasePathCollections(config: NasConfig): Boolean {
+        val baseSegments = pathSegments(config.path)
+        if (baseSegments.isEmpty()) return true
+        val rootConfig = config.copy(path = "")
+        var currentUrl = buildBaseUrl(rootConfig).trimEnd('/')
+        for (segment in baseSegments) {
+            currentUrl = "$currentUrl/${encodePathSegment(segment)}"
+            val code = ensureCollectionPath(currentUrl, config)
+            if (code !in 200..299 && code != 405) {
+                return false
+            }
+        }
+        return true
     }
 
     private suspend fun testWebDav(config: NasConfig): Boolean {
@@ -123,7 +407,10 @@ class NasClientImpl @Inject constructor(
         // hits) left the underlying socket connection leaked instead of released.
         var conn: HttpURLConnection? = null
         return try {
-            conn = openConnection(buildBaseUrl(config), "OPTIONS", config)
+            val url = buildBaseUrl(config).let {
+                if (pathSegments(config.path).isEmpty()) "$it/" else it
+            }
+            conn = openConnection(url, "OPTIONS", config)
             val code = conn.responseCode
             code in 200..299
         } catch (e: Exception) {
@@ -142,7 +429,10 @@ class NasClientImpl @Inject constructor(
     ): Boolean {
         var conn: HttpURLConnection? = null
         return try {
-            val url = "${buildBaseUrl(config)}/${remotePath.trimStart('/')}"
+            if (!ensureWebDavCollections(config, remotePath)) {
+                return false
+            }
+            val url = buildTargetUrl(config, remotePath)
             conn = openConnection(url, "PUT", config)
             conn.doOutput = true
             if (length > 0) conn.setFixedLengthStreamingMode(length)
@@ -154,9 +444,14 @@ class NasClientImpl @Inject constructor(
             }
 
             val code = conn.responseCode
-            code in 200..299
+            if (code !in 200..299) {
+                Log.e(TAG, "WebDAV upload rejected (HTTP $code)")
+                false
+            } else {
+                true
+            }
         } catch (e: Exception) {
-            Log.e(TAG, "WebDAV upload failed (${e.javaClass.simpleName})")
+            logWebDavFailure("WebDAV upload failed", config, e)
             false
         } finally {
             conn?.disconnect()
@@ -164,46 +459,47 @@ class NasClientImpl @Inject constructor(
     }
 
     private suspend fun listWebDav(config: NasConfig, remotePath: String): List<String> {
-        var conn: HttpURLConnection? = null
         return try {
-            val url = "${buildBaseUrl(config)}/${remotePath.trimStart('/')}"
-            conn = openConnection(url, "PROPFIND", config)
-            conn.setRequestProperty("Depth", "1")
-            conn.setRequestProperty("Content-Type", "application/xml")
-
-            val code = conn.responseCode
-            if (code !in 200..299) {
+            val url = buildTargetUrl(config, remotePath)
+            val response = executeWebDavMethod(
+                urlString = url,
+                method = "PROPFIND",
+                config = config,
+                extraHeaders = mapOf(
+                    "Depth" to "1",
+                    "Content-Type" to "application/xml"
+                ),
+                maxBodyBytes = MAX_LISTING_BYTES
+            )
+            if (response.code !in 200..299) {
                 return emptyList()
             }
-            if (conn.contentLengthLong > MAX_LISTING_BYTES) {
-                return emptyList()
-            }
 
-            // Simple href extraction, good enough for file listing
-            val body = conn.inputStream.readBoundedText(MAX_LISTING_BYTES, Charsets.UTF_8)
+            val body = String(response.body, Charsets.UTF_8)
 
-            val hrefRegex = Regex("<D:href>(.*?)</D:href>", RegexOption.IGNORE_CASE)
+            val hrefRegex = Regex("<(?:D:)?href>(.*?)</(?:D:)?href>", RegexOption.IGNORE_CASE)
             hrefRegex.findAll(body)
-                .map { it.groupValues[1].substringAfterLast('/') }
+                .map {
+                    val segment = it.groupValues[1].trimEnd('/').substringAfterLast('/')
+                    URLDecoder.decode(segment.replace("+", "%2B"), Charsets.UTF_8.name())
+                }
                 .filter { it.isNotBlank() }
                 .toList()
         } catch (e: Exception) {
-            Log.e(TAG, "WebDAV list failed (${e.javaClass.simpleName})")
+            logWebDavFailure("WebDAV list failed", config, e)
             emptyList()
-        } finally {
-            conn?.disconnect()
         }
     }
 
     private suspend fun deleteWebDav(config: NasConfig, remotePath: String): Boolean {
         var conn: HttpURLConnection? = null
         return try {
-            val url = "${buildBaseUrl(config)}/${remotePath.trimStart('/')}"
+            val url = buildTargetUrl(config, remotePath)
             conn = openConnection(url, "DELETE", config)
             val code = conn.responseCode
             code in 200..299
         } catch (e: Exception) {
-            Log.e(TAG, "WebDAV delete failed (${e.javaClass.simpleName})")
+            logWebDavFailure("WebDAV delete failed", config, e)
             false
         } finally {
             conn?.disconnect()

@@ -30,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import dev.vic41148.somn.core.domain.model.SessionType
+import dev.vic41148.somn.core.ui.components.AdaptiveSegmentedSelector
 import dev.vic41148.somn.feature.analytics.ManualSessionViewModel
 import dev.vic41148.somn.feature.analytics.R
 import java.time.Instant
@@ -76,6 +79,9 @@ fun ManualSessionScreen(
 
     var bedMillis by rememberSaveable { mutableLongStateOf(toMillis(defaultBed)) }
     var wakeMillis by rememberSaveable { mutableLongStateOf(toMillis(defaultWake)) }
+    var selectedTypeName by rememberSaveable { mutableStateOf(SessionType.MAIN_SLEEP.name) }
+    val selectedSessionType = SessionType.entries.firstOrNull { it.name == selectedTypeName }
+        ?: SessionType.MAIN_SLEEP
 
     val saved by viewModel.saved.collectAsState()
 
@@ -163,6 +169,24 @@ fun ManualSessionScreen(
             Spacer(modifier = Modifier.height(24.dp))
 
             Text(
+                text = stringResource(R.string.session_type_label),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+            )
+            AdaptiveSegmentedSelector(
+                options = SessionType.entries,
+                selectedOption = selectedSessionType,
+                labelFor = { it.displayName.localized() },
+                onSelect = { selectedTypeName = it.name },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Text(
                 text = (when {
                     isValid -> "Duration: ${durationMinutes / 60}h ${durationMinutes % 60}m"
                     wakeMillis > System.currentTimeMillis() ->
@@ -183,7 +207,7 @@ fun ManualSessionScreen(
             Spacer(modifier = Modifier.height(32.dp))
 
             Button(
-                onClick = { viewModel.save(bedMillis, wakeMillis) },
+                onClick = { viewModel.save(bedMillis, wakeMillis, selectedSessionType) },
                 enabled = isValid,
                 modifier = Modifier
                     .fillMaxWidth()

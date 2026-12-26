@@ -22,15 +22,22 @@ import dev.vic41148.somn.core.domain.usecase.TaggedNight
 import dev.vic41148.somn.core.domain.usecase.detectShifts
 import dev.vic41148.somn.core.domain.usecase.tagImpact
 import dev.vic41148.somn.core.domain.usecase.SleepDebtUseCase
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import javax.inject.Inject
+
+enum class HabitLogFeedback(@param:androidx.annotation.StringRes val messageRes: Int) {
+    LOGGED(dev.vic41148.somn.feature.habits.R.string.habit_logged),
+    SAVE_FAILED(dev.vic41148.somn.feature.habits.R.string.habit_save_failed)
+}
 
 @HiltViewModel
 class HabitViewModel @Inject constructor(
@@ -49,8 +56,17 @@ class HabitViewModel @Inject constructor(
 
     // --- Today's habits ---
 
-    val todayLogs: StateFlow<List<HabitLog>> = habitLogRepository
-        .getLogsForDate(LocalDate.now())
+    private val currentDate = MutableStateFlow(LocalDate.now())
+
+    fun refreshDate(now: LocalDate = LocalDate.now()) {
+        if (currentDate.value != now) {
+            currentDate.value = now
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val todayLogs: StateFlow<List<HabitLog>> = currentDate
+        .flatMapLatest { date -> habitLogRepository.getLogsForDate(date) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     // --- Medication log (ADHD-gated) ---
@@ -85,8 +101,8 @@ class HabitViewModel @Inject constructor(
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
-    private val _toastMessage = MutableStateFlow<String?>(null)
-    val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+    private val _toastFeedback = MutableStateFlow<HabitLogFeedback?>(null)
+    val toastFeedback: StateFlow<HabitLogFeedback?> = _toastFeedback.asStateFlow()
 
     // --- User profile (for ADHD gating, target sleep hours) ---
 
@@ -107,8 +123,11 @@ class HabitViewModel @Inject constructor(
             try {
                 combine(
                     habitLogRepository.getAllLogs(),
-                    userProfileRepository.observeProfile()
-                ) { habitLogs, profile ->
+                    userProfileRepository.observeProfile(),
+                    sleepRepository.observeCompletedSessions(),
+                    tagRepository.observeAllTags(),
+                    tagRepository.observeSessionTagCount()
+                ) { habitLogs, profile, _, _, _ ->
                     Pair(habitLogs, profile)
                 }.collect { result ->
                     val habitLogs = result.first
@@ -170,9 +189,9 @@ class HabitViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 habitLogRepository.log(entry, date, notes)
-                _toastMessage.value = "Logged!"
+                _toastFeedback.value = HabitLogFeedback.LOGGED
             } catch (e: Exception) {
-                _toastMessage.value = "Failed to save. Please try again."
+                _toastFeedback.value = HabitLogFeedback.SAVE_FAILED
             }
         }
     }
@@ -184,6 +203,6 @@ class HabitViewModel @Inject constructor(
     }
 
     fun clearToast() {
-        _toastMessage.value = null
+        _toastFeedback.value = null
     }
 }

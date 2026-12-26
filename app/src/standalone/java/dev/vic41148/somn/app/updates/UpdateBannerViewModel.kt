@@ -92,6 +92,10 @@ class UpdateBannerViewModel @Inject constructor(
         _visible.value = false
     }
 
+    fun onInterstitialCancel() {
+        _showBackupInterstitial.value = false
+    }
+
     fun clearError() {
         _error.value = null
     }

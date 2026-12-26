@@ -16,6 +16,13 @@ class BreathingRateEstimator {
         const val HISTORY_MAX_WINDOWS = 240 // 60 seconds * 4 windows/sec
         const val SMOOTHING_WINDOW_SIZE = 4
         const val NOISE_FLOOR_RMS = 5.0 // Min amplitude to care about
+        const val MIN_PROMINENCE_RMS = 3.0 // Peak must rise noticeably above noise ripples
+        const val MIN_MODULATION_RATIO = 0.08 // Min 8% bidirectional swing vs window mean
+    }
+
+    /** Clears accumulated envelope history between sleep sessions. */
+    fun reset() {
+        envelopeHistory.clear()
     }
 
     /**
@@ -56,10 +63,12 @@ class BreathingRateEstimator {
             smoothed[i] = sum / count
         }
         
-        if (smoothed.average() < NOISE_FLOOR_RMS) {
+        val mean = smoothed.average()
+        if (mean < NOISE_FLOOR_RMS) {
             return null
         }
-        
+
+        val requiredProminence = max(MIN_PROMINENCE_RMS, mean * MIN_MODULATION_RATIO)
         var peakCount = 0
         val peakDistance = 6 // 1.5 seconds minimum between peaks
         var i = peakDistance
@@ -73,11 +82,24 @@ class BreathingRateEstimator {
                 }
             }
             if (isPeak) {
-                peakCount++
-                i += peakDistance
-            } else {
-                i++
+                var leftMin = point
+                for (j in i - peakDistance until i) {
+                    if (smoothed[j] < leftMin) leftMin = smoothed[j]
+                }
+                var rightMin = point
+                for (j in i + 1..i + peakDistance) {
+                    if (smoothed[j] < rightMin) rightMin = smoothed[j]
+                }
+                // Require both a rise and a fall above local baseline so flat noise plateaus
+                // and monotonic drifts do not emit bogus ~38 BRPM readings.
+                val bidirectionalProminence = min(point - leftMin, point - rightMin)
+                if (bidirectionalProminence >= requiredProminence) {
+                    peakCount++
+                    i += peakDistance
+                    continue
+                }
             }
+            i++
         }
         
         val durationMinutes = envelopeHistory.size / (4.0 * 60.0)

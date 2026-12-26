@@ -21,10 +21,10 @@ import java.time.ZoneId
  *   4. Classify trend: WINTER_HYPERSOMNIA / SUMMER_INSOMNIA / STABLE / INSUFFICIENT
  *
  * Hemisphere determination:
- *   - The use case uses the UTC offset of the session's stored timezone as a proxy
- *   - Positive offsets (east of UTC) are assumed Northern Hemisphere by default
- *   - Negative offsets beyond -3h are assumed Southern Hemisphere
- *   - This heuristic is imperfect. A user settings override ([HemisphereOverride]) pins it
+ *   - Classifies the session/device IANA [ZoneId] by geographic region and Southern Hemisphere
+ *     zone identifiers (Australia, Antarctica, America/Argentina, Brazil, Chile, southern
+ *     America/Africa/Pacific/Indian/Atlantic, and Indonesian/Timor zones) instead of UTC offset (F-15).
+ *   - [HemisphereOverride] in settings pins Northern/Southern explicitly.
  *
  * Research basis §2.8: SAD affects 1.4–9.9% of the population. Subsyndromal SAD
  * ("winter blues") affects ~14.3% (NIMH). Both winter and summer patterns are circadian
@@ -35,7 +35,7 @@ class SeasonalAnalysisUseCase {
     /**
      * @param sessions All completed sleep sessions (no date range limit, more = better).
      * @param deviceTimezoneId The current device timezone for hemisphere detection.
-     * @param hemisphereOverride User override. [HemisphereOverride.AUTO] keeps the UTC-offset heuristic.
+     * @param hemisphereOverride User override. [HemisphereOverride.AUTO] detects from IANA [ZoneId].
      */
     fun analyze(
         sessions: List<SleepSession>,
@@ -207,19 +207,57 @@ class SeasonalAnalysisUseCase {
     }
 
     /**
-     * Heuristic: UTC offset < -3 hours is assumed Southern Hemisphere (much of South America,
-     * South Africa, Australia, New Zealand). UTC offsets ≥ -3h are assumed Northern Hemisphere.
-     *
-     * This covers ~90% of users correctly. [HemisphereOverride] in settings pins the rest.
+     * Determines hemisphere from the IANA [timezoneId] rather than longitude/UTC offset (F-15).
+     * Falls back to Northern Hemisphere for unrecognized/UTC zones.
      */
     private fun isNorthernHemisphere(timezoneId: String): Boolean {
-        return try {
-            val zone   = ZoneId.of(timezoneId)
-            val offset = zone.rules.getOffset(java.time.Instant.now()).totalSeconds
-            // Rough heuristic: offsets beyond -3h are typically southern
-            offset >= -3 * 3600
-        } catch (e: Exception) {
-            true  // default to Northern Hemisphere
-        }
+        val zoneId = runCatching { ZoneId.of(timezoneId).id }.getOrNull() ?: return true
+        if (SOUTHERN_PREFIXES.any { zoneId.startsWith(it) }) return false
+        return zoneId !in SOUTHERN_ZONES
+    }
+
+    private companion object {
+        val SOUTHERN_PREFIXES = listOf(
+            "Australia/",
+            "Antarctica/",
+            "America/Argentina/",
+            "Brazil/",
+            "Chile/"
+        )
+
+        val SOUTHERN_ZONES = setOf(
+            "NZ", "NZ-CHAT",
+            // Southern America
+            "America/Araguaina", "America/Asuncion", "America/Bahia", "America/Belem",
+            "America/Buenos_Aires", "America/Campo_Grande", "America/Catamarca",
+            "America/Cordoba", "America/Coyhaique", "America/Cuiaba", "America/Eirunepe",
+            "America/Fortaleza", "America/Guayaquil", "America/Jujuy", "America/La_Paz",
+            "America/Lima", "America/Maceio", "America/Manaus", "America/Mendoza",
+            "America/Montevideo", "America/Noronha", "America/Porto_Acre",
+            "America/Porto_Velho", "America/Punta_Arenas", "America/Recife",
+            "America/Rio_Branco", "America/Rosario", "America/Santarem",
+            "America/Santiago", "America/Sao_Paulo",
+            // Southern Africa
+            "Africa/Blantyre", "Africa/Brazzaville", "Africa/Bujumbura",
+            "Africa/Dar_es_Salaam", "Africa/Gaborone", "Africa/Harare",
+            "Africa/Johannesburg", "Africa/Kigali", "Africa/Kinshasa",
+            "Africa/Libreville", "Africa/Luanda", "Africa/Lubumbashi",
+            "Africa/Lusaka", "Africa/Maputo", "Africa/Maseru", "Africa/Mbabane",
+            "Africa/Nairobi", "Africa/Windhoek",
+            // Southern Pacific / Oceania
+            "Pacific/Apia", "Pacific/Auckland", "Pacific/Bougainville",
+            "Pacific/Chatham", "Pacific/Easter", "Pacific/Efate", "Pacific/Enderbury",
+            "Pacific/Fakaofo", "Pacific/Fiji", "Pacific/Funafuti", "Pacific/Galapagos",
+            "Pacific/Gambier", "Pacific/Guadalcanal", "Pacific/Kanton", "Pacific/Marquesas",
+            "Pacific/Nauru", "Pacific/Niue", "Pacific/Norfolk", "Pacific/Noumea",
+            "Pacific/Pago_Pago", "Pacific/Pitcairn", "Pacific/Port_Moresby",
+            "Pacific/Rarotonga", "Pacific/Tahiti", "Pacific/Tongatapu", "Pacific/Wallis",
+            // Southern Indian / Atlantic / Asia
+            "Indian/Antananarivo", "Indian/Chagos", "Indian/Christmas", "Indian/Cocos",
+            "Indian/Comoro", "Indian/Kerguelen", "Indian/Mahe", "Indian/Mauritius",
+            "Indian/Mayotte", "Indian/Reunion",
+            "Atlantic/Falkland", "Atlantic/South_Georgia", "Atlantic/St_Helena",
+            "Asia/Dili", "Asia/Jakarta", "Asia/Jayapura", "Asia/Makassar", "Asia/Pontianak"
+        )
     }
 }

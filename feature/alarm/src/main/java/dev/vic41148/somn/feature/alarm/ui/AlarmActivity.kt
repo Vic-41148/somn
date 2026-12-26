@@ -19,7 +19,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -34,12 +37,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dagger.hilt.android.AndroidEntryPoint
 import dev.vic41148.somn.core.domain.model.AlarmPreferences
+import dev.vic41148.somn.core.domain.model.ThemeMode
 import dev.vic41148.somn.feature.alarm.captcha.CaptchaTaskRegistry
 import dev.vic41148.somn.feature.alarm.captcha.tasks.NFCCaptchaTask
 import dev.vic41148.somn.feature.alarm.service.AlarmService
 import dev.vic41148.somn.feature.alarm.R
 import android.text.format.DateFormat
 import dev.vic41148.somn.core.ui.localization.resolve24h
+import dev.vic41148.somn.core.ui.theme.SomnTheme
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlinx.coroutines.flow.first
@@ -47,8 +52,9 @@ import kotlinx.coroutines.flow.first
 @AndroidEntryPoint
 class AlarmActivity : AppCompatActivity() {
 
+    // Lazy so an alarm ringing during Direct Boot never opens CE DataStore before unlock (F-03).
     @javax.inject.Inject
-    lateinit var preferencesRepository: dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
+    lateinit var preferencesRepository: dagger.Lazy<dev.vic41148.somn.core.data.repository.SomnPreferencesRepository>
 
     private var currentTask: dev.vic41148.somn.feature.alarm.captcha.CaptchaTask? = null
 
@@ -57,14 +63,18 @@ class AlarmActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        val startFromFallback = startAlarmServiceIfFallback(intent)
+
         // Defense in depth alongside exported=false: never render the firing UI outside a
         // real alarm episode. The service sets isAlarmFiring before posting the full-screen
-        // intent, so a legitimate launch always sees true here. The phase check keeps the
-        // wake-confirmation screen alive across recreation: stopAlarm() clears isAlarmFiring
-        // while phase is AWAITING_WAKE_CONFIRMATION, and only idle (no episode at all) sits
-        // at phase=FIRING with firing=false.
-        if (!AlarmService.isAlarmFiring.value &&
-            AlarmService.phase.value == AlarmService.AlarmPhase.FIRING
+        // intent, so a legitimate launch always sees true here. When launched from the
+        // fallback notification after a refused background FGS start, we just started the
+        // service from this foreground activity and keep the screen open for it.
+        if (shouldFinishOnIdle(
+                isAlarmFiring = AlarmService.isAlarmFiring.value,
+                phase = AlarmService.phase.value,
+                startFromFallback = startFromFallback
+            )
         ) {
             finish()
             return
@@ -80,7 +90,16 @@ class AlarmActivity : AppCompatActivity() {
         })
 
         setContent {
-            MaterialTheme {
+            // Direct Boot safety (F-03): DataStore is read only when unlocked inside LaunchedEffect,
+            // defaulting safely to system theme until unlock completes.
+            var themeMode by remember { mutableStateOf(ThemeMode.SYSTEM) }
+            var useDynamicColor by remember { mutableStateOf(true) }
+            val darkTheme = when (themeMode) {
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+            }
+            SomnTheme(darkTheme = darkTheme, dynamicColor = useDynamicColor) {
                 // Reading DataStore synchronously (runBlocking) here would block onCreate on the
                 // highest-stakes screen in the app. Load it asynchronously instead. The same
                 // LaunchedEffect sets this class's `currentTask` field (needed synchronously
@@ -90,28 +109,42 @@ class AlarmActivity : AppCompatActivity() {
                 var clockUse24h by remember { mutableStateOf(true) }
 
                 LaunchedEffect(Unit) {
-                    // Per-alarm captcha wins. "NONE" falls back to the global Settings preference.
-                    // The service publishes the per-alarm type (Alarm.captchaType -> receiver ->
-                    // intent extra) before isAlarmFiring goes true, so it is always populated by
-                    // the time this screen opens.
+                    val unlocked = dev.vic41148.somn.feature.alarm.service.DirectBootAlarmStore
+                        .isUserUnlocked(this@AlarmActivity)
+                    if (unlocked) {
+                        themeMode = runCatching { preferencesRepository.get().themeMode.first() }
+                            .getOrDefault(ThemeMode.SYSTEM)
+                        useDynamicColor = runCatching { preferencesRepository.get().useDynamicColor.first() }
+                            .getOrDefault(true)
+                    }
                     val perAlarmType = AlarmService.currentCaptchaType.first()
-                    val globalTaskId = preferencesRepository.selectedCaptchaTaskId.first()
-                    val qrValue = preferencesRepository.qrCodeValue.first()
-                    val nfcAvailable = packageManager.hasSystemFeature(
-                        android.content.pm.PackageManager.FEATURE_NFC
-                    )
+                    val globalTaskId = if (unlocked) {
+                        preferencesRepository.get().selectedCaptchaTaskId.first()
+                    } else {
+                        "math"
+                    }
+                    val qrValue = if (unlocked) {
+                        preferencesRepository.get().qrCodeValue.first()
+                    } else {
+                        null
+                    }
+                    val nfcAvailable = CaptchaTaskRegistry.isNfcUsable(this@AlarmActivity)
+                    val qrCameraAvailable =
+                        CaptchaTaskRegistry.isQrCameraAvailable(this@AlarmActivity)
                     val task = CaptchaTaskRegistry.resolveTask(
-                        perAlarmType, globalTaskId, qrValue, nfcAvailable
+                        perAlarmType, globalTaskId, qrValue, nfcAvailable, qrCameraAvailable
                     )
                     currentTask = task
                     loadedTask = task
-                    clockUse24h = resolve24h(
-                        preferencesRepository.timeFormatPreference.first(),
-                        resources.configuration.locales[0],
+                    clockUse24h = if (unlocked) {
+                        resolve24h(
+                            preferencesRepository.get().timeFormatPreference.first(),
+                            resources.configuration.locales[0],
+                            DateFormat.is24HourFormat(this@AlarmActivity)
+                        )
+                    } else {
                         DateFormat.is24HourFormat(this@AlarmActivity)
-                    )
-                    // The task resolves after onResume, so refresh dispatch here too:
-                    // an NFC alarm gets foreground dispatch once its task is known.
+                    }
                     this@AlarmActivity.refreshNfcForegroundDispatch()
                     taskReady = true
                 }
@@ -191,11 +224,39 @@ class AlarmActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (NfcAdapter.ACTION_NDEF_DISCOVERED == intent.action ||
-            NfcAdapter.ACTION_TAG_DISCOVERED == intent.action ||
-            NfcAdapter.ACTION_TECH_DISCOVERED == intent.action) {
-            (currentTask as? NFCCaptchaTask)?.onTagDiscovered()
+        setIntent(intent)
+        startAlarmServiceIfFallback(intent)
+        dev.vic41148.somn.feature.alarm.captcha.tasks.NfcAlarmDispatch.handleIntent(
+            intent,
+            currentTask as? NFCCaptchaTask
+        )
+    }
+
+    private fun startAlarmServiceIfFallback(launchIntent: Intent?): Boolean {
+        if (launchIntent?.getBooleanExtra(
+                dev.vic41148.somn.feature.alarm.receiver.AlarmReceiver.EXTRA_START_FROM_FALLBACK,
+                false
+            ) != true
+        ) {
+            return false
         }
+        launchIntent.removeExtra(
+            dev.vic41148.somn.feature.alarm.receiver.AlarmReceiver.EXTRA_START_FROM_FALLBACK
+        )
+        if (!AlarmService.isAlarmFiring.value) {
+            val serviceIntent = dev.vic41148.somn.feature.alarm.receiver.AlarmReceiver
+                .buildServiceIntent(this, launchIntent)
+            runCatching { startForegroundService(serviceIntent) }
+        }
+        return true
+    }
+
+    companion object {
+        internal fun shouldFinishOnIdle(
+            isAlarmFiring: Boolean,
+            phase: AlarmService.AlarmPhase,
+            startFromFallback: Boolean
+        ): Boolean = !startFromFallback && !isAlarmFiring && phase == AlarmService.AlarmPhase.FIRING
     }
 
     private fun turnScreenOnAndShowOnLockScreen() {
@@ -311,7 +372,11 @@ private fun AlarmFiringContent(
         val imeVisible = WindowInsets.ime.getBottom(density) > 0
 
         Column(
-            modifier = Modifier.fillMaxSize().padding(24.dp).imePadding(),
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp)
+                .imePadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {

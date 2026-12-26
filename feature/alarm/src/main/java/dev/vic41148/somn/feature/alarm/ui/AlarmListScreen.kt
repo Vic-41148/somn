@@ -68,8 +68,8 @@ fun AlarmListScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
             FloatingActionButton(
-                // The floating dock overlays content, keep the FAB clear of it.
-                modifier = Modifier.padding(bottom = 88.dp),
+                // The floating dock overlays content, keep the FAB clear of it (#214).
+                modifier = Modifier.padding(bottom = 96.dp),
                 onClick = onAddAlarm,
                 containerColor = MaterialTheme.colorScheme.primaryContainer
             ) {
@@ -211,9 +211,9 @@ fun AlarmListScreen(
                     }
                 }
                 // The floating dock overlays content (no Scaffold slot), trailing
-                // clearance so the last card scrolls clear of the pill.
+                // clearance so the last card scrolls clear of the pill (#214).
                 item {
-                    Spacer(modifier = Modifier.height(88.dp))
+                    Spacer(modifier = Modifier.height(96.dp))
                 }
             }
         }

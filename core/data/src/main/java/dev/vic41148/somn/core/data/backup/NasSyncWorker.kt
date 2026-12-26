@@ -4,7 +4,11 @@ import android.content.Context
 import android.util.Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dev.vic41148.somn.core.data.database.dao.AudioEventDao
@@ -15,12 +19,16 @@ import dev.vic41148.somn.core.domain.model.NasProtocol
 import kotlinx.coroutines.flow.first
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.util.UUID
 
 /**
  * WorkManager worker that:
  *  1. Runs local SAF backup (DB + prefs)
- *  2. Uploads un-synced audio clips to NAS (encrypted)
- *  3. Prunes local clips after successful upload
+ *  2. Uploads un-synced audio clips to NAS (encrypted) as a backup copy
+ *  3. Uploads an encrypted DB snapshot
+ *
+ * Local clips are never deleted here: there is no download path back, so the on-device
+ * copy stays the only playable one and clip retention remains the only local deleter.
  */
 @HiltWorker
 class NasSyncWorker @AssistedInject constructor(
@@ -37,8 +45,22 @@ class NasSyncWorker @AssistedInject constructor(
     companion object {
         const val TAG = "NasSyncWorker"
         const val WORK_NAME = "nas_sync"
+        const val KEY_FAILURE_REASON = "failure_reason"
+        const val FAILURE_NO_CONFIG = "no_config"
+        const val FAILURE_NO_PASSPHRASE = "no_passphrase"
+        const val FAILURE_RETRY_EXHAUSTED = "retry_exhausted"
         private const val CLIP_AGE_HOURS = 24L
-        private const val REMOTE_DB_PATH = "db/sleep_tracker.db.enc"
+
+        fun enqueue(
+            context: Context,
+            policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP
+        ): UUID {
+            val request = OneTimeWorkRequestBuilder<NasSyncWorker>()
+                .addTag(TAG)
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, policy, request)
+            return request.id
+        }
     }
 
     override suspend fun doWork(): Result {
@@ -56,6 +78,8 @@ class NasSyncWorker @AssistedInject constructor(
                     Log.d(TAG, "Local backup complete")
                 is BackupRepository.BackupResult.NoTarget ->
                     Log.d(TAG, "No local backup folder configured, skipping local backup")
+                is BackupRepository.BackupResult.SkippedEmpty ->
+                    Log.d(TAG, "No user data yet, skipping local backup")
                 is BackupRepository.BackupResult.Failure ->
                     Log.e(TAG, "Local backup failed: ${result.message}")
             }
@@ -69,12 +93,16 @@ class NasSyncWorker @AssistedInject constructor(
         val nasEnabled = preferencesRepository.nasEnabled.first()
         if (!nasEnabled) {
             Log.d(TAG, "NAS disabled, skipping remote sync")
-            return if (hadFailure) Result.retry() else Result.success()
+            return when (nasSyncOutcome(hadFailure, runAttemptCount)) {
+                WorkerOutcome.SUCCESS -> Result.success()
+                WorkerOutcome.RETRY -> Result.retry()
+                WorkerOutcome.FAILURE -> Result.failure(workDataOf(KEY_FAILURE_REASON to FAILURE_RETRY_EXHAUSTED))
+            }
         }
 
         val config = loadNasConfig() ?: run {
             Log.w(TAG, "NAS enabled but config incomplete")
-            return Result.failure()
+            return Result.failure(workDataOf(KEY_FAILURE_REASON to FAILURE_NO_CONFIG))
         }
 
         // Everything leaving the device is encrypted with the user's recovery passphrase, never with
@@ -83,7 +111,7 @@ class NasSyncWorker @AssistedInject constructor(
         val passphrase = preferencesRepository.getBackupPassphrase()
         if (passphrase == null) {
             Log.w(TAG, "NAS enabled but no backup passphrase set. Failing run (uploads would be unrecoverable).")
-            return Result.failure()
+            return Result.failure(workDataOf(KEY_FAILURE_REASON to FAILURE_NO_PASSPHRASE))
         }
         // Derived once per run: the KDF is deliberately expensive, and a night can produce dozens of
         // clips. Each file still gets its own random data key wrapped under this one.
@@ -119,11 +147,11 @@ class NasSyncWorker @AssistedInject constructor(
 
                 if (uploaded) {
                     audioEventDao.markSynced(event.id)
-                    // Prune local clip after successful upload
-                    clipFile.delete()
-                    audioEventDao.clearClipPath(event.id)
+                    // Keep the local clip: NAS upload is a backup copy, not offloading. There
+                    // is no download path back to the phone, so deleting here would destroy
+                    // the only playable copy. Clip retention (age setting) owns local deletion.
                     successCount++
-                    Log.d(TAG, "Synced + pruned: ${clipFile.name}")
+                    Log.d(TAG, "Synced: ${clipFile.name}")
                 } else {
                     Log.e(TAG, "Clip upload rejected: ${clipFile.name}")
                     hadFailure = true
@@ -134,40 +162,60 @@ class NasSyncWorker @AssistedInject constructor(
             }
         }
 
-        // 4. Upload encrypted DB snapshot
-        val staging = File.createTempFile("nas-db-snapshot", ".enc", applicationContext.cacheDir)
+        // 4. Upload encrypted DB snapshot. The remote name carries this install's ID and
+        // the day (F-B2): a fixed name meant a fresh install's first sync replaced the only
+        // remote snapshot with its empty database. No remote deletion is attempted — server
+        // growth is safer than deleting the wrong object. An empty database uploads nothing.
         try {
-            val dbFile = backupRepository.databaseFile()
-            if (dbFile.exists()) {
-                // Portable snapshot: a plaintext export enveloped under the recovery key, so it
-                // restores on a fresh install instead of requiring this device's Keystore key.
-                backupRepository.writeEncryptedDatabaseSnapshot(staging, kek)
-                val uploaded = staging.inputStream().use { encryptedStream ->
-                    nasClient.upload(config, REMOTE_DB_PATH, encryptedStream, staging.length())
-                }
-                if (uploaded) {
-                    Log.d(TAG, "DB snapshot uploaded")
-                } else {
-                    Log.e(TAG, "DB snapshot upload rejected")
-                    hadFailure = true
-                }
+            if (!backupRepository.hasUserData()) {
+                Log.d(TAG, "No user data yet, skipping DB snapshot upload")
             } else {
-                Log.e(TAG, "Database missing at ${dbFile.path}. No snapshot uploaded.")
-                hadFailure = true
+                val dbFile = backupRepository.databaseFile()
+                if (!dbFile.exists()) {
+                    Log.e(TAG, "Database missing at ${dbFile.path}. No snapshot uploaded.")
+                    hadFailure = true
+                } else {
+                    val staging = File.createTempFile("nas-db-snapshot", ".enc", applicationContext.cacheDir)
+                    try {
+                        // Portable snapshot: a plaintext export enveloped under the recovery key, so it
+                        // restores on a fresh install instead of requiring this device's Keystore key.
+                        backupRepository.writeEncryptedDatabaseSnapshot(staging, kek)
+                        val installId = preferencesRepository.getOrCreateBackupInstallId()
+                        val remoteName = "db/" + BackupNaming.nasSnapshotName(
+                            installId, java.time.Instant.now()
+                        )
+                        val uploaded = staging.inputStream().use { encryptedStream ->
+                            nasClient.upload(config, remoteName, encryptedStream, staging.length())
+                        }
+                        if (uploaded) {
+                            Log.d(TAG, "DB snapshot uploaded to $remoteName")
+                        } else {
+                            Log.e(TAG, "DB snapshot upload rejected")
+                            hadFailure = true
+                        }
+                    } finally {
+                        staging.delete()
+                    }
+                }
             }
         } catch (e: Exception) {
             Log.e(TAG, "DB upload failed (${e.javaClass.simpleName})")
             hadFailure = true
-        } finally {
-            staging.delete()
         }
 
-        return if (hadFailure) {
-            Log.e(TAG, "NAS sync incomplete. Synced $successCount clips; retrying remaining work.")
-            Result.retry()
-        } else {
-            Log.d(TAG, "NAS sync complete. Synced $successCount clips.")
-            Result.success()
+        return when (nasSyncOutcome(hadFailure, runAttemptCount)) {
+            WorkerOutcome.SUCCESS -> {
+                Log.d(TAG, "NAS sync complete. Synced $successCount clips.")
+                Result.success()
+            }
+            WorkerOutcome.RETRY -> {
+                Log.e(TAG, "NAS sync incomplete. Synced $successCount clips; retrying remaining work.")
+                Result.retry()
+            }
+            WorkerOutcome.FAILURE -> {
+                Log.e(TAG, "NAS sync exhausted retry budget after $runAttemptCount retries.")
+                Result.failure(workDataOf(KEY_FAILURE_REASON to FAILURE_RETRY_EXHAUSTED))
+            }
         }
     }
 

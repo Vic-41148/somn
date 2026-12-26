@@ -46,7 +46,7 @@ class SequenceCaptchaTask : CaptchaTask {
         var error by remember { mutableStateOf(false) }
 
         fun submit() {
-            if (userInput == targetSequence) {
+            if (userInput.trim() == targetSequence) {
                 isSolved = true
                 onComplete()
             } else {

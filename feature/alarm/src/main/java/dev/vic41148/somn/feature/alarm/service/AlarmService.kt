@@ -45,28 +45,38 @@ import kotlinx.coroutines.withContext
 @AndroidEntryPoint
 class AlarmService : Service() {
 
+    // Lazy injection keeps CE-backed Room/DataStore/WorkManager untouched during Direct Boot (F-03).
     @javax.inject.Inject
-    lateinit var userProfileRepository: UserProfileRepository
+    lateinit var userProfileRepository: dagger.Lazy<UserProfileRepository>
 
     @javax.inject.Inject
-    lateinit var preferencesRepository: dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
+    lateinit var preferencesRepository: dagger.Lazy<dev.vic41148.somn.core.data.repository.SomnPreferencesRepository>
 
     @javax.inject.Inject
-    lateinit var backupRepository: dev.vic41148.somn.core.data.repository.BackupRepository
+    lateinit var backupRepository: dagger.Lazy<dev.vic41148.somn.core.data.repository.BackupRepository>
 
     @javax.inject.Inject
-    lateinit var alarmRepository: dev.vic41148.somn.core.data.repository.AlarmRepository
+    lateinit var alarmRepository: dagger.Lazy<dev.vic41148.somn.core.data.repository.AlarmRepository>
 
     @javax.inject.Inject
-    lateinit var alarmScheduler: dev.vic41148.somn.core.domain.repository.AlarmScheduler
+    lateinit var alarmScheduler: dagger.Lazy<dev.vic41148.somn.core.domain.repository.AlarmScheduler>
 
     @javax.inject.Inject
-    lateinit var alarmEventRepository: dev.vic41148.somn.core.data.repository.AlarmEventRepository
+    lateinit var alarmEventRepository: dagger.Lazy<dev.vic41148.somn.core.data.repository.AlarmEventRepository>
 
     private var mediaPlayer: MediaPlayer? = null
     private var audioFocusRequest: AudioFocusRequest? = null
     private var vibrator: Vibrator? = null
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+
+    /**
+     * History writes handed off at dismiss live here, never cancelled: onDestroy
+     * cancels [serviceScope], which would drop a record launched just before
+     * stopSelf(). Jobs are single DB writes; this scope is GC'd with the service
+     * instance once they finish.
+     */
+    private val eventRecordScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private var startAlarmJob: Job? = null
     private var volumeJob: Job? = null
     private var wakeConfirmJob: Job? = null
     private var maxSnoozeCount = 3
@@ -86,12 +96,23 @@ class AlarmService : Service() {
     @Volatile
     private var currentAlarmSnapshot: dev.vic41148.somn.core.domain.model.Alarm? = null
 
+    /**
+     * S1: incremented every time a new alarm episode starts on this instance.
+     * Async dismiss paths capture the episode when they start and re-check it after
+     * every suspension, so a stale dismiss can never stop a newer alarm that took
+     * over the same service instance while the dismiss was reading preferences.
+     */
+    private var alarmEpisode = 0
+
     /** WAKE-01/02: lifecycle of one alarm-firing episode, including the post-dismiss wake check. */
     enum class AlarmPhase { FIRING, AWAITING_WAKE_CONFIRMATION, DISMISSED }
 
     companion object {
         const val CHANNEL_ID = "alarm_channel"
         const val NOTIFICATION_ID = 2001
+        internal const val ACTION_WAKE_CONFIRM_EXPIRED = "dev.vic41148.somn.action.WAKE_CONFIRM_EXPIRED"
+        internal const val EXTRA_WAKE_CONFIRM_EPISODE = "wake_confirm_episode"
+        private const val WAKE_CONFIRM_REQUEST_CODE = 0x30000002
 
         /** Fail-open cap, after this many missed wake confirmations, dismiss outright rather than ring forever. */
         private const val MAX_WAKE_CONFIRM_ATTEMPTS = 3
@@ -152,9 +173,11 @@ class AlarmService : Service() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
-        serviceScope.launch {
-            preferencesRepository.maxSnoozeCount.collect {
-                maxSnoozeCount = it
+        if (DirectBootAlarmStore.isUserUnlocked(this)) {
+            serviceScope.launch {
+                preferencesRepository.get().maxSnoozeCount.collect {
+                    maxSnoozeCount = it
+                }
             }
         }
     }
@@ -162,15 +185,30 @@ class AlarmService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             "DISMISS" -> {
-                serviceScope.launch { performFullDismiss() }
+                val episode = alarmEpisode
+                serviceScope.launch {
+                    if (episode == alarmEpisode) performFullDismiss()
+                }
             }
             "REQUEST_DISMISS" -> {
-                serviceScope.launch { handleRequestDismiss() }
+                // Capture the episode NOW, at intent time (S1): by the time the
+                // launched coroutine runs, a newer alarm may already have started.
+                val episode = alarmEpisode
+                serviceScope.launch { handleRequestDismiss(episode) }
             }
             "CONFIRM_AWAKE" -> {
                 handleConfirmAwake()
             }
+            ACTION_WAKE_CONFIRM_EXPIRED -> {
+                val targetEpisode = intent.getIntExtra(EXTRA_WAKE_CONFIRM_EPISODE, -1)
+                if (targetEpisode == alarmEpisode &&
+                    _phase.value == AlarmPhase.AWAITING_WAKE_CONFIRMATION
+                ) {
+                    handleWakeConfirmExpired(targetEpisode)
+                }
+            }
             "SNOOZE" -> {
+                val episode = alarmEpisode
                 snoozeCount++
                 if (snoozeCount >= maxSnoozeCount) {
                     _canSnooze.value = false
@@ -187,16 +225,19 @@ class AlarmService : Service() {
                 // screen forever after a snooze.)
                 _phase.value = AlarmPhase.DISMISSED
                 stopForeground(STOP_FOREGROUND_REMOVE)
-                // The comment here used to say "snooze handled by the UI/ViewModel". It was not true.
-                // Neither AlarmViewModel.snoozeAlarm nor anything else ever actually scheduled a
-                // re-fire. Tapping Snooze silently killed the alarm forever instead of ringing
-                // again after the snooze duration. Re-arm a one-shot trigger for this same alarm
-                // id before stopping the service.
+                // Re-arm a one-shot snooze trigger before stopping the service, guarding
+                // stopSelf() by episode so a newer alarm starting mid-IO is never killed (F-06).
                 if (alarmIdForSnooze != -1L) {
-                    serviceScope.launch(Dispatchers.IO) {
-                        val alarm = alarmRepository.getAlarm(alarmIdForSnooze)
+                    serviceScope.launch {
+                        val alarm = withContext(Dispatchers.IO) {
+                            if (DirectBootAlarmStore.isUserUnlocked(this@AlarmService)) {
+                                alarmRepository.get().getAlarm(alarmIdForSnooze)
+                            } else {
+                                DirectBootAlarmStore.get(this@AlarmService, alarmIdForSnooze)
+                            }
+                        }
                         if (alarm != null) {
-                            AlarmReceiver.scheduleAlarm(
+                            AlarmReceiver.scheduleSnooze(
                                 context = this@AlarmService,
                                 alarmId = alarm.id,
                                 timeInMillis = System.currentTimeMillis() + snoozeMinutes * 60_000L,
@@ -207,10 +248,10 @@ class AlarmService : Service() {
                                 wakeWindowMinutes = alarm.wakeWindowMinutes
                             )
                         }
-                        stopSelf()
+                        if (episode == alarmEpisode) stopSelf()
                     }
                 } else {
-                    stopSelf()
+                    if (episode == alarmEpisode) stopSelf()
                 }
             }
             else -> {
@@ -232,7 +273,9 @@ class AlarmService : Service() {
                     startAlarmForeground()
                 } catch (e: Exception) {
                     android.util.Log.e("AlarmService", "Failed to start foreground alarm", e)
-                    runCatching { CrashLogStore.writeCrashLog(this, e) }
+                    if (DirectBootAlarmStore.isUserUnlocked(this)) {
+                        runCatching { CrashLogStore.writeCrashLog(this, e) }
+                    }
                     stopSelf()
                     return START_NOT_STICKY
                 }
@@ -245,25 +288,65 @@ class AlarmService : Service() {
                 val wakeWindowMinutes = intent?.getIntExtra(
                     AlarmReceiver.EXTRA_WAKE_WINDOW_MINUTES, AlarmReceiver.NO_WAKE_WINDOW
                 ) ?: AlarmReceiver.NO_WAKE_WINDOW
+                val isSnoozeFire = intent?.getBooleanExtra(AlarmReceiver.EXTRA_IS_SNOOZE, false) ?: false
+                val scheduledTriggerMillis = intent?.getLongExtra(
+                    AlarmReceiver.EXTRA_SCHEDULED_TRIGGER_MILLIS, -1L
+                ) ?: -1L
+                val firedAtMillis = System.currentTimeMillis()
 
+                // Tear down any prior ringing episode before starting the new one so overlapping
+                // alarms never leak MediaPlayer instances or exclusive AudioFocusRequests (F-06).
+                stopAlarm()
+                val episode = ++alarmEpisode
                 currentAlarmId = alarmId
                 currentAlarmSnapshot = null
                 currentWakeWindowMinutes = wakeWindowMinutes.takeIf { it > 0 }
                 if (alarmId != -1L) {
-                    serviceScope.launch(Dispatchers.IO) {
-                        val alarm = alarmRepository.getAlarm(alarmId)
-                        if (alarm != null) {
-                            currentAlarmSnapshot = alarm
-                            recordEvent(AlarmEventType.FIRED)
-                            if (alarm.repeatDays.isEmpty()) {
-                                alarmRepository.setEnabled(alarmId, false)
+                    // Any pending snooze for this alarm has now fired (or been superseded by a regular fire).
+                    PendingSnoozeStore.remove(this, alarmId)
+                    if (DirectBootAlarmStore.isUserUnlocked(this)) {
+                        serviceScope.launch(Dispatchers.IO) {
+                            val alarm = alarmRepository.get().getAlarm(alarmId)
+                            if (alarm != null) {
+                                currentAlarmSnapshot = alarm
+                                recordEvent(AlarmEventType.FIRED)
+                                if (!isSnoozeFire) {
+                                    if (alarm.repeatDays.isEmpty()) {
+                                        alarmRepository.get().setEnabled(alarmId, false)
+                                        DirectBootAlarmStore.remove(this@AlarmService, alarmId)
+                                    } else {
+                                        // AlarmManager.setAlarmClock() is a one-shot trigger. Re-arm
+                                        // strictly after the occurrence that fired so smart-wake early
+                                        // fires and early OS delivery never re-arm the same day (F-05).
+                                        alarmScheduler.get().scheduleAfterFire(
+                                            alarm = alarm,
+                                            firedAtMillis = firedAtMillis,
+                                            scheduledTriggerMillis = scheduledTriggerMillis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else if (!isSnoozeFire) {
+                        // Direct Boot path: re-arm repeating alarms or remove one-shot from DE mirror.
+                        val mirrored = DirectBootAlarmStore.get(this, alarmId)
+                        if (mirrored != null) {
+                            if (mirrored.repeatDays.isEmpty()) {
+                                DirectBootAlarmStore.remove(this, alarmId)
                             } else {
-                                // AlarmManager.setAlarmClock() is a one-shot trigger. Nothing
-                                // else ever re-armed a repeating alarm for its next occurrence
-                                // after it fired. A "repeat every weekday" alarm rang exactly
-                                // once, ever, until the user manually re-toggled/edited it or
-                                // rebooted the device (which re-schedules via BootReceiver).
-                                alarmScheduler.schedule(alarm)
+                                AlarmReceiver.scheduleAlarm(
+                                    context = this,
+                                    alarmId = mirrored.id,
+                                    timeInMillis = mirrored.nextTriggerAfterFire(
+                                        firedAtMillis = firedAtMillis,
+                                        scheduledTriggerMillis = scheduledTriggerMillis
+                                    ),
+                                    label = mirrored.label,
+                                    vibration = mirrored.vibrationEnabled,
+                                    gradualSeconds = mirrored.gradualVolumeSeconds,
+                                    captchaType = mirrored.captchaType.name,
+                                    wakeWindowMinutes = mirrored.wakeWindowMinutes
+                                )
                             }
                         }
                     }
@@ -279,7 +362,7 @@ class AlarmService : Service() {
                 lastVibrationEnabled = vibrationEnabled
                 lastGradualSeconds = gradualSeconds
 
-                startAlarm(vibrationEnabled, gradualSeconds)
+                startAlarm(vibrationEnabled, gradualSeconds, episode)
             }
         }
         return START_NOT_STICKY
@@ -309,9 +392,20 @@ class AlarmService : Service() {
         AlarmReceiver.releaseFireWakeLock()
     }
 
-    private fun startAlarm(vibrationEnabled: Boolean, gradualSeconds: Int) {
-        serviceScope.launch {
-            val profile = userProfileRepository.getProfile()
+    private fun startAlarm(
+        vibrationEnabled: Boolean,
+        gradualSeconds: Int,
+        episode: Int = alarmEpisode
+    ) {
+        startAlarmJob?.cancel()
+        startAlarmJob = serviceScope.launch {
+            if (episode != alarmEpisode) return@launch
+            val profile = if (DirectBootAlarmStore.isUserUnlocked(this@AlarmService)) {
+                userProfileRepository.get().getProfile()
+            } else {
+                null
+            }
+            if (episode != alarmEpisode) return@launch
             val asdMode = profile?.neurodivergentProfile?.asdMode == true
 
             // If ASD mode is on, force vibration only, no sound
@@ -322,6 +416,8 @@ class AlarmService : Service() {
                 // prepare()/start() block synchronously, run off Dispatchers.Main so a slow or
                 // stuck ringtone provider cannot ANR the exact moment the alarm is meant to fire.
                 soundStarted = withContext(Dispatchers.IO) {
+                    var acquiredFocus: AudioFocusRequest? = null
+                    var createdPlayer: MediaPlayer? = null
                     try {
                         val alarmAttributes = AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_ALARM)
@@ -337,20 +433,22 @@ class AlarmService : Service() {
                             .setAudioAttributes(alarmAttributes)
                             .setOnAudioFocusChangeListener { focusChange -> onAudioFocusChange(focusChange) }
                             .build()
-                        val focusResult = getSystemService(AudioManager::class.java)
-                            .requestAudioFocus(focusRequest)
+                        val audioManager = getSystemService(AudioManager::class.java)
+                        val focusResult = audioManager.requestAudioFocus(focusRequest)
                         if (focusResult != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
                             val denied = IllegalStateException("Audio focus denied ($focusResult) at alarm start")
                             android.util.Log.e("AlarmService", denied.message ?: "audio focus denied")
-                            runCatching { CrashLogStore.writeCrashLog(this@AlarmService, denied) }
+                            if (DirectBootAlarmStore.isUserUnlocked(this@AlarmService)) {
+                                runCatching { CrashLogStore.writeCrashLog(this@AlarmService, denied) }
+                            }
                             return@withContext false
                         }
-                        audioFocusRequest = focusRequest
+                        acquiredFocus = focusRequest
 
                         val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
 
-                        mediaPlayer = MediaPlayer().apply {
+                        createdPlayer = MediaPlayer().apply {
                             setAudioAttributes(alarmAttributes)
                             // Hold the CPU awake while ringing; without a wake mode the
                             // device can suspend between audio buffers once the screen
@@ -362,18 +460,52 @@ class AlarmService : Service() {
                             prepare()
                             start()
                         }
+
+                        // If a newer episode or dismiss arrived while preparing on IO, release
+                        // our local resources immediately so nothing is leaked (F-06).
+                        if (episode != alarmEpisode || !_isAlarmFiring.value) {
+                            runCatching {
+                                if (createdPlayer.isPlaying) createdPlayer.stop()
+                                createdPlayer.release()
+                            }
+                            audioManager.abandonAudioFocusRequest(focusRequest)
+                            return@withContext false
+                        }
+
+                        audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+                        audioFocusRequest = focusRequest
+                        mediaPlayer?.let { prior ->
+                            runCatching {
+                                if (prior.isPlaying) prior.stop()
+                                prior.release()
+                            }
+                        }
+                        mediaPlayer = createdPlayer
                         true
                     } catch (e: Exception) {
                         android.util.Log.e("AlarmService", "Alarm sound failed to start, falling back to vibration", e)
-                        runCatching { CrashLogStore.writeCrashLog(this@AlarmService, e) }
-                        mediaPlayer?.release()
-                        mediaPlayer = null
+                        if (DirectBootAlarmStore.isUserUnlocked(this@AlarmService)) {
+                            runCatching { CrashLogStore.writeCrashLog(this@AlarmService, e) }
+                        }
+                        runCatching {
+                            if (createdPlayer?.isPlaying == true) createdPlayer.stop()
+                            createdPlayer?.release()
+                        }
+                        acquiredFocus?.let {
+                            getSystemService(AudioManager::class.java)?.abandonAudioFocusRequest(it)
+                        }
                         false
                     }
                 }
 
+                if (episode != alarmEpisode || !_isAlarmFiring.value) {
+                    stopAlarm()
+                    return@launch
+                }
+
                 if (soundStarted) {
                     // Gradually increase volume
+                    volumeJob?.cancel()
                     volumeJob = launch {
                         val steps = gradualSeconds * 2  // Update every 500ms
                         for (i in 1..steps) {
@@ -384,6 +516,8 @@ class AlarmService : Service() {
                     }
                 }
             }
+
+            if (episode != alarmEpisode || !_isAlarmFiring.value) return@launch
 
             // The code also forces Vibration on when sound failed to start (or was never attempted due
             // to ASD mode). A broken/missing ringtone never leaves the alarm completely silent.
@@ -416,59 +550,119 @@ class AlarmService : Service() {
     }
 
     /** WAKE-01: stops the ring and either starts a wake-confirmation countdown or dismisses outright. */
-    private suspend fun handleRequestDismiss() {
-        val enabled = preferencesRepository.wakeVerificationEnabled.first()
+    private suspend fun handleRequestDismiss(episode: Int) {
+        if (!DirectBootAlarmStore.isUserUnlocked(this)) {
+            if (episode == alarmEpisode) performFullDismiss()
+            return
+        }
+        val enabled = preferencesRepository.get().wakeVerificationEnabled.first()
+        // S1: a newer alarm started on this instance while suspended — this
+        // dismiss belongs to the previous episode and must not touch it.
+        if (episode != alarmEpisode) return
         if (!enabled || wakeConfirmAttempts >= MAX_WAKE_CONFIRM_ATTEMPTS) {
             performFullDismiss()
             return
         }
 
-        // WAKE-01 window: the per-alarm smart wake window (in minutes) is authoritative for the
-        // alarm that is firing. The confirmation countdown lasts as long as the alarm's own wake
-        // window. Alarms fired without one (legacy pending intents) keep the global preference.
-        val windowSeconds = currentWakeWindowMinutes?.let { it * 60 }
-            ?: preferencesRepository.wakeVerificationWindowSeconds.first()
+        // WAKE-01: post-dismiss wake verification always uses the user's configured
+        // confirmation timeout (seconds, 5..60), never the smart-wake early window (minutes) (F-32).
+        val windowSeconds = resolveWakeVerificationWindowSeconds(
+            preferencesRepository.get().wakeVerificationWindowSeconds.first()
+        )
+        if (episode != alarmEpisode) return
         stopAlarm()
         _phase.value = AlarmPhase.AWAITING_WAKE_CONFIRMATION
-        _wakeConfirmDeadlineMillis.value = System.currentTimeMillis() + windowSeconds * 1000L
+        val deadlineMillis = System.currentTimeMillis() + windowSeconds * 1000L
+        _wakeConfirmDeadlineMillis.value = deadlineMillis
+        scheduleWakeConfirmDeadline(deadlineMillis, episode)
 
         wakeConfirmJob = serviceScope.launch {
             delay(windowSeconds * 1000L)
-            // WAKE-02: window elapsed without confirmation, re-ring via the CAPTCHA engine,
-            // unless the fail-open cap has been hit, in which case dismiss rather than ring forever.
-            wakeConfirmAttempts++
-            _wakeConfirmDeadlineMillis.value = null
-            if (wakeConfirmAttempts >= MAX_WAKE_CONFIRM_ATTEMPTS) {
-                // Never acknowledged and the fail-open cap hit: history calls this MISSED.
-                performFullDismiss(AlarmEventType.MISSED)
+            handleWakeConfirmExpired(episode)
+        }
+    }
+
+    @Synchronized
+    private fun handleWakeConfirmExpired(episode: Int) {
+        if (episode != alarmEpisode || _phase.value != AlarmPhase.AWAITING_WAKE_CONFIRMATION) return
+        wakeConfirmJob?.cancel()
+        wakeConfirmJob = null
+        cancelWakeConfirmDeadline()
+        // WAKE-02: window elapsed without confirmation, re-ring via the CAPTCHA engine,
+        // unless the fail-open cap has been hit, in which case dismiss rather than ring forever.
+        wakeConfirmAttempts++
+        _wakeConfirmDeadlineMillis.value = null
+        if (wakeConfirmAttempts >= MAX_WAKE_CONFIRM_ATTEMPTS) {
+            // Never acknowledged and the fail-open cap hit: history calls this MISSED.
+            performFullDismiss(AlarmEventType.MISSED)
+        } else {
+            reRing()
+        }
+    }
+
+    private fun wakeConfirmPendingIntent(episode: Int): android.app.PendingIntent {
+        val intent = Intent(this, AlarmService::class.java).apply {
+            action = ACTION_WAKE_CONFIRM_EXPIRED
+            putExtra(EXTRA_WAKE_CONFIRM_EPISODE, episode)
+        }
+        return android.app.PendingIntent.getService(
+            this,
+            WAKE_CONFIRM_REQUEST_CODE,
+            intent,
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun scheduleWakeConfirmDeadline(deadlineMillis: Long, episode: Int) {
+        val am = getSystemService(android.app.AlarmManager::class.java) ?: return
+        val pi = wakeConfirmPendingIntent(episode)
+        runCatching {
+            val canExact = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                am.canScheduleExactAlarms()
             } else {
-                reRing()
+                true
+            }
+            if (canExact) {
+                am.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, deadlineMillis, pi)
+            } else {
+                am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, deadlineMillis, pi)
             }
         }
+    }
+
+    private fun cancelWakeConfirmDeadline() {
+        val am = getSystemService(android.app.AlarmManager::class.java) ?: return
+        runCatching { am.cancel(wakeConfirmPendingIntent(alarmEpisode)) }
     }
 
     private fun handleConfirmAwake() {
         wakeConfirmJob?.cancel()
         wakeConfirmJob = null
+        cancelWakeConfirmDeadline()
         _wakeConfirmDeadlineMillis.value = null
-        serviceScope.launch {
-            recordEvent(AlarmEventType.CONFIRMED_AWAKE)
-            performFullDismiss()
-        }
+        // Both history rows are recorded asynchronously by the dismiss sequence
+        // (F-S1): no suspension before the stops below.
+        performFullDismiss(alsoRecord = AlarmEventType.CONFIRMED_AWAKE)
     }
 
     /** Best-effort history write; a DB hiccup must never block stopping the alarm. */
-    private suspend fun recordEvent(type: AlarmEventType, detail: String = "") {
-        val snapshot = currentAlarmSnapshot ?: return
-        if (snapshot.id == -1L) return
+    private suspend fun recordEvent(
+        type: AlarmEventType,
+        detail: String = "",
+        snapshot: dev.vic41148.somn.core.domain.model.Alarm? = currentAlarmSnapshot,
+        eventSnoozeCount: Int = snoozeCount
+    ) {
+        if (!DirectBootAlarmStore.isUserUnlocked(this)) return
+        val alarm = snapshot ?: return
+        if (alarm.id == -1L) return
         runCatching {
-            alarmEventRepository.record(
-                alarmId = snapshot.id,
+            alarmEventRepository.get().record(
+                alarmId = alarm.id,
                 type = type,
-                label = snapshot.label,
-                hour = snapshot.hour,
-                minute = snapshot.minute,
-                snoozeCount = snoozeCount,
+                label = alarm.label,
+                hour = alarm.hour,
+                minute = alarm.minute,
+                snoozeCount = eventSnoozeCount,
                 detail = detail
             )
         }
@@ -480,18 +674,57 @@ class AlarmService : Service() {
         startAlarm(lastVibrationEnabled, lastGradualSeconds)
     }
 
-    private suspend fun performFullDismiss(type: AlarmEventType = AlarmEventType.DISMISSED) {
-        recordEvent(type)
+    private fun performFullDismiss(
+        type: AlarmEventType = AlarmEventType.DISMISSED,
+        alsoRecord: AlarmEventType? = null
+    ) {
+        // Capture episode state synchronously: the async record runs after the reset
+        // below (and possibly after a next episode started on this instance) (F-S1).
+        val capturedSnapshot = currentAlarmSnapshot
+        val capturedSnoozeCount = snoozeCount
+        if (currentAlarmId != -1L) {
+            AlarmReceiver.cancelSnooze(this, currentAlarmId)
+        }
         wakeConfirmJob?.cancel()
         wakeConfirmJob = null
+        cancelWakeConfirmDeadline()
         snoozeCount = 0
         _canSnooze.value = true
         _phase.value = AlarmPhase.DISMISSED
         _wakeConfirmDeadlineMillis.value = null
-        stopAlarm()
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        backupRepository.performSilentBackup()
-        stopSelf()
+        // Stops first, no suspension before them: suspending here risks a stale
+        // stopSelf() killing the next alarm's episode on this service instance.
+        // The backup is enqueued as WorkManager work, and the history record is
+        // handed to eventRecordScope, which outlives this service (onDestroy
+        // cancels serviceScope, which would drop a record launched just before
+        // stopSelf()).
+        val unlocked = DirectBootAlarmStore.isUserUnlocked(this)
+        AlarmDismissSequence.run(
+            stopAlarm = { stopAlarm() },
+            stopForeground = { stopForeground(STOP_FOREGROUND_REMOVE) },
+            enqueueDismissBackup = {
+                if (unlocked) backupRepository.get().enqueueDismissBackup()
+            },
+            recordEventAsync = {
+                if (unlocked) {
+                    eventRecordScope.launch {
+                        alsoRecord?.let {
+                            recordEvent(
+                                it,
+                                snapshot = capturedSnapshot,
+                                eventSnoozeCount = capturedSnoozeCount
+                            )
+                        }
+                        recordEvent(
+                            type,
+                            snapshot = capturedSnapshot,
+                            eventSnoozeCount = capturedSnoozeCount
+                        )
+                    }
+                }
+            },
+            stopSelf = { stopSelf() }
+        )
     }
 
     private fun onAudioFocusChange(focusChange: Int) {
@@ -504,10 +737,15 @@ class AlarmService : Service() {
     }
 
     private fun stopAlarm() {
+        startAlarmJob?.cancel()
+        startAlarmJob = null
         volumeJob?.cancel()
-        mediaPlayer?.apply {
-            if (isPlaying) stop()
-            release()
+        volumeJob = null
+        mediaPlayer?.let { player ->
+            runCatching {
+                if (player.isPlaying) player.stop()
+                player.release()
+            }
         }
         mediaPlayer = null
         audioFocusRequest?.let {
@@ -523,12 +761,13 @@ class AlarmService : Service() {
     }
 
     private fun createNotificationChannel() {
+        val localized = runCatching { withAppLocale() }.getOrDefault(this)
         val channel = NotificationChannel(
             CHANNEL_ID,
-            withAppLocale().getString(dev.vic41148.somn.feature.alarm.R.string.alarm),
+            localized.getString(dev.vic41148.somn.feature.alarm.R.string.alarm),
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = withAppLocale().getString(dev.vic41148.somn.feature.alarm.R.string.alarm_notifications)
+            description = localized.getString(dev.vic41148.somn.feature.alarm.R.string.alarm_notifications)
             setBypassDnd(true)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
@@ -537,9 +776,10 @@ class AlarmService : Service() {
     }
 
     private fun createNotification(): Notification {
+        val localized = runCatching { withAppLocale() }.getOrDefault(this)
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(withAppLocale().getString(dev.vic41148.somn.feature.alarm.R.string.alarm))
-            .setContentText(withAppLocale().getString(dev.vic41148.somn.feature.alarm.R.string.time_to_wake))
+            .setContentTitle(localized.getString(dev.vic41148.somn.feature.alarm.R.string.alarm))
+            .setContentText(localized.getString(dev.vic41148.somn.feature.alarm.R.string.time_to_wake))
             .setSmallIcon(dev.vic41148.somn.core.ui.R.drawable.ic_somn_notification)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
@@ -572,8 +812,39 @@ class AlarmService : Service() {
 
     override fun onDestroy() {
         stopAlarm()
+        cancelWakeConfirmDeadline()
         AlarmReceiver.releaseFireWakeLock()
         serviceScope.cancel()
         super.onDestroy()
+    }
+}
+
+/**
+ * Computes the post-dismiss wake verification countdown (in seconds).
+ * Always reflects [preferenceSeconds] rather than an alarm's pre-alarm smart-wake window.
+ */
+internal fun resolveWakeVerificationWindowSeconds(preferenceSeconds: Int): Int =
+    preferenceSeconds.coerceAtLeast(5)
+
+/**
+ * Dismiss stop sequence (F-S1): the alarm stops, the service leaves the foreground,
+ * and the backup is enqueued — all with no suspension — and only then is the history
+ * record handed to an outliving scope, followed by stopSelf(). Recording first (the
+ * old behaviour) let a second alarm starting during the write be stopped by this
+ * dismiss path when it resumed on the same service instance.
+ */
+internal object AlarmDismissSequence {
+    fun run(
+        stopAlarm: () -> Unit,
+        stopForeground: () -> Unit,
+        enqueueDismissBackup: () -> Unit,
+        recordEventAsync: () -> Unit,
+        stopSelf: () -> Unit
+    ) {
+        stopAlarm()
+        stopForeground()
+        enqueueDismissBackup()
+        recordEventAsync()
+        stopSelf()
     }
 }

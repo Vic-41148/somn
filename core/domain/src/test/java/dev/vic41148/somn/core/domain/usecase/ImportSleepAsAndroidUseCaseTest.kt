@@ -286,4 +286,21 @@ class ImportSleepAsAndroidUseCaseTest {
         assertThat(result.importedCount).isEqualTo(2)
         assertThat(result.warnings.first()).contains("1 row(s)")
     }
+
+    @Test
+    fun invoke_utf8BomAndDecimalCommasAndMultilineQuotedComment_parsesCleanly() {
+        val csv = "\uFEFFId;Tz;From;To;Hours;Rating;Comment;DeepSleep\r\n" +
+            "\"1\";\"Europe/Berlin\";\"02. 01. 2026 22:30\";\"03. 01. 2026 6:30\";\"7,5\";\"4,5\";\"Woke briefly\nsettled right back\";\"22,5\"\r\n"
+
+        val result = useCase(csv)
+
+        assertThat(result.skippedRowCount).isEqualTo(0)
+        assertThat(result.sessions).hasSize(1)
+        val session = result.sessions.first()
+        assertThat(session.timeInBedMinutes).isEqualTo(480)
+        assertThat(session.sleepDurationMinutes).isEqualTo(450)
+        assertThat(session.moodRating).isEqualTo(5)
+        assertThat(session.deepSleepPercent).isEqualTo(22.5f)
+        assertThat(session.notes).isEqualTo("Imported from Sleep as Android: Woke briefly\nsettled right back")
+    }
 }

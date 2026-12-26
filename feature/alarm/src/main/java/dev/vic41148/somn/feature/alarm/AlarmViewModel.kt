@@ -73,11 +73,14 @@ class AlarmViewModel @Inject constructor(
                     val perAlarmType = AlarmService.currentCaptchaType.value
                     val globalTaskId = preferencesRepository.selectedCaptchaTaskId.first()
                     val qrValue = preferencesRepository.qrCodeValue.first()
-                    val nfcAvailable = context.packageManager.hasSystemFeature(
-                        android.content.pm.PackageManager.FEATURE_NFC
-                    )
+                    // Same usability checks as AlarmActivity: FEATURE_NFC with the
+                    // radio off, or a QR captcha with the camera permission denied,
+                    // can never be solved and must fall back (math last) instead of
+                    // leaving Dismiss locked on the in-app firing screen.
+                    val nfcAvailable = CaptchaTaskRegistry.isNfcUsable(context)
+                    val qrCameraAvailable = CaptchaTaskRegistry.isQrCameraAvailable(context)
                     _captchaTask.value = CaptchaTaskRegistry.resolveTask(
-                        perAlarmType, globalTaskId, qrValue, nfcAvailable
+                        perAlarmType, globalTaskId, qrValue, nfcAvailable, qrCameraAvailable
                     )
                     _captchaReady.value = true
                 }
@@ -125,6 +128,7 @@ class AlarmViewModel @Inject constructor(
     fun updateAlarm(alarm: Alarm) {
         viewModelScope.launch {
             alarmRepository.updateAlarm(alarm)
+            alarmScheduler.cancelSnooze(alarm.id)
             alarmScheduler.schedule(alarm)
         }
     }

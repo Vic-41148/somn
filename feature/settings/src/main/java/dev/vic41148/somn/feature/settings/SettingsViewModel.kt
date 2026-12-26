@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -49,6 +50,99 @@ import dev.vic41148.somn.core.domain.model.NasProtocol
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 
+/**
+ * F-R4: after an encrypted restore, offer to adopt the key the user just proved they
+ * hold when it differs from the stored recovery key, so the next (plaintext, keyless)
+ * backup does not silently replace an encrypted history the new install cannot read.
+ */
+internal fun shouldOfferAdoptedRestoreKey(
+    usedPassphrase: Boolean,
+    entered: String?,
+    stored: String?
+): Boolean = usedPassphrase && !entered.isNullOrBlank() && entered != stored
+
+/**
+ * F-R7: a restart is forced after a successful swap, and after any failure once Room
+ * was closed for the swap — the process cannot keep serving queries from the old file
+ * handle. Failures before the swap and the needs-destination pause changed nothing,
+ * so the app simply stays open.
+ */
+internal fun restoreRequiresRestart(result: BackupRepository.RestoreResult): Boolean =
+    when (result) {
+        is BackupRepository.RestoreResult.SuccessRestartRequired -> true
+        is BackupRepository.RestoreResult.Failure -> result.databaseClosed
+        BackupRepository.RestoreResult.NeedsSafetyCopyDestination -> false
+    }
+
+/**
+ * F-R2: the restore attempt to retry once the user picks a safety-copy destination.
+ * Holds the backup uri (as a string) and passphrase in memory only; [consume] returns
+ * the attempt exactly once, [clear] drops it when the user cancels the restore.
+ */
+internal class PendingRestoreRetry {
+
+    data class Attempt(val uri: String, val passphrase: String?)
+
+    private var attempt: Attempt? = null
+
+    val hasPending: Boolean get() = attempt != null
+
+    fun store(uri: String, passphrase: String?) {
+        attempt = Attempt(uri, passphrase)
+    }
+
+    fun consume(): Attempt? {
+        val stored = attempt
+        attempt = null
+        return stored
+    }
+
+    fun clear() {
+        attempt = null
+    }
+}
+
+/**
+ * F-B4: a freshly generated recovery key awaiting the user's confirmation. It is
+ * shown once but NOT persisted as the active passphrase until the user confirms
+ * saving it ([takeForActivation]); dismissing the dialog ([abandon]) discards it
+ * and leaves any existing key active, so a stray tap can no longer strand every
+ * future backup behind a key nobody holds.
+ */
+internal class PendingRecoveryKey {
+
+    private var key: String? = null
+    private var active: String? = null
+
+    val hasPending: Boolean get() = key != null
+
+    /** The confirmed key the ViewModel may persist as the active passphrase. */
+    val activeKey: String? get() = active
+
+    fun offer(newKey: String) {
+        key = newKey
+    }
+
+    fun peek(): String? = key
+
+    fun takeForActivation(): String? {
+        val pending = key
+        key = null
+        return pending
+    }
+
+    /** Moves the pending key to active and returns it for persisting; null if none pending. */
+    fun confirmActivation(): String? {
+        val pending = takeForActivation() ?: return null
+        active = pending
+        return pending
+    }
+
+    fun abandon() {
+        key = null
+    }
+}
+
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val sleepRepository: SleepRepository,
@@ -65,7 +159,8 @@ class SettingsViewModel @Inject constructor(
     private val portableCrypto: PortableCrypto,
     private val userProfileRepository: dev.vic41148.somn.core.data.repository.UserProfileRepository,
     private val yamnetModelRepository: dev.vic41148.somn.core.data.model.YamnetModelRepository,
-    private val windDownScheduler: dev.vic41148.somn.core.notifications.WindDownReminderScheduler
+    private val windDownScheduler: dev.vic41148.somn.core.notifications.WindDownReminderScheduler,
+    private val alarmScheduler: dev.vic41148.somn.core.domain.repository.AlarmScheduler
 ) : ViewModel() {
 
     /**
@@ -75,9 +170,30 @@ class SettingsViewModel @Inject constructor(
     private val _newRecoveryKey = MutableStateFlow<String?>(null)
     val newRecoveryKey: StateFlow<String?> = _newRecoveryKey.asStateFlow()
 
+    /** Generated-but-unconfirmed key (F-B4); persisted only via confirm/save-to-file. */
+    private val pendingRecoveryKey = PendingRecoveryKey()
+
     /** Set once a restore replaced the database and the process needs restarting. */
     private val _restartRequired = MutableStateFlow(false)
     val restartRequired: StateFlow<Boolean> = _restartRequired.asStateFlow()
+
+    /**
+     * The passphrase an encrypted restore was opened with, held in memory only until the
+     * user accepts or declines adopting it as the recovery key (F-R4). Never persisted
+     * before [confirmAdoptRestoreKey].
+     */
+    private val _adoptRestoreKeyOffer = MutableStateFlow<String?>(null)
+    val adoptRestoreKeyOffer: StateFlow<String?> = _adoptRestoreKeyOffer.asStateFlow()
+
+    /**
+     * The restore attempt paused because no safety-copy destination was usable (F-R2);
+     * [needsSafetyCopyDestination] tells the UI to ask for one and retry. In memory
+     * only, like the adopt-key offer — the passphrase is never persisted here.
+     */
+    private val pendingRestoreRetry = PendingRestoreRetry()
+    private val _needsSafetyCopyDestination = MutableStateFlow(false)
+    val needsSafetyCopyDestination: StateFlow<Boolean> =
+        _needsSafetyCopyDestination.asStateFlow()
 
     // Declared before the init block on purpose: init launches ~30 collectors that write
     // this, and on a cold entry (main thread busy verifying classes) a fast resume can
@@ -130,6 +246,19 @@ class SettingsViewModel @Inject constructor(
         collectInto(preferencesRepository.backupUri) { state, uri ->
             state.copy(backupUri = uri)
         }
+        // Legacy plaintext warning (F-R1): the check touches the document tree, so it
+        // runs on its own guarded collector instead of inside the synchronous state fold above.
+        viewModelScope.launch {
+            guardedCollect(
+                preferencesRepository.backupUri.map { uri ->
+                    uri != null && backupRepository.legacyPlaintextPresent()
+                },
+                onEmit = { legacy ->
+                    _settings.value = _settings.value.copy(legacyPlaintextBackupPresent = legacy)
+                },
+                onFailure = { e -> android.util.Log.e("SettingsViewModel", "Legacy backup check failed", e) }
+            )
+        }
         collectInto(preferencesRepository.trackingMode) { state, mode ->
             state.copy(trackingMode = mode)
         }
@@ -180,6 +309,18 @@ class SettingsViewModel @Inject constructor(
         }
         collectInto(preferencesRepository.showReadinessCard) { state, enabled ->
             state.copy(showReadinessCard = enabled)
+        }
+        collectInto(preferencesRepository.showHomeWeeklyRhythm) { state, enabled ->
+            state.copy(showHomeWeeklyRhythm = enabled)
+        }
+        collectInto(preferencesRepository.showHomeSleepDebt) { state, enabled ->
+            state.copy(showHomeSleepDebt = enabled)
+        }
+        collectInto(preferencesRepository.showHomeWindDown) { state, enabled ->
+            state.copy(showHomeWindDown = enabled)
+        }
+        collectInto(preferencesRepository.showHomeSmartAlarm) { state, enabled ->
+            state.copy(showHomeSmartAlarm = enabled)
         }
         collectInto(preferencesRepository.restModeSince) { state, since ->
             state.copy(restModeSince = since)
@@ -249,6 +390,11 @@ class SettingsViewModel @Inject constructor(
         val useDynamicColor: Boolean = true,
         /** R1: whether the Morning Ready verdict + Today outlook cards show on Home. */
         val showReadinessCard: Boolean = true,
+        /** Home card visibility toggles (#210), all shown by default. */
+        val showHomeWeeklyRhythm: Boolean = true,
+        val showHomeSleepDebt: Boolean = true,
+        val showHomeWindDown: Boolean = true,
+        val showHomeSmartAlarm: Boolean = true,
         /** R2: Rest Mode start timestamp, null when off. */
         val restModeSince: Long? = null,
         /** Spec §6.6: hides streaks, score rings and badges, raw data stays. */
@@ -281,6 +427,8 @@ class SettingsViewModel @Inject constructor(
          * device-bound Keystore key would be unreadable exactly when it is needed.
          */
         val backupPassphraseSet: Boolean = false,
+        /** The folder still holds the pre-naming plaintext `sleep_tracker.db`; warn, never delete. */
+        val legacyPlaintextBackupPresent: Boolean = false,
         // NAS
         val nasEnabled: Boolean = false,
         val nasHost: String = "",
@@ -510,6 +658,22 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferencesRepository.updateShowReadinessCard(enabled) }
     }
 
+    fun updateShowHomeWeeklyRhythm(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateShowHomeWeeklyRhythm(enabled) }
+    }
+
+    fun updateShowHomeSleepDebt(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateShowHomeSleepDebt(enabled) }
+    }
+
+    fun updateShowHomeWindDown(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateShowHomeWindDown(enabled) }
+    }
+
+    fun updateShowHomeSmartAlarm(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateShowHomeSmartAlarm(enabled) }
+    }
+
     /** R2: entering Rest Mode stamps now, leaving clears the boundary. */
     fun setRestMode(enabled: Boolean) {
         viewModelScope.launch {
@@ -595,13 +759,45 @@ class SettingsViewModel @Inject constructor(
      * last means onboarding shows again on next launch, a wiped app restarts as a fresh
      * install, which is the honest behavior, not a half-logged-in limbo.
      */
-    fun wipeEverything() {
+    fun wipeEverything(context: Context? = null) {
         viewModelScope.launch {
             _clipDeletionStatus.value = try {
-                sleepRepository.deleteAllData()
-                preferencesRepository.clearAll()
+                // Stop any active SleepTrackingService cleanly without finalization so it
+                // cannot write epochs or complete a session on top of the wipe.
+                context?.let { ctx ->
+                    runCatching {
+                        ctx.startService(
+                            android.content.Intent().setClassName(
+                                ctx.packageName,
+                                "dev.vic41148.somn.feature.tracking.service.SleepTrackingService"
+                            ).apply {
+                                action = "dev.vic41148.somn.action.STOP_TRACKING"
+                                putExtra("dev.vic41148.somn.extra.FINALIZE_ON_STOP", false)
+                            }
+                        )
+                    }
+                }
+                // Run the entire wipe NonCancellable so deleting user_profile (which triggers
+                // NavHost to swap to onboarding and clear this ViewModelStore) cannot abort
+                // backup-file sweeping or preferencesRepository.clearAll() mid-flight (F-29).
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    // Cancel armed alarms while their rows still exist (F-X5): AlarmManager
+                    // PendingIntents are OS-held and survive a tables-only wipe.
+                    sleepRepository.cancelAllAlarms(alarmScheduler)
+                    windDownScheduler.cancel()
+                    // Tables first, files last (F-X1/X4): deleteAllData hops to IO itself,
+                    // and the app-storage sweep runs only once the wipe has succeeded.
+                    // The whole clear runs under the backup lock so an in-flight backup
+                    // cannot export a half-wiped database (or prune during the sweep).
+                    backupRepository.withBackupLock {
+                        sleepRepository.deleteAllData()
+                        backupRepository.deleteAppStorageBackupCopies()
+                        preferencesRepository.clearAll()
+                    }
+                }
                 "All data deleted"
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 "Failed to delete data: ${e.message}"
             }
         }
@@ -648,13 +844,16 @@ class SettingsViewModel @Inject constructor(
     }
 
     /**
-     * Generates a recovery key, stores it, and surfaces it once for the user to record. Replacing an
-     * existing key leaves older backups readable only by the old key, so the UI must confirm first.
+     * Generates a recovery key and surfaces it once for the user to record. It is
+     * deliberately NOT stored yet (F-B4): [confirmRecoveryKey] persists it only
+     * after the user confirms they saved it, so dismissing the dialog leaves any
+     * existing key active. Replacing an existing key leaves older backups readable
+     * only by the old key, so the UI must confirm first.
      */
     fun generateRecoveryKey() {
         viewModelScope.launch {
             val key = portableCrypto.generateRecoveryKey()
-            preferencesRepository.updateBackupPassphrase(key)
+            pendingRecoveryKey.offer(key)
             _newRecoveryKey.value = key
         }
     }
@@ -682,8 +881,55 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun dismissRecoveryKey() {
+    /** The user confirmed they saved the shown key: it becomes the active passphrase (F-B4). */
+    fun confirmRecoveryKey() {
+        val key = pendingRecoveryKey.confirmActivation() ?: return
         _newRecoveryKey.value = null
+        viewModelScope.launch {
+            preferencesRepository.updateBackupPassphrase(key)
+            _exportStatus.value = "Recovery key saved"
+        }
+    }
+
+    /** Dialog dismissed without saving: the pending key is abandoned, nothing stored (F-B4). */
+    fun dismissRecoveryKey() {
+        pendingRecoveryKey.abandon()
+        _newRecoveryKey.value = null
+    }
+
+    /** Adopts the restore key as the recovery passphrase (F-R4); only now is it persisted. */
+    fun confirmAdoptRestoreKey() {
+        val key = _adoptRestoreKeyOffer.value ?: return
+        // RV-M5: persist FIRST and clear the offer only afterwards — the forced
+        // restart dialog is gated on the offer being gone, so clearing it first
+        // would let a fast Restart tap kill the process before the write commits.
+        viewModelScope.launch {
+            preferencesRepository.updateBackupPassphrase(key)
+            _adoptRestoreKeyOffer.value = null
+            _exportStatus.value = "Recovery key saved"
+        }
+    }
+
+    fun dismissAdoptRestoreKey() {
+        _adoptRestoreKeyOffer.value = null
+    }
+
+    /**
+     * Adopts a recovery key the user already holds (F-R1), but only after it proves
+     * itself against a backup they choose: a mistyped key must never become the active
+     * passphrase, or every future backup would be encrypted behind a key nobody holds.
+     */
+    fun adoptExistingRecoveryKey(backupUri: android.net.Uri, passphrase: String) {
+        viewModelScope.launch {
+            _exportStatus.value = "Verifying recovery key..."
+            val verified = backupRepository.verifyPassphraseAgainstBackup(backupUri, passphrase)
+            if (verified) {
+                preferencesRepository.updateBackupPassphrase(passphrase)
+                _exportStatus.value = "Recovery key saved"
+            } else {
+                _exportStatus.value = "That key does not open the selected backup"
+            }
+        }
     }
 
     /**
@@ -691,7 +937,10 @@ class SettingsViewModel @Inject constructor(
      * open encrypted backups; until now it existed only on screen (K/F10).
      */
     fun saveRecoveryKeyToFile(context: Context, uri: android.net.Uri) {
-        val key = _newRecoveryKey.value ?: return
+        val key = pendingRecoveryKey.peek() ?: run {
+            _exportStatus.value = "Recovery key is no longer available. Generate a new one."
+            return
+        }
         viewModelScope.launch(Dispatchers.IO) {
             val text = buildString {
                 appendLine("Somn recovery key")
@@ -709,6 +958,13 @@ class SettingsViewModel @Inject constructor(
                 android.util.Log.e("SettingsViewModel", "Failed to write recovery key file", e)
                 false
             }
+            if (ok) {
+                // Saved to file: only now does the key become the active passphrase (F-B4).
+                pendingRecoveryKey.confirmActivation()?.let { activated ->
+                    preferencesRepository.updateBackupPassphrase(activated)
+                }
+                _newRecoveryKey.value = null
+            }
             _exportStatus.value = if (ok) {
                 "Recovery key saved to file"
             } else {
@@ -721,11 +977,27 @@ class SettingsViewModel @Inject constructor(
      * Restores the database from [uri]. [passphrase] is required for encrypted backups. Leave null
      * for a plaintext one. On success the caller must restart the app, Room still holds the old file.
      */
-    fun restoreDatabase(uri: android.net.Uri, passphrase: String?) {
+    fun restoreDatabase(
+        uri: android.net.Uri,
+        passphrase: String?,
+        safetyCopyDestinationUri: android.net.Uri? = null
+    ) {
         viewModelScope.launch {
             _exportStatus.value = "Restoring..."
-            when (val result = backupRepository.restoreDatabase(uri, passphrase)) {
+            when (val result = backupRepository.restoreDatabase(
+                uri, passphrase, safetyCopyDestinationUri
+            )) {
                 is BackupRepository.RestoreResult.SuccessRestartRequired -> {
+                    pendingRestoreRetry.clear()
+                    _needsSafetyCopyDestination.value = false
+                    if (shouldOfferAdoptedRestoreKey(
+                            result.usedPassphrase,
+                            passphrase,
+                            preferencesRepository.getBackupPassphrase()
+                        )
+                    ) {
+                        _adoptRestoreKeyOffer.value = passphrase
+                    }
                     _exportStatus.value = buildString {
                         append("Restore complete. Restart Somn to load it.")
                         result.preRestoreSnapshot?.let {
@@ -736,10 +1008,40 @@ class SettingsViewModel @Inject constructor(
                     }
                     _restartRequired.value = true
                 }
-                is BackupRepository.RestoreResult.Failure ->
+                BackupRepository.RestoreResult.NeedsSafetyCopyDestination -> {
+                    // Nothing was changed (F-R2): remember this attempt so picking a
+                    // safety-copy file retries the same restore with that destination.
+                    pendingRestoreRetry.store(uri.toString(), passphrase)
+                    _needsSafetyCopyDestination.value = true
+                    _exportStatus.value = null
+                }
+                is BackupRepository.RestoreResult.Failure -> {
+                    pendingRestoreRetry.clear()
+                    _needsSafetyCopyDestination.value = false
                     _exportStatus.value = "Restore failed: ${result.message}"
+                    if (restoreRequiresRestart(result)) {
+                        _restartRequired.value = true
+                    }
+                }
             }
         }
+    }
+
+    /** Retries the paused restore with the user-chosen safety-copy file (F-R2). */
+    fun onSafetyCopyDestinationChosen(destinationUri: android.net.Uri) {
+        val attempt = pendingRestoreRetry.consume() ?: return
+        _needsSafetyCopyDestination.value = false
+        restoreDatabase(
+            android.net.Uri.parse(attempt.uri),
+            attempt.passphrase,
+            destinationUri
+        )
+    }
+
+    /** Abandons the paused restore; the database was never touched (F-R2). */
+    fun cancelPendingRestore() {
+        pendingRestoreRetry.clear()
+        _needsSafetyCopyDestination.value = false
     }
 
     fun performManualBackup() {
@@ -749,6 +1051,7 @@ class SettingsViewModel @Inject constructor(
                 _exportStatus.value = when (val result = backupRepository.performSilentBackup()) {
                     is BackupRepository.BackupResult.Success -> "Backup successful!"
                     is BackupRepository.BackupResult.NoTarget -> "Backup failed: no backup folder selected"
+                    is BackupRepository.BackupResult.SkippedEmpty -> "No data to back up yet"
                     is BackupRepository.BackupResult.Failure ->
                         "Backup failed: ${result.message}"
                 }
@@ -766,12 +1069,14 @@ class SettingsViewModel @Inject constructor(
     fun exportCsvTo(context: Context, uri: android.net.Uri) {
         viewModelScope.launch {
             try {
-                val sessions = sleepRepository.getRecentSessions(1000)
-                val csv = exportCsv(sessions)
-                context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                    out.write(csv.toByteArray(Charsets.UTF_8))
-                } ?: error("Could not open the destination")
-                deleteLegacyCacheExports(context)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val sessions = sleepRepository.getAllCompletedSessions()
+                    val csv = exportCsv(sessions)
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                        out.write(csv.toByteArray(Charsets.UTF_8))
+                    } ?: error("Could not open the destination")
+                    deleteLegacyCacheExports(context)
+                }
                 _exportStatus.value = "Export saved."
             } catch (e: Exception) {
                 _exportStatus.value = "Export failed: ${e.message}"
@@ -788,22 +1093,24 @@ class SettingsViewModel @Inject constructor(
     fun exportAllDataZipTo(context: Context, uri: android.net.Uri) {
         viewModelScope.launch {
             try {
-                val sessions = sleepRepository.getRecentSessions(1000)
-                val csv = exportCsv(sessions)
-                val json = exportJson(sessions)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val sessions = sleepRepository.getAllCompletedSessions()
+                    val csv = exportCsv(sessions)
+                    val json = exportJson(sessions)
 
-                context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                    java.util.zip.ZipOutputStream(out).use { zip ->
-                        zip.putNextEntry(java.util.zip.ZipEntry("sleep_data_export.csv"))
-                        zip.write(csv.toByteArray(Charsets.UTF_8))
-                        zip.closeEntry()
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                        java.util.zip.ZipOutputStream(out).use { zip ->
+                            zip.putNextEntry(java.util.zip.ZipEntry("sleep_data_export.csv"))
+                            zip.write(csv.toByteArray(Charsets.UTF_8))
+                            zip.closeEntry()
 
-                        zip.putNextEntry(java.util.zip.ZipEntry("sleep_data_export.json"))
-                        zip.write(json.toByteArray(Charsets.UTF_8))
-                        zip.closeEntry()
-                    }
-                } ?: error("Could not open the destination")
-                deleteLegacyCacheExports(context)
+                            zip.putNextEntry(java.util.zip.ZipEntry("sleep_data_export.json"))
+                            zip.write(json.toByteArray(Charsets.UTF_8))
+                            zip.closeEntry()
+                        }
+                    } ?: error("Could not open the destination")
+                    deleteLegacyCacheExports(context)
+                }
                 _exportStatus.value = "Export saved."
             } catch (e: Exception) {
                 _exportStatus.value = "Export failed: ${e.message}"
@@ -827,46 +1134,48 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             _importStatus.value = "Importing..."
             try {
-                val csv = context.contentResolver.openInputStream(uri)
-                    ?.readBoundedText(MAX_CSV_IMPORT_BYTES, Charsets.UTF_8)
-                    ?: run {
-                        _importStatus.value = "Import failed: couldn't read the selected file."
-                        return@launch
+                val summary = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val csv = context.contentResolver.openInputStream(uri)
+                        ?.readBoundedText(MAX_CSV_IMPORT_BYTES, Charsets.UTF_8)
+                        ?: return@withContext "Import failed: couldn't read the selected file."
+
+                    val result = importSleepAsAndroid(csv)
+
+                    // Score imported sessions with current user profile context (F-35);
+                    // existing sessions already in the DB stay untouched.
+                    val profile = userProfileRepository.getProfile()
+                    val cyclePhase = userProfileRepository.getCurrentCyclePhase()
+                    val scored = result.sessions.map { session ->
+                        session.copy(sleepScore = calculateScore.scoreForSession(session, profile, cyclePhase))
+                    }
+                    var importedCount = 0
+                    var duplicateCount = 0
+                    sleepRepository.inTransaction {
+                        val existing = sleepRepository.getCompletedSessionRanges()
+                        val filtered = filterDuplicateSessions(scored, existing)
+                        duplicateCount = filtered.duplicateCount
+                        for (session in filtered.sessions) {
+                            val newId = sleepRepository.createSession(
+                                session.startTimeMillis,
+                                session.timezoneId,
+                                session.sessionType
+                            )
+                            sleepRepository.completeSession(session.copy(id = newId))
+                            importedCount++
+                        }
                     }
 
-                val result = importSleepAsAndroid(csv)
-
-                // Score first (pure CPU), then insert atomically: a crash mid-import rolls
-                // back to zero rows instead of a half-imported history.
-                val scored = result.sessions.map { session ->
-                    session.copy(sleepScore = calculateScore(session).totalScore)
-                }
-                var importedCount = 0
-                var duplicateCount = 0
-                sleepRepository.inTransaction {
-                    val existing = sleepRepository.getCompletedSessionRanges()
-                    val filtered = filterDuplicateSessions(scored, existing)
-                    duplicateCount = filtered.duplicateCount
-                    for (session in filtered.sessions) {
-                        val newId = sleepRepository.createSession(
-                            session.startTimeMillis,
-                            session.timezoneId,
-                            session.sessionType
-                        )
-                        sleepRepository.completeSession(session.copy(id = newId))
-                        importedCount++
+                    buildString {
+                        append("Imported $importedCount session(s).")
+                        if (duplicateCount > 0) {
+                            append(" $duplicateCount duplicate session(s) skipped.")
+                        }
+                        if (result.skippedRowCount > 0) {
+                            append(" ${result.skippedRowCount} row(s) skipped due to invalid or missing timestamps.")
+                        }
                     }
                 }
-
-                _importStatus.value = buildString {
-                    append("Imported $importedCount session(s).")
-                    if (duplicateCount > 0) {
-                        append(" $duplicateCount duplicate session(s) skipped.")
-                    }
-                    if (result.skippedRowCount > 0) {
-                        append(" ${result.skippedRowCount} row(s) skipped (see below).")
-                    }
-                }
+                _importStatus.value = summary
             } catch (e: Exception) {
                 _importStatus.value = "Import failed: ${e.message}"
             }
@@ -954,11 +1263,11 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun triggerNasSync(context: Context) {
-        val request = OneTimeWorkRequestBuilder<NasSyncWorker>()
-            .addTag(NasSyncWorker.TAG)
-            .build()
-        WorkManager.getInstance(context).enqueue(request)
-        _nasSyncWorkId.value = request.id
+        val workId = NasSyncWorker.enqueue(
+            context = context,
+            policy = androidx.work.ExistingWorkPolicy.REPLACE
+        )
+        _nasSyncWorkId.value = workId
         _exportStatus.value = "NAS sync queued"
     }
 

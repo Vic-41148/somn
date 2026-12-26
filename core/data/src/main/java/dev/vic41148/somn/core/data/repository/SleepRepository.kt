@@ -1,5 +1,6 @@
 package dev.vic41148.somn.core.data.repository
 
+import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.room.withTransaction
 import dev.vic41148.somn.core.data.database.SleepDatabase
 import dev.vic41148.somn.core.data.database.dao.SleepEpochDao
@@ -10,6 +11,7 @@ import dev.vic41148.somn.core.data.database.entity.SleepEpochEntity
 import dev.vic41148.somn.core.data.database.entity.SleepSessionEntity
 import dev.vic41148.somn.core.data.database.entity.AudioEventEntity
 import dev.vic41148.somn.core.data.database.entity.ExternalVitalsEntity
+import dev.vic41148.somn.core.data.widget.WidgetRefresher
 import dev.vic41148.somn.core.domain.model.SleepEpoch
 import dev.vic41148.somn.core.domain.model.SleepSession
 import dev.vic41148.somn.core.domain.model.SessionRange
@@ -18,8 +20,12 @@ import dev.vic41148.somn.core.domain.model.SessionType
 import dev.vic41148.somn.core.domain.model.AudioEvent
 import dev.vic41148.somn.core.domain.model.AudioEventType
 import dev.vic41148.somn.core.domain.model.ExternalVitalsSnapshot
+import dev.vic41148.somn.core.health.HealthConnectManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -32,6 +38,13 @@ class SleepRepository @Inject constructor(
     private val externalVitalsDao: ExternalVitalsDao
 ) {
 
+    private var healthConnectManager: HealthConnectManager? = null
+
+    @Inject
+    internal fun injectHealthConnectManager(manager: HealthConnectManager) {
+        healthConnectManager = manager
+    }
+
     /**
      * Runs [block] in a single Room transaction: a mid-import crash rolls everything back
      * instead of leaving half an import behind.
@@ -39,15 +52,35 @@ class SleepRepository @Inject constructor(
     suspend fun <R> inTransaction(block: suspend () -> R): R = database.withTransaction(block)
 
     /**
-     * Full wipe: every clip file on disk, then every table. Preferences are cleared
-     * separately by the caller (they live in another repository). The DB key file stays,
-     * a fresh empty database under the same key is exactly a fresh install.
+     * Full wipe of every table. Runs on IO: [clearAllTables] asserts not-main-thread
+     * and wipe callers run on the main dispatcher — the old version deleted every
+     * clip file first on the calling thread and then threw here, leaving all rows
+     * in place (F-X1). Clip files and app-storage backup copies are swept by the
+     * caller AFTER this succeeds, so a failure here leaves rows and files consistent
+     * with each other. Preferences are cleared separately by the caller. The DB key
+     * file stays; a fresh empty database under the same key is exactly a fresh install.
      */
-    suspend fun deleteAllData() {
-        audioEventDao.getEventsWithClips().forEach { entity ->
-            entity.clipPath?.let { path -> runCatching { java.io.File(path).delete() } }
-        }
+    suspend fun deleteAllData() = withContext(Dispatchers.IO) {
         database.clearAllTables()
+        WidgetRefresher.notifyAll()
+    }
+
+    /** Every alarm id currently stored, for cancelling before a wipe replaces the rows. */
+    suspend fun allAlarmIds(): List<Long> = withContext(Dispatchers.IO) {
+        database.alarmDao().observeAll().first().map { it.id }
+    }
+
+    /**
+     * Cancels every stored alarm through [scheduler] (F-X5). Must run while the alarm
+     * rows still exist — after a tables wipe the ids are unknowable and OS-held
+     * PendingIntents would survive to ring for deleted data. Best-effort per alarm.
+     */
+    suspend fun cancelAllAlarms(scheduler: dev.vic41148.somn.core.domain.repository.AlarmScheduler) {
+        allAlarmIds().forEach { id ->
+            runCatching { scheduler.cancel(id) }
+        }
+        runCatching { scheduler.cancelAllSnoozes() }
+        runCatching { scheduler.clearDirectBootMirror() }
     }
 
     // --- Sessions ---
@@ -68,6 +101,7 @@ class SleepRepository @Inject constructor(
 
     suspend fun completeSession(session: SleepSession) {
         sessionDao.update(session.toEntity())
+        WidgetRefresher.notifyAll()
     }
 
     /** Bounds of every completed session, used to keep CSV import idempotent (issue #113). */
@@ -76,10 +110,45 @@ class SleepRepository @Inject constructor(
 
     suspend fun updateSession(session: SleepSession) {
         sessionDao.update(session.toEntity())
+        WidgetRefresher.notifyAll()
+    }
+
+    /**
+     * Persists a manually edited session and drops any recorded epochs outside `[start, end)`
+     * inside a single transaction (#144). If the session had already been synced to Health Connect,
+     * clears `healthConnectRecordId`, deletes the stale Health Connect record, and returns the
+     * cleared record ID so the caller can re-export the updated bounds.
+     */
+    suspend fun updateEditedSession(session: SleepSession): String? {
+        val previousRecordId = database.withTransaction {
+            val existing = sessionDao.getById(session.id)
+            val prevId = existing?.healthConnectRecordId ?: session.healthConnectRecordId
+            val persisted = if (prevId != null) session.copy(healthConnectRecordId = null) else session
+            epochDao.deleteOutsideRange(persisted.id, persisted.startTimeMillis, persisted.endTimeMillis)
+            sessionDao.update(persisted.toEntity())
+            prevId
+        }
+        if (previousRecordId != null) {
+            deleteHealthConnectRecord(previousRecordId)
+        }
+        WidgetRefresher.notifyAll()
+        return previousRecordId
+    }
+
+    private suspend fun deleteHealthConnectRecord(recordId: String) {
+        val manager = healthConnectManager
+        if (manager != null && runCatching { manager.hasWritePermission() }.getOrDefault(false)) {
+            runCatching {
+                manager.deleteRecord(SleepSessionRecord::class, recordId)
+            }.onFailure { e ->
+                android.util.Log.w("SleepRepository", "Failed to delete Health Connect record $recordId", e)
+            }
+        }
     }
 
     suspend fun insertManualSession(session: SleepSession) {
         sessionDao.insert(session.toEntity())
+        WidgetRefresher.notifyAll()
     }
 
     suspend fun deleteSession(session: SleepSession) {
@@ -95,8 +164,12 @@ class SleepRepository @Inject constructor(
         // AudioEventEntity has no FK/cascade to sleep_sessions (unlike SleepEpochEntity, which
         // does), so without this the audio_events rows for a deleted session were orphaned in
         // the DB forever, clip files got cleaned up above, but the rows themselves never did.
+        session.healthConnectRecordId?.let { recordId ->
+            deleteHealthConnectRecord(recordId)
+        }
         audioEventDao.deleteBySession(session.id)
         sessionDao.delete(session.toEntity())
+        WidgetRefresher.notifyAll()
     }
 
     suspend fun getSession(id: Long): SleepSession? {
@@ -137,6 +210,11 @@ class SleepRepository @Inject constructor(
 
     suspend fun getRecentSessions(limit: Int): List<SleepSession> {
         return sessionDao.getRecentSessions(limit).map { it.toDomain() }
+    }
+
+    /** Full archive query for data export (no 1,000-row cap, F-38). */
+    suspend fun getAllCompletedSessions(): List<SleepSession> {
+        return sessionDao.getAllCompletedSessions().map { it.toDomain() }
     }
 
     /** SESS-04: main-sleep-only variant for consistency/streak/circadian aggregates, excludes naps/commute/shift. */
@@ -293,7 +371,8 @@ class SleepRepository @Inject constructor(
         isPartial = isPartial,
         sessionType = try { SessionType.valueOf(sessionType) } catch (e: Exception) { SessionType.MAIN_SLEEP },
         isOversleep = isOversleep,
-        healthConnectRecordId = healthConnectRecordId
+        healthConnectRecordId = healthConnectRecordId,
+        editedAtMillis = editedAtMillis
     )
 
     private fun SleepSession.toEntity() = SleepSessionEntity(
@@ -320,7 +399,8 @@ class SleepRepository @Inject constructor(
         isPartial = isPartial,
         sessionType = sessionType.name,
         isOversleep = isOversleep,
-        healthConnectRecordId = healthConnectRecordId
+        healthConnectRecordId = healthConnectRecordId,
+        editedAtMillis = editedAtMillis
     )
 
     private fun SleepEpochEntity.toDomain() = SleepEpoch(

@@ -27,6 +27,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -53,8 +55,19 @@ fun MenopauseSurveyScreen(
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val saved by viewModel.menoAnswers.collectAsState()
-    var answers by remember(saved) {
+    var answersDirty by rememberSaveable { mutableStateOf(false) }
+    var answers by rememberSaveable(
+        stateSaver = listSaver(
+            save = { it },
+            restore = { it }
+        )
+    ) {
         mutableStateOf(saved ?: List(MENOPAUSE_QUESTIONS.size) { -1 })
+    }
+    LaunchedEffect(saved) {
+        if (!answersDirty && saved != null) {
+            answers = saved!!
+        }
     }
     val complete = answers.all { it >= 0 }
     // Save used to be a silent no-op. Confirm the write, then leave the screen (K5/F8).
@@ -108,6 +121,7 @@ fun MenopauseSurveyScreen(
                                     FilterChip(
                                         selected = answers[i] == value,
                                         onClick = {
+                                            answersDirty = true
                                             answers = answers.toMutableList().also { it[i] = value }
                                             savedJustNow = false
                                         },

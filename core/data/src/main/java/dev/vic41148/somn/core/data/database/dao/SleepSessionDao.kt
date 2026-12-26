@@ -34,14 +34,17 @@ interface SleepSessionDao {
     @Query("SELECT startTimeMillis, endTimeMillis FROM sleep_sessions WHERE isCompleted = 1")
     suspend fun getCompletedSessionRanges(): List<SessionRange>
 
-    @Query("SELECT * FROM sleep_sessions WHERE isCompleted = 0 LIMIT 1")
+    @Query("SELECT * FROM sleep_sessions WHERE isCompleted = 0 ORDER BY startTimeMillis DESC LIMIT 1")
     suspend fun getActiveSession(): SleepSessionEntity?
 
-    @Query("SELECT * FROM sleep_sessions WHERE isCompleted = 0 LIMIT 1")
+    @Query("SELECT * FROM sleep_sessions WHERE isCompleted = 0 ORDER BY startTimeMillis DESC LIMIT 1")
     fun observeActiveSession(): Flow<SleepSessionEntity?>
 
     @Query("SELECT * FROM sleep_sessions WHERE isCompleted = 1 ORDER BY startTimeMillis DESC LIMIT :limit")
     suspend fun getRecentSessions(limit: Int): List<SleepSessionEntity>
+
+    @Query("SELECT * FROM sleep_sessions WHERE isCompleted = 1 ORDER BY startTimeMillis DESC")
+    suspend fun getAllCompletedSessions(): List<SleepSessionEntity>
 
     @Query(
         "SELECT * FROM sleep_sessions WHERE isCompleted = 1 AND sessionType = 'MAIN_SLEEP' " +

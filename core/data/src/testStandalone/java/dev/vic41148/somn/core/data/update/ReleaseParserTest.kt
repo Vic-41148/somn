@@ -131,4 +131,76 @@ class ReleaseParserTest {
         val release = ReleaseParser.parseLatest(json)
         assertNull(release.apkUrl)
     }
+
+    @Test
+    fun `selects matching arm64 split over universal and matches its sha256 line`() {
+        val arm64Hash = "1".repeat(64)
+        val armv7Hash = "2".repeat(64)
+        val universalHash = "3".repeat(64)
+        val body = """
+            $arm64Hash  Somn-v0.2.5-arm64-v8a.apk
+            $armv7Hash  Somn-v0.2.5-armeabi-v7a.apk
+            $universalHash  Somn-v0.2.5.apk
+        """.trimIndent()
+        val raw = splitReleaseJson(body = body)
+
+        val release = ReleaseParser.parseLatest(raw, supportedAbis = listOf("arm64-v8a", "armeabi-v7a"))
+        assertEquals("Somn-v0.2.5-arm64-v8a.apk", release.apkUrl?.substringAfterLast('/'))
+        assertEquals(arm64Hash, release.checksumSha256)
+    }
+
+    @Test
+    fun `selects armeabi-v7a split when device is 32-bit arm`() {
+        val release = ReleaseParser.parseLatest(splitReleaseJson(), supportedAbis = listOf("armeabi-v7a", "armeabi"))
+        assertEquals("Somn-v0.2.5-armeabi-v7a.apk", release.apkUrl?.substringAfterLast('/'))
+    }
+
+    @Test
+    fun `falls back to universal apk when device abi has no dedicated split`() {
+        val release = ReleaseParser.parseLatest(splitReleaseJson(), supportedAbis = listOf("x86_64", "x86"))
+        assertEquals("Somn-v0.2.5.apk", release.apkUrl?.substringAfterLast('/'))
+    }
+
+    @Test
+    fun `returns null when only incompatible abi splits exist and no universal fallback is attached`() {
+        val release = ReleaseParser.parseLatest(
+            splitReleaseJson(includeUniversal = false),
+            supportedAbis = listOf("x86_64", "x86")
+        )
+        assertNull(release.apkUrl)
+    }
+
+    private fun splitReleaseJson(
+        includeUniversal: Boolean = true,
+        body: String = ""
+    ): String {
+        val base = "https://github.com/x/somn/releases/download/v0.2.5"
+        val assets = org.json.JSONArray().apply {
+            // Deliberately put universal & armv7 BEFORE arm64-v8a to verify ABI preference beats asset order.
+            if (includeUniversal) {
+                put(org.json.JSONObject().apply {
+                    put("name", "Somn-v0.2.5.apk")
+                    put("browser_download_url", "$base/Somn-v0.2.5.apk")
+                })
+            }
+            put(org.json.JSONObject().apply {
+                put("name", "Somn-v0.2.5-armeabi-v7a.apk")
+                put("browser_download_url", "$base/Somn-v0.2.5-armeabi-v7a.apk")
+            })
+            put(org.json.JSONObject().apply {
+                put("name", "Somn-v0.2.5-arm64-v8a.apk")
+                put("browser_download_url", "$base/Somn-v0.2.5-arm64-v8a.apk")
+            })
+            put(org.json.JSONObject().apply {
+                put("name", "Somn-store-v0.2.5.apk")
+                put("browser_download_url", "$base/Somn-store-v0.2.5.apk")
+            })
+        }
+        return org.json.JSONObject().apply {
+            put("tag_name", "v0.2.5")
+            put("prerelease", false)
+            put("body", body)
+            put("assets", assets)
+        }.toString()
+    }
 }

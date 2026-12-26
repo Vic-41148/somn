@@ -88,9 +88,18 @@ fun TrendsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(24.dp)
         ) {
+            // Render the range selector above the <2-night empty state so selecting a narrow
+            // window (e.g. 7d) never traps the user without a way back to 90d / All (F-47).
+            TrendRangeRow(
+                selectedDays = rangeDays,
+                onSelect = { viewModel.selectRange(it) }
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
             if (sessions.size < 2) {
                 Text(
-                    text = "Track a few more nights to see trends over time.".localized(),
+                    text = stringResource(R.string.trends_need_more_nights),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -115,13 +124,6 @@ fun TrendsScreen(
                 options = metricOptions.map { it.displayName.localized() },
                 selectedIndex = metricOptions.indexOf(metric).coerceAtLeast(0),
                 onSelect = { viewModel.selectMetric(metricOptions[it]) }
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            TrendRangeRow(
-                selectedDays = rangeDays,
-                onSelect = { viewModel.selectRange(it) }
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -155,7 +157,7 @@ fun TrendsScreen(
                             startMillis = 0L,
                             endMillis = 0L,
                             color = ScoreGood.copy(alpha = 0.30f),
-                            label = "Target".localized(),
+                            label = stringResource(R.string.trend_target),
                             valueRange = (deepTarget - 5f)..(deepTarget + 5f)
                         )
                     )
@@ -285,9 +287,9 @@ private fun TrendStatsCard(stats: TrendStats, metric: TrendMetric) {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            TrendMiniStat(value = stats.current, label = "Latest".localized())
-            TrendMiniStat(value = stats.average, label = "Average".localized())
-            TrendMiniStat(value = stats.best, label = "Best".localized())
+            TrendMiniStat(value = stats.current, label = stringResource(R.string.trend_latest))
+            TrendMiniStat(value = stats.average, label = stringResource(R.string.trend_average))
+            TrendMiniStat(value = stats.best, label = stringResource(R.string.trend_best))
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = stats.delta,
@@ -297,7 +299,7 @@ private fun TrendStatsCard(stats: TrendStats, metric: TrendMetric) {
                     else MaterialTheme.colorScheme.error
                 )
                 Text(
-                    text = "Change".localized(),
+                    text = stringResource(R.string.trend_change),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

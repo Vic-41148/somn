@@ -10,6 +10,7 @@
     <string name="welcome_tagline">Первое приложение для сна, которое понимает ваше тело, а не только время отхода ко сну.</string>
     <string name="welcome_privacy">Мы зададим несколько вопросов, чтобы настроить приложение под вас. Ваши данные всегда остаются на устройстве.</string>
     <string name="get_started">Начать</string>
+    <string name="welcome_restore_backup">Восстановить из копии…</string>
     <string name="all_set">Всё готово!</string>
     <string name="personalized_tracking">Мы настроили отслеживание сна с учётом особенностей вашего организма.</string>
     <string name="life_stage">Этап жизни</string>

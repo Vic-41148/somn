@@ -22,7 +22,11 @@ interface UpdateIntegration {
     }
 
     /** Registers the "updates" navigation destination on the app's nav graph. */
-    fun registerUpdateRoutes(builder: NavGraphBuilder, onBack: () -> Unit) {
+    fun registerUpdateRoutes(
+        builder: NavGraphBuilder,
+        onBack: () -> Unit,
+        onGoToBackup: () -> Unit = {}
+    ) {
     }
 
     /** Home header slot rendered above the tracking CTA when a newer release is staged. */

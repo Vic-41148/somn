@@ -139,6 +139,100 @@ class CaptchaTaskRegistryTest {
     }
 
     @Test
+    fun nfcUsable_featurePresentButRadioOff_isFalse() {
+        // FEATURE_NFC only says the hardware exists. With the radio off no tag can
+        // ever be delivered, so an NFC captcha on such a device can never be solved.
+        assertThat(
+            CaptchaTaskRegistry.nfcUsable(hasNfcFeature = true, nfcEnabled = false)
+        ).isFalse()
+    }
+
+    @Test
+    fun nfcUsable_featurePresentAndRadioOn_isTrue() {
+        assertThat(
+            CaptchaTaskRegistry.nfcUsable(hasNfcFeature = true, nfcEnabled = true)
+        ).isTrue()
+    }
+
+    @Test
+    fun nfcUsable_noFeature_isFalse() {
+        assertThat(
+            CaptchaTaskRegistry.nfcUsable(hasNfcFeature = false, nfcEnabled = true)
+        ).isFalse()
+    }
+
+    @Test
+    fun qrUsable_requiresConfiguredValueAndCameraPermission() {
+        assertThat(CaptchaTaskRegistry.qrUsable(qrCodeValue = null, cameraPermissionGranted = true)).isFalse()
+        assertThat(CaptchaTaskRegistry.qrUsable(qrCodeValue = "https://example.com/wake", cameraPermissionGranted = false)).isFalse()
+        assertThat(CaptchaTaskRegistry.qrUsable(qrCodeValue = "https://example.com/wake", cameraPermissionGranted = true)).isTrue()
+    }
+
+    @Test
+    fun perAlarmQr_withCameraPermissionDenied_fallsBackToMath() {
+        // A configured QR captcha whose camera permission was revoked can never be
+        // scanned, so Dismiss must not stay locked behind it.
+        val task = CaptchaTaskRegistry.resolveTask(
+            perAlarmType = "QR_SCAN",
+            globalTaskId = globalShake,
+            qrCodeValue = "https://example.com/wake",
+            qrCameraAvailable = false
+        )
+        assertThat(task?.id).isEqualTo("math")
+    }
+
+    @Test
+    fun globalQr_withCameraPermissionDenied_fallsBackToMath() {
+        val task = CaptchaTaskRegistry.resolveTask(
+            perAlarmType = "NONE",
+            globalTaskId = "qrcode",
+            qrCodeValue = "https://example.com/wake",
+            qrCameraAvailable = false
+        )
+        assertThat(task?.id).isEqualTo("math")
+    }
+
+    @Test
+    fun perAlarmQr_withCameraPermissionGranted_staysQrcode() {
+        val task = CaptchaTaskRegistry.resolveTask(
+            perAlarmType = "QR_SCAN",
+            globalTaskId = globalMath,
+            qrCodeValue = "https://example.com/wake",
+            qrCameraAvailable = true
+        )
+        assertThat(task?.id).isEqualTo("qrcode")
+    }
+
+    @Test
+    fun perAlarmNFC_nfcOff_globalQrWithCameraDenied_fallsBackToMath() {
+        // The NFC fallback lands on the global QR task, but with the camera
+        // permission denied that is equally unsolvable, so the camera check must
+        // apply to the *final* task too.
+        val task = CaptchaTaskRegistry.resolveTask(
+            perAlarmType = "NFC",
+            globalTaskId = "qrcode",
+            qrCodeValue = "https://example.com/wake",
+            nfcAvailable = false,
+            qrCameraAvailable = false
+        )
+        assertThat(task?.id).isEqualTo("math")
+    }
+
+    @Test
+    fun nfcLatchToMathRequired_radioOffWhileRinging_isTrue() {
+        // While-ringing latch: device repro (spare phone, NFC turned off mid-ring)
+        // showed the adapter-state receiver alone did not switch the prompt, so
+        // the NFC task polls this while ringing. Radio off must latch to math.
+        assertThat(CaptchaTaskRegistry.nfcLatchToMathRequired(nfcEnabled = false)).isTrue()
+    }
+
+    @Test
+    fun nfcLatchToMathRequired_radioOnWhileRinging_isFalse() {
+        // NFC on must keep asking for a tag: no latch, no free math bypass.
+        assertThat(CaptchaTaskRegistry.nfcLatchToMathRequired(nfcEnabled = true)).isFalse()
+    }
+
+    @Test
     fun perAlarmNFC_onDeviceWithoutNfc_globalQrWithoutValue_fallsBackToMath() {
         // The NFC fallback lands on the global "qrcode" task, but with no QR value configured
         // that is equally unsolvable, so the QR check must apply to the *final* task too.

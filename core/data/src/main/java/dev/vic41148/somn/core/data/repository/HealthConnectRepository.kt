@@ -1,9 +1,14 @@
 package dev.vic41148.somn.core.data.repository
 
+import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
 import androidx.health.connect.client.records.OxygenSaturationRecord
+import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.SkinTemperatureRecord
+import androidx.health.connect.client.records.SleepSessionRecord
+import androidx.health.connect.client.records.StepsRecord
 import dev.vic41148.somn.core.domain.model.ExternalVitalsSnapshot
 import dev.vic41148.somn.core.domain.model.HealthConnectStatus
 import dev.vic41148.somn.core.domain.usecase.ActivityDeviation
@@ -12,6 +17,7 @@ import java.time.Instant
 import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.reflect.KClass
 
 /**
  * Maps between Health Connect's platform record types and Somn's own domain models.
@@ -36,17 +42,27 @@ class HealthConnectRepository @Inject constructor(
         }
     }
 
+    suspend fun hasWriteSleepPermission(): Boolean =
+        healthConnectManager.isAvailable() && healthConnectManager.hasWritePermission()
+
+    suspend fun hasReadSleepPermission(): Boolean =
+        healthConnectManager.isAvailable() && healthConnectManager.hasReadPermission(SleepSessionRecord::class)
+
     /** Permission set the settings UI's launcher requests via [permissionsContract]. */
     val requiredPermissions: Set<String> get() = HealthConnectManager.ALL_PERMISSIONS
 
     /**
      * R6: prior-day movement for the readiness "Yesterday's activity" contributor.
-     * Full prior calendar day in the device's zone, steps + exercise-session minutes.
-     * Null (not zero) when Health Connect is not authorized, so readiness degrades to
-     * sleep signals rather than scoring missing activity as a quiet day.
+     * Each type (steps, exercise) checks its own read permission so partial grants degrade
+     * cleanly instead of dropping everything (F-44).
      */
     suspend fun readPriorDayActivity(nowMillis: Long = System.currentTimeMillis()): ActivityDeviation? {
-        if (getStatus() != HealthConnectStatus.AUTHORIZED) return null
+        if (!healthConnectManager.isAvailable()) return null
+        val granted = healthConnectManager.getGrantedPermissions()
+        val canReadSteps = HealthPermission.getReadPermission(StepsRecord::class) in granted
+        val canReadExercise = HealthPermission.getReadPermission(ExerciseSessionRecord::class) in granted
+        if (!canReadSteps && !canReadExercise) return null
+
         val zone = ZoneId.systemDefault()
         // Instant.atZone().toLocalDate() rather than LocalDate.ofInstant(), the latter is API
         // 34 and core:data runs on minSdk 26 without core-library desugaring.
@@ -54,8 +70,12 @@ class HealthConnectRepository @Inject constructor(
         val dayStart = today.minusDays(1).atStartOfDay(zone).toInstant()
         val dayEnd = today.atStartOfDay(zone).toInstant()
         if (dayEnd <= dayStart) return ActivityDeviation()
-        val steps = healthConnectManager.readSteps(dayStart, dayEnd)
-        val activeMinutes = healthConnectManager.readActiveMinutes(dayStart, dayEnd)
+        val steps = if (canReadSteps) {
+            runCatching { healthConnectManager.readSteps(dayStart, dayEnd) }.getOrDefault(0)
+        } else 0
+        val activeMinutes = if (canReadExercise) {
+            runCatching { healthConnectManager.readActiveMinutes(dayStart, dayEnd) }.getOrDefault(0)
+        } else 0
         return ActivityDeviation(
             priorDaySteps = steps.takeIf { it > 0 },
             priorDayActiveMinutes = activeMinutes.takeIf { it > 0 }
@@ -65,18 +85,30 @@ class HealthConnectRepository @Inject constructor(
     /** Hosted from a Composable via `rememberLauncherForActivityResult` to drive the OS permission sheet. */
     fun permissionsContract() = healthConnectManager.requestPermissionsContract()
 
+    private suspend fun <T : Record> readIfPermitted(
+        recordType: KClass<T>,
+        granted: Set<String>,
+        start: Instant,
+        end: Instant
+    ): List<T> {
+        if (HealthPermission.getReadPermission(recordType) !in granted) return emptyList()
+        return runCatching { healthConnectManager.readRecords(recordType, start, end) }
+            .getOrDefault(emptyList())
+    }
+
     /**
-     * HEALTH-01: reads HR/HRV/SpO2/skin-temperature records any source wrote in [start, end)
-     * and stores the night's aggregate. No-ops (rather than throwing) when not authorized,
-     * a revoked grant should degrade silently, not break session completion.
+     * HEALTH-01: reads HR/HRV/SpO2/skin-temperature records each gated by its own read
+     * permission (F-44), so granting a subset of vitals still syncs what is permitted.
      */
     suspend fun syncVitalsForSession(sessionId: Long, start: Instant, end: Instant) {
-        if (getStatus() != HealthConnectStatus.AUTHORIZED) return
+        if (!healthConnectManager.isAvailable()) return
+        val granted = healthConnectManager.getGrantedPermissions()
+        if (granted.isEmpty()) return
 
-        val heartRateRecords = healthConnectManager.readRecords(HeartRateRecord::class, start, end)
-        val hrvRecords = healthConnectManager.readRecords(HeartRateVariabilityRmssdRecord::class, start, end)
-        val spo2Records = healthConnectManager.readRecords(OxygenSaturationRecord::class, start, end)
-        val skinTempRecords = healthConnectManager.readRecords(SkinTemperatureRecord::class, start, end)
+        val heartRateRecords = readIfPermitted(HeartRateRecord::class, granted, start, end)
+        val hrvRecords = readIfPermitted(HeartRateVariabilityRmssdRecord::class, granted, start, end)
+        val spo2Records = readIfPermitted(OxygenSaturationRecord::class, granted, start, end)
+        val skinTempRecords = readIfPermitted(SkinTemperatureRecord::class, granted, start, end)
 
         val bpmSamples = heartRateRecords.flatMap { it.samples }.map { it.beatsPerMinute.toFloat() }
         val avgHr = bpmSamples.takeIf { it.isNotEmpty() }?.average()?.toFloat()

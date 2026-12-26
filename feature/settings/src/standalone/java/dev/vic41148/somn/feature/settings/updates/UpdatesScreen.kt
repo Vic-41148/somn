@@ -30,10 +30,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import dev.vic41148.somn.core.domain.model.ReleaseInfo
+import dev.vic41148.somn.feature.settings.R
 
 /**
  * Full-screen release history. Lists every published release newest-first and highlights the
@@ -44,6 +46,7 @@ import dev.vic41148.somn.core.domain.model.ReleaseInfo
 @Composable
 fun UpdatesScreen(
     onBack: () -> Unit,
+    onNavigateToBackupSetup: () -> Unit = {},
     viewModel: UpdatesViewModel = hiltViewModel()
 ) {
     val history by viewModel.history.collectAsState()
@@ -53,6 +56,8 @@ fun UpdatesScreen(
     val staged by viewModel.staged.collectAsState()
     val phase by viewModel.phase.collectAsState()
     val progress by viewModel.progress.collectAsState()
+    val showInterstitial by viewModel.showBackupInterstitial.collectAsState()
+    val statusMessage by viewModel.statusMessage.collectAsState()
 
     LaunchedEffect(Unit) { viewModel.loadHistory() }
 
@@ -65,18 +70,18 @@ fun UpdatesScreen(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.updates_back))
             }
             Spacer(modifier = Modifier.width(4.dp))
             Text(
-                text = "Version History",
+                text = stringResource(R.string.updates_version_history_title),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
         }
 
         Text(
-            text = "Installed: Somn ${currentVersionName}",
+            text = stringResource(R.string.updates_installed_version, currentVersionName),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -90,7 +95,7 @@ fun UpdatesScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Somn ${staged.versionName} is ready to install",
+                        text = stringResource(R.string.updates_ready_to_install, staged.versionName),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -107,17 +112,55 @@ fun UpdatesScreen(
                             }
                         )
                     }
+                    if (phase is UpdatesViewModel.Phase.Error) {
+                        Text(
+                            text = (phase as UpdatesViewModel.Phase.Error).message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    } else if (statusMessage != null) {
+                        Text(
+                            text = statusMessage!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     Button(
                         onClick = { viewModel.requestUpdate(staged) },
-                        enabled = phase is UpdatesViewModel.Phase.Idle,
+                        enabled = phase is UpdatesViewModel.Phase.Idle ||
+                            phase is UpdatesViewModel.Phase.Error,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.size(8.dp))
-                        Text("Backup then Update")
+                        Text(stringResource(R.string.updates_backup_then_update))
                     }
                 }
             }
+        }
+
+        if (showInterstitial) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { viewModel.onBackupInterstitialCancel() },
+                title = { Text(stringResource(R.string.updates_backup_first_title)) },
+                text = {
+                    Text(stringResource(R.string.updates_backup_first_body))
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = { viewModel.onBackupInterstitialSetup(onNavigateToBackupSetup) }
+                    ) {
+                        Text(stringResource(R.string.updates_setup_backup))
+                    }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = { viewModel.onBackupInterstitialContinue() }
+                    ) {
+                        Text(stringResource(R.string.updates_continue_anyway))
+                    }
+                }
+            )
         }
 
         // Version list
@@ -126,17 +169,17 @@ fun UpdatesScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(12.dp))
-                    Text("Loading releases...")
+                    Text(stringResource(R.string.updates_loading_releases))
                 }
             }
 
             historyError != null && history.isEmpty() -> {
                 Text(
-                    text = historyError ?: "Could not load release history.",
+                    text = historyError ?: stringResource(R.string.updates_history_load_failed),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
-                TextButton(onClick = { viewModel.loadHistory() }) { Text("Retry") }
+                TextButton(onClick = { viewModel.loadHistory() }) { Text(stringResource(R.string.updates_retry)) }
             }
 
             else -> {
@@ -168,14 +211,14 @@ private fun ReleaseHistoryRow(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = release.versionName + if (release.isPrerelease) " (pre-release)" else "",
+                    text = release.versionName + if (release.isPrerelease) stringResource(R.string.updates_prerelease_suffix) else "",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     text = when {
-                        isCurrent -> "Installed"
-                        isStaged -> "Update ready"
+                        isCurrent -> stringResource(R.string.updates_status_installed)
+                        isStaged -> stringResource(R.string.updates_status_ready)
                         else -> release.publishedAt ?: release.tag
                     },
                     style = MaterialTheme.typography.bodySmall,

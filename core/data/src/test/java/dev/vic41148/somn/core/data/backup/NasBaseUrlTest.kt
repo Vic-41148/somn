@@ -71,4 +71,15 @@ class NasBaseUrlTest {
         assertThat(NasClientImpl.buildBaseUrl(NasConfig(host = "nas.local", path = "somn")))
             .startsWith("https://")
     }
+
+    @Test
+    fun `trailing slashes and spaces are normalized and encoded without double slashes`() {
+        val cfg = config(port = 443, useHttps = true, path = "/my backups/somn/")
+        assertThat(NasClientImpl.buildBaseUrl(cfg))
+            .isEqualTo("https://nas.local/my%20backups/somn")
+        assertThat(NasClientImpl.buildTargetUrl(cfg, "/db/snap 1.db.enc"))
+            .isEqualTo("https://nas.local/my%20backups/somn/db/snap%201.db.enc")
+        assertThat(NasClientImpl.buildTargetUrl(config(port = 443, useHttps = true, path = "/"), "db/snap.enc"))
+            .isEqualTo("https://nas.local/db/snap.enc")
+    }
 }

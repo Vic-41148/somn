@@ -25,7 +25,12 @@ import dev.vic41148.somn.core.domain.usecase.VitalsDeviation
 import dev.vic41148.somn.core.domain.usecase.lutealCoaching
 import dev.vic41148.somn.core.domain.usecase.refinePhase
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.withContext
 import dev.vic41148.somn.core.notifications.DeepSleepAlertNotifier
@@ -67,6 +72,9 @@ class SleepTrackingViewModel @Inject constructor(
     val trackingState: StateFlow<TrackingState> = SleepTrackingService.trackingState
     val sonarCalibrationState = SleepTrackingService.sonarCalibrationState
     val activeTrackingMode    = SleepTrackingService.activeTrackingMode
+    val audioRecordingFailed  = SleepTrackingService.audioRecordingFailed
+    val trackingMode: StateFlow<TrackingMode> = preferencesRepository.trackingMode
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TrackingMode.ACCELEROMETER)
 
     private val _lastSession = MutableStateFlow<SleepSession?>(null)
     val lastSession: StateFlow<SleepSession?> = _lastSession.asStateFlow()
@@ -83,6 +91,11 @@ class SleepTrackingViewModel @Inject constructor(
     /** Live-epoch collector owned by the screen showing the tracking UI. */
     private var epochObservationJob: Job? = null
     private var observedEpochSessionId: Long? = null
+    @Volatile
+    private var detailLoaded = false
+    @Volatile
+    private var isStopping = false
+    private val isStarting = java.util.concurrent.atomic.AtomicBoolean(false)
 
     val activeSession = sleepRepository.observeActiveSession()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -94,6 +107,35 @@ class SleepTrackingViewModel @Inject constructor(
     /** R1: Settings gate for the Morning Ready verdict + Today outlook cards. */
     val showReadinessCard: StateFlow<Boolean> = preferencesRepository.showReadinessCard
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    /** Toggleable Home cards (#210), all enabled by default. */
+    val showHomeWeeklyRhythm: StateFlow<Boolean> = preferencesRepository.showHomeWeeklyRhythm
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    val showHomeSleepDebt: StateFlow<Boolean> = preferencesRepository.showHomeSleepDebt
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    val showHomeWindDown: StateFlow<Boolean> = preferencesRepository.showHomeWindDown
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    val showHomeSmartAlarm: StateFlow<Boolean> = preferencesRepository.showHomeSmartAlarm
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    /** Compact hypnogram + audio count for the Home Last Night card (#210). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val lastSessionEpochs: StateFlow<List<SleepEpoch>> = lastSession
+        .map { it?.id }
+        .distinctUntilChanged()
+        .flatMapLatest { id ->
+            if (id == null) flowOf(emptyList()) else sleepRepository.observeEpochs(id)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val lastSessionAudioCount: StateFlow<Int> = lastSession
+        .map { it?.id }
+        .distinctUntilChanged()
+        .flatMapLatest { id ->
+            if (id == null) flowOf(0) else sleepRepository.observeAudioEvents(id).map { it.size }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     /** R2 Rest Mode boundary, null when off, sick nights leave every baseline. */
     val restModeSince: StateFlow<Long?> = preferencesRepository.restModeSince
@@ -250,7 +292,7 @@ class SleepTrackingViewModel @Inject constructor(
             avgBrpm = ended.avgBrpm
                 ?: session.avgBreathingRateBrpm
                 ?: SleepTrackingService.currentAvgBrpm.value,
-            isPartial = ended.startedBySmartWake
+            isPartial = false
         )
     }
 
@@ -278,7 +320,9 @@ class SleepTrackingViewModel @Inject constructor(
             oversleepThresholdMinutes = oversleepThresholdMinutes
         )
 
-        val score = calculateScore(partialSession)
+        val profile = userProfileRepository.getProfile()
+        val cyclePhase = userProfileRepository.getCurrentCyclePhase()
+        val score = calculateScore.scoreDetailsForSession(partialSession, profile, cyclePhase)
         sleepRepository.completeSession(partialSession.copy(sleepScore = score.totalScore))
         // PR 2: stale-recovered nights take the same single sync path as every other
         // completion (this path previously never reached Health Connect at all).
@@ -292,26 +336,45 @@ class SleepTrackingViewModel @Inject constructor(
             if (sessions.isNotEmpty()) {
                 val session = sessions.first()
                 _lastSession.value = session
-                if (session.sleepScore > 0) {
-                    _lastScore.value = calculateScore(session)
+                // Do not overwrite detail state once MorningReviewScreen explicitly loaded a session.
+                if (!detailLoaded) {
+                    if (session.sleepScore > 0) {
+                        _lastScore.value = calculateScore(session)
+                    }
+                    _audioEvents.value = sleepRepository.getAudioEvents(session.id)
                 }
-                _audioEvents.value = sleepRepository.getAudioEvents(session.id)
             }
         }
     }
 
     fun startTracking(
         context: android.content.Context,
-        mode: TrackingMode = TrackingMode.ACCELEROMETER,
+        mode: TrackingMode? = null,
         sessionType: dev.vic41148.somn.core.domain.model.SessionType =
             dev.vic41148.somn.core.domain.model.SessionType.MAIN_SLEEP
     ) {
+        if (SleepTrackingService.trackingState.value != TrackingState.IDLE) return
+        if (!isStarting.compareAndSet(false, true)) return
         viewModelScope.launch {
-            val sessionId = sleepRepository.createSession(
-                System.currentTimeMillis(),
-                sessionType = sessionType
-            )
-            SleepTrackingService.startTracking(context, sessionId, mode)
+            try {
+                val resolvedMode = mode ?: preferencesRepository.trackingMode.first()
+                // Re-check in-flight state and reuse any fresh (< 2 epochs old) unfinalized row
+                // rather than creating duplicate active sessions on double-tap or <60s restarts.
+                val existing = sleepRepository.getActiveSession()
+                val existingId = existing?.let { active ->
+                    val latestEpoch = sleepRepository.getLatestEpoch(active.id)
+                    val refMillis = latestEpoch?.timestampMillis ?: active.startTimeMillis
+                    val isRecent = System.currentTimeMillis() - refMillis <= 2 * EPOCH_DURATION_MS
+                    if (isRecent && active.sessionType == sessionType) active.id else null
+                }
+                val sessionId = existingId ?: sleepRepository.createSession(
+                    System.currentTimeMillis(),
+                    sessionType = sessionType
+                )
+                SleepTrackingService.startTracking(context, sessionId, resolvedMode)
+            } finally {
+                isStarting.set(false)
+            }
         }
     }
 
@@ -336,33 +399,49 @@ class SleepTrackingViewModel @Inject constructor(
         }
     }
 
-    fun stopTracking(context: android.content.Context) {
+    fun stopTracking(
+        context: android.content.Context,
+        onStopped: ((Long?) -> Unit)? = null
+    ) {
+        if (isStopping) return
+        isStopping = true
         viewModelScope.launch {
-            SleepTrackingService.stopTracking(context)
+            var completedSessionId: Long? = null
+            try {
+                // Keep finalization atomic across TrackingScreen pop / ViewModelStore clearance
+                // so SQLCipher completion, Health Connect sync, and NAS backup never abort mid-flight.
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    val runningSessionId = SleepTrackingService.currentSessionId.value
+                    SleepTrackingService.stopTracking(context)
 
-            val session = sleepRepository.getActiveSession() ?: return@launch
+                    val session = (runningSessionId?.let { sleepRepository.getSession(it) }
+                        ?: sleepRepository.getActiveSession())
+                        ?.takeIf { !it.isCompleted }
+                        ?: return@withContext
+                    completedSessionId = session.id
 
-            // REL-02: the service no longer flushes its held-back final epoch with a runBlocking on
-            // the main thread. That wedged Room executors during teardown and hung every later
-            // query, including the morning alerts below. Instead it exposes the epoch here and the
-            // ViewModel writes it, synchronously and in order, before it reads the epoch list back.
-            flushPendingFinalEpoch()
+                    flushPendingFinalEpoch()
 
-            val epochs = sleepRepository.getEpochs(session.id)
-            val now = System.currentTimeMillis()
+                    val epochs = sleepRepository.getEpochs(session.id)
+                    val now = System.currentTimeMillis()
 
-            val sessionAudioEvents = sleepRepository.getAudioEvents(session.id)
-            _audioEvents.value = sessionAudioEvents
+                    val sessionAudioEvents = sleepRepository.getAudioEvents(session.id)
+                    _audioEvents.value = sessionAudioEvents
 
-            completeAndScore(
-                session = session,
-                epochs = epochs,
-                audioEvents = sessionAudioEvents,
-                endTimeMillis = now,
-                avgBrpm = SleepTrackingService.currentAvgBrpm.value,
-                isPartial = false
-            )
-            AlarmEndedSessionStore.clear(appContext, session.id)
+                    completeAndScore(
+                        session = session,
+                        epochs = epochs,
+                        audioEvents = sessionAudioEvents,
+                        endTimeMillis = now,
+                        avgBrpm = SleepTrackingService.currentAvgBrpm.value,
+                        isPartial = false
+                    )
+                    AlarmEndedSessionStore.clear(appContext, session.id)
+                }
+            } finally {
+                isStopping = false
+            }
+            onStopped?.invoke(completedSessionId)
         }
     }
 
@@ -393,7 +472,9 @@ class SleepTrackingViewModel @Inject constructor(
             oversleepThresholdMinutes = oversleepThresholdMinutes
         )
 
-        val score = calculateScore(completedSession)
+        val profile = userProfileRepository.getProfile()
+        val cyclePhase = userProfileRepository.getCurrentCyclePhase()
+        val score = calculateScore.scoreDetailsForSession(completedSession, profile, cyclePhase)
         val scoredSession = completedSession.copy(sleepScore = score.totalScore)
 
         sleepRepository.completeSession(scoredSession)
@@ -405,10 +486,10 @@ class SleepTrackingViewModel @Inject constructor(
 
         // Trigger NAS sync (silent backup + NAS upload + prune)
         try {
-            val request = androidx.work.OneTimeWorkRequestBuilder<dev.vic41148.somn.core.data.backup.NasSyncWorker>()
-                .addTag(dev.vic41148.somn.core.data.backup.NasSyncWorker.TAG)
-                .build()
-            androidx.work.WorkManager.getInstance(appContext).enqueue(request)
+            dev.vic41148.somn.core.data.backup.NasSyncWorker.enqueue(
+                context = appContext,
+                policy = androidx.work.ExistingWorkPolicy.KEEP
+            )
         } catch (e: Exception) {
             android.util.Log.e("SleepTrackingViewModel", "Failed to enqueue NAS sync", e)
         }
@@ -475,27 +556,32 @@ class SleepTrackingViewModel @Inject constructor(
      * It runs once the session row arrives so it cannot race the stop path commit.
      */
     fun loadSessionDetail(sessionId: Long) {
+        detailLoaded = true
         viewModelScope.launch {
             val session = sleepRepository.getSession(sessionId) ?: return@launch
-            if (session.sleepScore > 0) {
-                _lastScore.value = calculateScore(session)
-            }
+            _lastScore.value = if (session.sleepScore > 0) calculateScore(session) else null
             _epochs.value = sleepRepository.getEpochs(sessionId)
             _audioEvents.value = sleepRepository.getAudioEvents(sessionId)
         }
     }
 
     // Column-only updates (PR 2): a full-row write from a stale copy could clobber a
-    // Health Connect record ID saved mid-edit, and vice versa.
+    // Health Connect record ID saved mid-edit, and vice versa. Wrap in NonCancellable so
+    // popping MorningReviewScreen immediately after Done cannot drop mood or notes.
     fun updateMood(sessionId: Long, mood: Int) {
         viewModelScope.launch {
-            sleepRepository.updateMood(sessionId, mood)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                sleepRepository.updateMood(sessionId, mood)
+            }
         }
     }
 
-    fun updateNotes(sessionId: Long, notes: String) {
+    fun updateNotes(sessionId: Long, notes: String, onSaved: (() -> Unit)? = null) {
         viewModelScope.launch {
-            sleepRepository.updateNotes(sessionId, notes)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                sleepRepository.updateNotes(sessionId, notes)
+            }
+            onSaved?.invoke()
         }
     }
 

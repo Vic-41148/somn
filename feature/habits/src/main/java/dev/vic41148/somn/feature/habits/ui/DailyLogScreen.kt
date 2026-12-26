@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,10 +45,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -86,22 +92,54 @@ fun DailyLogScreen(
     viewModel: HabitViewModel = hiltViewModel()
 ) {
     val todayLogs by viewModel.todayLogs.collectAsState()
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshDate()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val profile by viewModel.userProfile.collectAsState()
     val showMedication = profile?.neurodivergentProfile?.adhdMode == true ||
         profile?.neurodivergentProfile?.medicationTracking == true
     val timeFormatPref by viewModel.timeFormatPreference.collectAsState()
+    val toastFeedback by viewModel.toastFeedback.collectAsState()
+    val toastText = toastFeedback?.let { stringResource(it.messageRes) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(toastFeedback, toastText) {
+        val message = toastText ?: return@LaunchedEffect
+        try {
+            snackbarHostState.showSnackbar(
+                message = message,
+                duration = SnackbarDuration.Short
+            )
+        } finally {
+            viewModel.clearToast()
+        }
+    }
     val locale = LocalConfiguration.current.locales[0]
     val use24h = resolve24h(timeFormatPref, locale, DateFormat.is24HourFormat(LocalContext.current))
     val timeFormatter = remember(locale, use24h) {
         DateTimeFormatter.ofPattern(if (use24h) "HH:mm" else "h:mm a", locale)
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 16.dp)
-    ) {
+    Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = {
+            // Lifted clear of the floating dock overlay.
+            SnackbarHost(snackbarHostState, modifier = Modifier.padding(bottom = 96.dp))
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 16.dp)
+        ) {
         Text(
             text = stringResource(R.string.todays_log),
             style = MaterialTheme.typography.headlineSmall,
@@ -205,8 +243,9 @@ fun DailyLogScreen(
 
         Spacer(modifier = Modifier.height(32.dp))
         // The floating dock overlays content (no Scaffold slot), so the column
-        // ends with clearance for it instead of running underneath the pill.
-        Spacer(modifier = Modifier.height(72.dp))
+        // ends with clearance for it instead of running underneath the pill (#214).
+        Spacer(modifier = Modifier.height(96.dp))
+        }
     }
 }
 
@@ -219,7 +258,7 @@ private fun HabitSection(
     iconColor: androidx.compose.ui.graphics.Color,
     content: @Composable () -> Unit
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
 
     // One animator owns the height change. This Card used to also carry animateContentSize(),
     // which ran its own tween over the same expand/collapse that AnimatedVisibility below already
@@ -513,8 +552,8 @@ private fun TimeSliders(
     )
     Slider(value = hour.toFloat(), onValueChange = { onHourChange(it.toInt()) }, valueRange = 0f..23f, steps = 22)
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("00:00", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("23:00", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(LocalTime.of(0, 0).format(timeFormatter), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(LocalTime.of(23, 0).format(timeFormatter), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

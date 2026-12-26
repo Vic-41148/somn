@@ -27,12 +27,13 @@ class AlarmManifestTest {
         val receiverTag = Regex(
             """<receiver[^>]*BootReceiver[^>]*>.*?</receiver>""", RegexOption.DOT_MATCHES_ALL
         ).find(manifest)?.value ?: error("BootReceiver tag not found")
-        listOf("BOOT_COMPLETED", "TIME_SET", "TIMEZONE_CHANGED", "MY_PACKAGE_REPLACED")
+        listOf("LOCKED_BOOT_COMPLETED", "BOOT_COMPLETED", "TIME_SET", "TIMEZONE_CHANGED", "MY_PACKAGE_REPLACED")
             .forEach { action ->
                 assertTrue(
                     "BootReceiver must handle $action",
                     receiverTag.contains(action)
                 )
             }
+        assertTrue("BootReceiver must be directBootAware", receiverTag.contains("android:directBootAware=\"true\""))
     }
 }

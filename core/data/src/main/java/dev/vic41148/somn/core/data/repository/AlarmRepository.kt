@@ -2,6 +2,7 @@ package dev.vic41148.somn.core.data.repository
 
 import dev.vic41148.somn.core.data.database.dao.AlarmDao
 import dev.vic41148.somn.core.data.database.entity.AlarmEntity
+import dev.vic41148.somn.core.data.widget.WidgetRefresher
 import dev.vic41148.somn.core.domain.model.Alarm
 import dev.vic41148.somn.core.domain.model.CaptchaType
 import kotlinx.coroutines.flow.Flow
@@ -15,15 +16,19 @@ class AlarmRepository @Inject constructor(
 ) {
 
     suspend fun createAlarm(alarm: Alarm): Long {
-        return alarmDao.insert(alarm.toEntity())
+        return alarmDao.insert(alarm.toEntity()).also {
+            WidgetRefresher.notifyAll()
+        }
     }
 
     suspend fun updateAlarm(alarm: Alarm) {
         alarmDao.update(alarm.toEntity())
+        WidgetRefresher.notifyAll()
     }
 
     suspend fun deleteAlarm(alarm: Alarm) {
         alarmDao.delete(alarm.toEntity())
+        WidgetRefresher.notifyAll()
     }
 
     suspend fun getAlarm(id: Long): Alarm? {
@@ -42,6 +47,7 @@ class AlarmRepository @Inject constructor(
 
     suspend fun setEnabled(id: Long, enabled: Boolean) {
         alarmDao.setEnabled(id, enabled)
+        WidgetRefresher.notifyAll()
     }
 
     /**

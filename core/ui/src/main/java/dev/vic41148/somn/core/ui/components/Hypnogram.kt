@@ -18,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -124,13 +123,16 @@ fun HypnogramWithTable(
             }
         }
     }
-    val context = LocalContext.current
-    val stageNames = SleepStage.entries.associateWith { context.getString(it.labelRes()) }
+    val stageNames = SleepStage.entries.associateWith { stringResource(it.labelRes()) }
     val totals = runs.groupBy({ it.first }, { it.second })
         .mapValues { (_, counts) -> counts.sum() * epochSeconds / 60 }
-    val stageList = totals.entries.joinToString(", ") { (stage, minutes) ->
-        context.getString(R.string.stage_stage_minutes, stageNames.getValue(stage), minutes)
+    val stageParts = mutableListOf<String>()
+    for ((stage, minutes) in totals.entries) {
+        stageParts.add(
+            stringResource(R.string.stage_stage_minutes, stageNames.getValue(stage), minutes)
+        )
     }
+    val stageList = stageParts.joinToString(", ")
     val summary = stringResource(R.string.sleep_stages_summary, stageList)
 
     Column(modifier = modifier.fillMaxWidth()) {

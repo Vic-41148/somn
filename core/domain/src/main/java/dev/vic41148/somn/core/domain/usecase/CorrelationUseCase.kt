@@ -3,6 +3,7 @@ package dev.vic41148.somn.core.domain.usecase
 import dev.vic41148.somn.core.domain.model.HabitEntry
 import dev.vic41148.somn.core.domain.model.HabitLog
 import dev.vic41148.somn.core.domain.model.SleepSession
+import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.sqrt
 
@@ -32,23 +33,25 @@ class CorrelationUseCase {
         sessions: List<SleepSession>,
         habitLogs: List<HabitLog>
     ): CorrelationReport {
-        // Index: sessionDate → session (using session start date as the key)
+        // Bucket completed sessions by SleepDay.wakeDay() so pre-midnight bedtimes (e.g.
+        // 23:00 on May 1 waking 07:00 May 2 -> wakeDay May 2) pair cleanly with wakeDay - 1
+        // (May 1 afternoon/evening habits), and pick the longest main sleep if a day has two (F-16).
+        val longestFirst = compareBy<SleepSession> { it.sleepDurationMinutes }
+            .thenBy { it.endTimeMillis }
+        val zone = ZoneId.systemDefault()
         val sessionByDate = sessions
             .filter { it.isCompleted }
-            .associateBy { session ->
-                java.time.Instant.ofEpochMilli(session.startTimeMillis)
-                    .atZone(java.time.ZoneId.systemDefault())
-                    .toLocalDate()
-            }
+            .groupBy { it.wakeDay(zone) }
+            .mapValues { (_, daySessions) -> daySessions.maxWithOrNull(longestFirst)!! }
 
         // Index: date → list of HabitLog
         val habitsByDate = habitLogs.groupBy { it.date }
 
         return CorrelationReport(
-            caffeineToOnset = computeCaffeineCorrelation(sessionByDate, habitsByDate),
-            alcoholToEfficiency = computeAlcoholCorrelation(sessionByDate, habitsByDate),
+            caffeineToOnset = computeCaffeineCorrelation(sessionByDate, habitsByDate, habitLogs),
+            alcoholToEfficiency = computeAlcoholCorrelation(sessionByDate, habitsByDate, habitLogs),
             stressToWakes = computeStressCorrelation(sessionByDate, habitsByDate),
-            exerciseToScore = computeExerciseCorrelation(sessionByDate, habitsByDate)
+            exerciseToScore = computeExerciseCorrelation(sessionByDate, habitsByDate, habitLogs)
         )
     }
 
@@ -57,18 +60,20 @@ class CorrelationUseCase {
     /** Late caffeine (after 14:00) → sleep onset latency minutes. */
     private fun computeCaffeineCorrelation(
         sessionByDate: Map<java.time.LocalDate, SleepSession>,
-        habitsByDate: Map<java.time.LocalDate, List<HabitLog>>
+        habitsByDate: Map<java.time.LocalDate, List<HabitLog>>,
+        allLogs: List<HabitLog>
     ): CorrelationResult? {
+        if (allLogs.none { it.entry is HabitEntry.Caffeine }) return null
         val pairs = sessionByDate.keys.mapNotNull { date ->
             val session = sessionByDate[date] ?: return@mapNotNull null
-            val lateCaffeineMg = habitsByDate[date.minusDays(1)]  // habits logged day before sleep
-                ?.filterIsInstance<HabitLog>()
-                ?.filter { log ->
+            val dayLogs = habitsByDate[date.minusDays(1)] ?: return@mapNotNull null
+            val lateCaffeineMg = dayLogs
+                .filter { log ->
                     val entry = log.entry
                     entry is HabitEntry.Caffeine && entry.timeOfDay.hour >= 14
                 }
-                ?.sumOf { (it.entry as HabitEntry.Caffeine).mg }
-                ?.toFloat() ?: 0f
+                .sumOf { (it.entry as HabitEntry.Caffeine).mg }
+                .toFloat()
             Pair(lateCaffeineMg, session.sleepOnsetMinutes.toFloat())
         }
 
@@ -83,22 +88,26 @@ class CorrelationUseCase {
             correlation = r,
             dataPoints = pairs.size,
             insight = buildCaffeineInsight(r, pairs, russian = false),
-            russianInsight = buildCaffeineInsight(r, pairs, russian = true)
+            russianInsight = buildCaffeineInsight(r, pairs, russian = true),
+            higherOutcomeIsBetter = false
         )
     }
 
     /** Alcohol units → sleep efficiency. */
     private fun computeAlcoholCorrelation(
         sessionByDate: Map<java.time.LocalDate, SleepSession>,
-        habitsByDate: Map<java.time.LocalDate, List<HabitLog>>
+        habitsByDate: Map<java.time.LocalDate, List<HabitLog>>,
+        allLogs: List<HabitLog>
     ): CorrelationResult? {
+        if (allLogs.none { it.entry is HabitEntry.Alcohol }) return null
         val pairs = sessionByDate.keys.mapNotNull { date ->
             val session = sessionByDate[date] ?: return@mapNotNull null
-            val units = habitsByDate[date.minusDays(1)]
-                ?.sumOf { log ->
+            val dayLogs = habitsByDate[date.minusDays(1)] ?: return@mapNotNull null
+            val units = dayLogs
+                .sumOf { log ->
                     if (log.entry is HabitEntry.Alcohol) log.entry.units.toDouble() else 0.0
                 }
-                ?.toFloat() ?: 0f
+                .toFloat()
             Pair(units, session.sleepEfficiency)
         }
 
@@ -113,7 +122,8 @@ class CorrelationUseCase {
             correlation = r,
             dataPoints = pairs.size,
             insight = buildAlcoholInsight(r, pairs, russian = false),
-            russianInsight = buildAlcoholInsight(r, pairs, russian = true)
+            russianInsight = buildAlcoholInsight(r, pairs, russian = true),
+            higherOutcomeIsBetter = true
         )
     }
 
@@ -142,21 +152,22 @@ class CorrelationUseCase {
             correlation = r,
             dataPoints = pairs.size,
             insight = buildStressInsight(r, pairs, russian = false),
-            russianInsight = buildStressInsight(r, pairs, russian = true)
+            russianInsight = buildStressInsight(r, pairs, russian = true),
+            higherOutcomeIsBetter = false
         )
     }
 
     /** Exercise duration × intensity → sleep score. */
     private fun computeExerciseCorrelation(
         sessionByDate: Map<java.time.LocalDate, SleepSession>,
-        habitsByDate: Map<java.time.LocalDate, List<HabitLog>>
+        habitsByDate: Map<java.time.LocalDate, List<HabitLog>>,
+        allLogs: List<HabitLog>
     ): CorrelationResult? {
+        if (allLogs.none { it.entry is HabitEntry.Exercise }) return null
         val pairs = sessionByDate.keys.mapNotNull { date ->
             val session = sessionByDate[date] ?: return@mapNotNull null
-            // Count exercise on the same day as sleep start OR the day before. The code previously
-            // dropped an evening workout logged the same calendar day (before bed) entirely.
-            // It queried only date.minusDays(1) despite this doc comment's stated intent.
-            val exerciseMinutes = (habitsByDate[date].orEmpty() + habitsByDate[date.minusDays(1)].orEmpty())
+            val prevLogs = habitsByDate[date.minusDays(1)] ?: return@mapNotNull null
+            val exerciseMinutes = prevLogs
                 .sumOf { log ->
                     if (log.entry is HabitEntry.Exercise) log.entry.durationMinutes.toDouble() else 0.0
                 }
@@ -175,7 +186,8 @@ class CorrelationUseCase {
             correlation = r,
             dataPoints = pairs.size,
             insight = buildExerciseInsight(r, pairs, russian = false),
-            russianInsight = buildExerciseInsight(r, pairs, russian = true)
+            russianInsight = buildExerciseInsight(r, pairs, russian = true),
+            higherOutcomeIsBetter = true
         )
     }
 
@@ -268,7 +280,8 @@ data class CorrelationResult(
     val correlation: Float,
     val dataPoints: Int,
     val insight: String,
-    val russianInsight: String = insight
+    val russianInsight: String = insight,
+    val higherOutcomeIsBetter: Boolean = true
 ) {
     fun insightFor(locale: Locale): String = if (locale.language == "ru") russianInsight else insight
 
@@ -281,6 +294,8 @@ data class CorrelationResult(
         else -> CorrelationStrength.STRONG
     }
     val isPositive: Boolean get() = correlation >= 0
+    /** True when the observed direction helps sleep quality (considers outcome polarity, F-16). */
+    val isFavorable: Boolean get() = if (higherOutcomeIsBetter) correlation >= 0f else correlation <= 0f
 }
 
 enum class CorrelationStrength(val displayName: String) {

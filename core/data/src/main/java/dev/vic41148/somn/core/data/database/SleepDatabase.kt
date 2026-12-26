@@ -35,7 +35,7 @@ import dev.vic41148.somn.core.data.database.dao.AlarmEventDao
         ExternalVitalsEntity::class,
         AlarmEventEntity::class
     ],
-    version = 14,  // alarm_events table, keep SCHEMA_VERSION below in sync
+    version = 15,  // sleep_sessions.editedAtMillis column (#144), keep SCHEMA_VERSION below in sync
     exportSchema = true
 )
 abstract class SleepDatabase : RoomDatabase() {
@@ -55,6 +55,6 @@ abstract class SleepDatabase : RoomDatabase() {
          Ad-hoc SQLCipher handles (verify, copy) stamp this version instead of a
          placeholder, Room validates the identity hash against it on open.
          */
-        const val SCHEMA_VERSION = 14
+        const val SCHEMA_VERSION = 15
     }
 }

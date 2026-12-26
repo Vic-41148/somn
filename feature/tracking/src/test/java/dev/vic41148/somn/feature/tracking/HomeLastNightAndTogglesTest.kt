@@ -1,0 +1,186 @@
+package dev.vic41148.somn.feature.tracking
+
+import android.content.Context
+import android.os.Looper
+import androidx.room.Room
+import com.google.common.truth.Truth.assertThat
+import dev.vic41148.somn.core.data.backup.EncryptionUtils
+import dev.vic41148.somn.core.data.database.SleepDatabase
+import dev.vic41148.somn.core.data.database.entity.AudioEventEntity
+import dev.vic41148.somn.core.data.database.entity.SleepEpochEntity
+import dev.vic41148.somn.core.data.database.entity.SleepSessionEntity
+import dev.vic41148.somn.core.data.repository.AlarmRepository
+import dev.vic41148.somn.core.data.repository.HealthConnectGatewayImpl
+import dev.vic41148.somn.core.data.repository.HealthConnectRepository
+import dev.vic41148.somn.core.data.repository.HealthConnectSync
+import dev.vic41148.somn.core.data.repository.SleepRepository
+import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
+import dev.vic41148.somn.core.data.repository.UserProfileRepository
+import dev.vic41148.somn.core.domain.model.SessionType
+import dev.vic41148.somn.core.domain.model.SleepStage
+import dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase
+import dev.vic41148.somn.core.domain.usecase.ClassifySleepStageUseCase
+import dev.vic41148.somn.core.domain.usecase.PostpartumFragmentationUseCase
+import dev.vic41148.somn.core.health.HealthConnectManager
+import dev.vic41148.somn.core.notifications.DeepSleepAlertNotifier
+import dev.vic41148.somn.core.notifications.HormonalPhaseNotifier
+import dev.vic41148.somn.core.notifications.NotificationEngine
+import dev.vic41148.somn.core.notifications.PPDRiskNotifier
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
+
+/**
+ * Verifies #210 Home card streams on [SleepTrackingViewModel]: `lastSessionEpochs`,
+ * `lastSessionAudioCount`, and Home card visibility toggles.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@LooperMode(LooperMode.Mode.PAUSED)
+class HomeLastNightAndTogglesTest {
+
+    private lateinit var context: Context
+    private lateinit var database: SleepDatabase
+    private lateinit var sleepRepository: SleepRepository
+    private lateinit var preferences: SomnPreferencesRepository
+
+    @Before
+    fun setUp() {
+        context = RuntimeEnvironment.getApplication()
+        database = Room.inMemoryDatabaseBuilder(context, SleepDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        preferences = SomnPreferencesRepository(context, EncryptionUtils())
+        runBlocking { preferences.clearAll() }
+        sleepRepository = SleepRepository(
+            database = database,
+            sessionDao = database.sleepSessionDao(),
+            epochDao = database.sleepEpochDao(),
+            audioEventDao = database.audioEventDao(),
+            externalVitalsDao = database.externalVitalsDao()
+        )
+    }
+
+    @After
+    fun tearDown() {
+        runBlocking { preferences.clearAll() }
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        database.close()
+    }
+
+    private fun newViewModel(): SleepTrackingViewModel {
+        val hcManager = HealthConnectManager(context)
+        val hcRepo = HealthConnectRepository(hcManager, sleepRepository)
+        val hcSync = HealthConnectSync(
+            HealthConnectGatewayImpl(hcManager, hcRepo),
+            sleepRepository,
+            preferences
+        )
+        val engine = NotificationEngine(context)
+        return SleepTrackingViewModel(
+            appContext = context,
+            sleepRepository = sleepRepository,
+            userProfileRepository = UserProfileRepository(database.userProfileDao()),
+            preferencesRepository = preferences,
+            healthConnectRepository = hcRepo,
+            healthConnectSync = hcSync,
+            alarmRepository = AlarmRepository(database.alarmDao()),
+            calculateScore = CalculateSleepScoreUseCase(),
+            classifyStage = ClassifySleepStageUseCase(),
+            fragmentationUseCase = PostpartumFragmentationUseCase(),
+            deepSleepAlertNotifier = DeepSleepAlertNotifier(engine),
+            hormonalPhaseNotifier = HormonalPhaseNotifier(engine),
+            ppdRiskNotifier = PPDRiskNotifier(engine)
+        )
+    }
+
+    @Test
+    fun `lastSessionEpochs and lastSessionAudioCount track latest completed main session`() = runBlocking {
+        val now = System.currentTimeMillis()
+        val sessionId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = now - 8 * 3600_000L,
+                endTimeMillis = now - 3600_000L,
+                sleepDurationMinutes = 420,
+                sleepScore = 82,
+                isCompleted = true,
+                sessionType = SessionType.MAIN_SLEEP.name,
+                timezoneId = "UTC"
+            )
+        )
+        database.sleepEpochDao().insert(
+            SleepEpochEntity(
+                sessionId = sessionId,
+                timestampMillis = now - 7 * 3600_000L,
+                stage = SleepStage.LIGHT.name,
+                movementMagnitude = 0.02f
+            )
+        )
+        database.sleepEpochDao().insert(
+            SleepEpochEntity(
+                sessionId = sessionId,
+                timestampMillis = now - 6 * 3600_000L,
+                stage = SleepStage.DEEP.name,
+                movementMagnitude = 0.005f
+            )
+        )
+        database.audioEventDao().insert(
+            AudioEventEntity(
+                sessionId = sessionId,
+                timestampMillis = now - 5 * 3600_000L,
+                durationSeconds = 3,
+                type = "SNORE",
+                intensityDecibels = 58
+            )
+        )
+
+        val vm = newViewModel()
+        val epochsSub = launch { vm.lastSessionEpochs.collect {} }
+        val audioSub = launch { vm.lastSessionAudioCount.collect {} }
+        repeat(15) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            delay(20)
+        }
+
+        assertThat(vm.lastSessionEpochs.value.map { it.stage })
+            .containsExactly(SleepStage.LIGHT, SleepStage.DEEP)
+            .inOrder()
+        assertThat(vm.lastSessionAudioCount.value).isEqualTo(1)
+        epochsSub.cancel()
+        audioSub.cancel()
+    }
+
+    @Test
+    fun `home card visibility flows mirror preference updates`() = runBlocking {
+        val vm = newViewModel()
+        val jobs = listOf(
+            launch { vm.showHomeWeeklyRhythm.collect {} },
+            launch { vm.showHomeSleepDebt.collect {} },
+            launch { vm.showHomeWindDown.collect {} },
+            launch { vm.showHomeSmartAlarm.collect {} }
+        )
+
+        preferences.updateShowHomeWeeklyRhythm(false)
+        preferences.updateShowHomeSmartAlarm(false)
+        repeat(15) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            delay(20)
+        }
+
+        assertThat(vm.showHomeWeeklyRhythm.first()).isFalse()
+        assertThat(vm.showHomeSleepDebt.first()).isTrue()
+        assertThat(vm.showHomeWindDown.first()).isTrue()
+        assertThat(vm.showHomeSmartAlarm.first()).isFalse()
+        jobs.forEach { it.cancel() }
+    }
+}

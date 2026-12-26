@@ -1,5 +1,7 @@
 package dev.vic41148.somn.feature.alarm.captcha.tasks
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.util.Log
 import androidx.camera.core.*
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -16,6 +18,8 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import zxingcpp.BarcodeReader
 import dev.vic41148.somn.core.domain.model.AlarmPreferences
 import dev.vic41148.somn.feature.alarm.captcha.CaptchaTask
@@ -64,9 +68,48 @@ class QRCodeCaptchaTask : CaptchaTask {
             // AlarmActivity already verified a QR value is configured before selecting this
             // task (falling back to math otherwise), a null here just means this DataStore
             // flow has not emitted its first value yet. It is not a real "not configured" state.
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 260.dp)
+                    .height(240.dp),
+                contentAlignment = Alignment.Center
+            ) {
                 CircularProgressIndicator()
             }
+            return
+        }
+
+        // A QR captcha that cannot scan can never be solved: the camera permission
+        // may be denied or revoked while ringing, and binding the camera may fail.
+        // Either left Dismiss locked behind a blank preview. Fall back to math
+        // instead, latched for this episode so the prompt never flips back
+        // mid-solve. resolveTask already checks the permission at resolve time;
+        // this covers revocation and bind failures afterwards, on both firing
+        // surfaces (shared AlarmScreen).
+        val fallbackMath = remember { MathCaptchaTask() }
+        var fellBackToMath by remember {
+            mutableStateOf(
+                ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) !=
+                    PackageManager.PERMISSION_GRANTED
+            )
+        }
+
+        DisposableEffect(lifecycleOwner) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) !=
+                        PackageManager.PERMISSION_GRANTED
+                ) {
+                    fellBackToMath = true
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+
+        if (fellBackToMath) {
+            fallbackMath.TaskUI(onComplete = onComplete)
             return
         }
 
@@ -81,43 +124,63 @@ class QRCodeCaptchaTask : CaptchaTask {
             }
         }
 
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 260.dp)
+                .height(240.dp)
+        ) {
             AndroidView(
                 factory = { ctx ->
                     val previewView = PreviewView(ctx)
+                    val mainExecutor = ContextCompat.getMainExecutor(ctx)
                     val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
 
                     cameraProviderFuture.addListener({
-                        val cameraProvider = cameraProviderFuture.get()
-                        cameraProviderRef[0] = cameraProvider
-                        val preview = Preview.Builder().build().apply {
-                            surfaceProvider = previewView.surfaceProvider
-                        }
-
-                        val imageAnalysis = ImageAnalysis.Builder()
-                            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                            .build()
-
-                        imageAnalysis.setAnalyzer(executor) { imageProxy ->
-                            processImageProxy(barcodeReader, imageProxy, currentExpectedValue) {
-                                isSolved = true
-                                onComplete()
-                            }
-                        }
-
-                        val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
+                        // Any failure to get a provider or bind the camera leaves a
+                        // blank preview that can never scan: fall back to math for
+                        // this episode instead of leaving Dismiss locked.
                         try {
-                            cameraProvider.unbindAll()
-                            cameraProvider.bindToLifecycle(
-                                lifecycleOwner,
-                                cameraSelector,
-                                preview,
-                                imageAnalysis
-                            )
+                            val cameraProvider = cameraProviderFuture.get()
+                            cameraProviderRef[0] = cameraProvider
+                            val preview = Preview.Builder().build().apply {
+                                surfaceProvider = previewView.surfaceProvider
+                            }
+
+                            val imageAnalysis = ImageAnalysis.Builder()
+                                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                                .build()
+
+                            imageAnalysis.setAnalyzer(executor) { imageProxy ->
+                                processImageProxy(barcodeReader, imageProxy, currentExpectedValue) {
+                                    mainExecutor.execute {
+                                        if (!isSolved) {
+                                            isSolved = true
+                                            runCatching { cameraProvider.unbindAll() }
+                                            onComplete()
+                                        }
+                                    }
+                                }
+                            }
+
+                            val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
+                            try {
+                                cameraProvider.unbindAll()
+                                cameraProvider.bindToLifecycle(
+                                    lifecycleOwner,
+                                    cameraSelector,
+                                    preview,
+                                    imageAnalysis
+                                )
+                            } catch (e: Exception) {
+                                Log.e("QRCodeCaptchaTask", "Use case binding failed", e)
+                                fellBackToMath = true
+                            }
                         } catch (e: Exception) {
-                            Log.e("QRCodeCaptchaTask", "Use case binding failed", e)
+                            Log.e("QRCodeCaptchaTask", "Camera provider failed", e)
+                            fellBackToMath = true
                         }
-                    }, ContextCompat.getMainExecutor(ctx))
+                    }, mainExecutor)
                     previewView
                 },
                 modifier = Modifier.fillMaxSize()

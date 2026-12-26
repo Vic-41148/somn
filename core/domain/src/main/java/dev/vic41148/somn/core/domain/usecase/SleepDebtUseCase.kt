@@ -41,19 +41,20 @@ class SleepDebtUseCase {
         sessions: List<SleepSession>,
         targetSleepMinutes: Int
     ): Pair<SleepDebt, RecoveryPlan> {
-        val today = LocalDate.now()
+        val zone = java.time.ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
         val window = (0 until WINDOW_DAYS).map { daysAgo ->
             today.minusDays(daysAgo.toLong())
         }.reversed()  // oldest → newest
 
-        // Map sessions to dates (use the date of sleep start)
+        // Bucket by wakeDay() so post-midnight and pre-midnight sessions on the same calendar day
+        // land on their own wake days instead of colliding (F-17), matching Weekly Rhythm.
+        val longestFirst = compareBy<SleepSession> { it.sleepDurationMinutes }
+            .thenBy { it.endTimeMillis }
         val sessionByDate = sessions
             .filter { it.isCompleted }
-            .associateBy { session ->
-                java.time.Instant.ofEpochMilli(session.startTimeMillis)
-                    .atZone(java.time.ZoneId.systemDefault())
-                    .toLocalDate()
-            }
+            .groupBy { it.wakeDay(zone) }
+            .mapValues { (_, daySessions) -> daySessions.maxWithOrNull(longestFirst)!! }
 
         // Build per-day breakdown
         val dailyBreakdown = window.map { date ->

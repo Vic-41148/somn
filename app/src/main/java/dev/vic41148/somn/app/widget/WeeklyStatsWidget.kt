@@ -35,14 +35,12 @@ class WeeklyStatsWidget : AppWidgetProvider() {
         fun sleepSessionDao(): SleepSessionDao
     }
 
-    private val widgetScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-
     override fun onUpdate(
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        for (appWidgetId in appWidgetIds) {
+        WidgetAsync.launch(this, appWidgetIds) { appWidgetId ->
             updateStats(context, appWidgetManager, appWidgetId)
         }
     }
@@ -59,13 +57,13 @@ class WeeklyStatsWidget : AppWidgetProvider() {
         }
     }
 
-    private fun updateStats(
+    private suspend fun updateStats(
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetId: Int
     ) {
         val localized = context.withAppLocale()
-        widgetScope.launch {
+        run {
             val views = RemoteViews(context.packageName, R.layout.widget_weekly_stats)
             views.setTextViewText(R.id.widget_weekly_title, localized.getString(R.string.widget_weekly_title))
             try {
@@ -117,14 +115,10 @@ class WeeklyStatsWidget : AppWidgetProvider() {
                 views.setTextViewText(R.id.widget_weekly_best, "")
             }
 
-            val launch = Intent(context, MainActivity::class.java)
-            val pending = PendingIntent.getActivity(
-                context,
-                11,
-                launch,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            views.setOnClickPendingIntent(
+                R.id.widget_weekly_root,
+                widgetMainLaunchPendingIntent(context, 11)
             )
-            views.setOnClickPendingIntent(R.id.widget_weekly_root, pending)
 
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }

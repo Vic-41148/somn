@@ -44,39 +44,13 @@ class UpdateCheckWorker @AssistedInject constructor(
         val currentVersion = currentVersionName()
         val skipped = preferencesRepository.updateSkippedVersion.first()
 
-        return try {
-            when (val result = updateRepository.checkForUpdate()) {
-                is UpdateRepository.UpdateCheckResult.Available -> {
-                    val release = result.release
-                    val isNewer = VersionCompare.isNewer(release.versionName, currentVersion)
-                    val isSkipped = release.tag == skipped
-                    if (isNewer && !isSkipped) {
-                        preferencesRepository.updateUpdateStagedRelease(
-                            StagedRelease(
-                                tag = release.tag,
-                                versionName = release.versionName,
-                                notes = release.notes,
-                                apkUrl = release.apkUrl,
-                                sha256 = release.checksumSha256,
-                                atMs = System.currentTimeMillis()
-                            )
-                        )
-                        Log.d(TAG, "Update available: ${release.tag}")
-                        hapticsManager.backgroundComplete()
-                    } else {
-                        preferencesRepository.updateUpdateStagedRelease(null)
-                    }
-                }
-                is UpdateRepository.UpdateCheckResult.NoUpdate -> {
-                    preferencesRepository.updateUpdateStagedRelease(null)
-                }
-            }
-            preferencesRepository.updateUpdateLastCheckedMs(System.currentTimeMillis())
-            Result.success()
-        } catch (e: Exception) {
-            Log.w(TAG, "Update check failed", e)
-            Result.failure()
-        }
+        return runUpdateCheck(
+            updateRepository = updateRepository,
+            preferencesRepository = preferencesRepository,
+            hapticsManager = hapticsManager,
+            currentVersion = currentVersion,
+            skippedTag = skipped
+        )
     }
 
     private fun currentVersionName(): String {
@@ -96,5 +70,52 @@ class UpdateCheckWorker @AssistedInject constructor(
         const val MANUAL_WORK_NAME = "somn_update_check_now"
         const val INPUT_FORCE = "force"
         val DAY_MS = 86_400_000L
+    }
+}
+
+internal suspend fun runUpdateCheck(
+    updateRepository: UpdateRepository,
+    preferencesRepository: SomnPreferencesRepository,
+    hapticsManager: dev.vic41148.somn.core.domain.haptic.HapticsManager,
+    currentVersion: String,
+    skippedTag: String?
+): androidx.work.ListenableWorker.Result {
+    return try {
+        when (val result = updateRepository.checkForUpdate()) {
+            is UpdateRepository.UpdateCheckResult.Available -> {
+                val release = result.release
+                val isNewer = VersionCompare.isNewer(release.versionName, currentVersion)
+                val isSkipped = release.tag == skippedTag
+                if (isNewer && !isSkipped) {
+                    preferencesRepository.updateUpdateStagedRelease(
+                        StagedRelease(
+                            tag = release.tag,
+                            versionName = release.versionName,
+                            notes = release.notes,
+                            apkUrl = release.apkUrl,
+                            sha256 = release.checksumSha256,
+                            atMs = System.currentTimeMillis()
+                        )
+                    )
+                    Log.d("UpdateCheckWorker", "Update available: ${release.tag}")
+                    hapticsManager.backgroundComplete()
+                } else {
+                    preferencesRepository.updateUpdateStagedRelease(null)
+                }
+            }
+            is UpdateRepository.UpdateCheckResult.NoUpdate -> {
+                preferencesRepository.updateUpdateStagedRelease(null)
+            }
+            is UpdateRepository.UpdateCheckResult.Error -> {
+                // Keep any already-staged release intact when offline or rate-limited (F-36).
+                Log.w("UpdateCheckWorker", "Update check error (${result.message}); keeping staged release")
+                return androidx.work.ListenableWorker.Result.failure()
+            }
+        }
+        preferencesRepository.updateUpdateLastCheckedMs(System.currentTimeMillis())
+        androidx.work.ListenableWorker.Result.success()
+    } catch (e: Exception) {
+        Log.w("UpdateCheckWorker", "Update check failed", e)
+        androidx.work.ListenableWorker.Result.failure()
     }
 }

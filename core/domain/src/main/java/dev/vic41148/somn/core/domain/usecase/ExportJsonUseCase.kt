@@ -40,6 +40,7 @@ class ExportJsonUseCase {
             obj.put("sessionType", session.sessionType.name)
             obj.put("isOversleep", session.isOversleep)
             session.healthConnectRecordId?.let { obj.put("healthConnectRecordId", it) }
+            session.editedAtMillis?.let { obj.put("editedAtMillis", it) }
 
             array.put(obj)
         }

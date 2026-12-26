@@ -2,14 +2,20 @@ package dev.vic41148.somn.feature.analytics
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.vic41148.somn.core.data.repository.HealthConnectSync
 import dev.vic41148.somn.core.data.repository.SleepRepository
+import dev.vic41148.somn.core.data.repository.UserProfileRepository
 import dev.vic41148.somn.core.domain.model.SleepSession
 import dev.vic41148.somn.core.domain.model.TimeFormatPreference
 import dev.vic41148.somn.core.domain.model.AudioEvent
+import dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase
+import dev.vic41148.somn.core.domain.usecase.EditSessionTimeError
 import dev.vic41148.somn.core.domain.usecase.ExportCsvUseCase
+import dev.vic41148.somn.core.domain.usecase.ManualSessionUseCase
 import dev.vic41148.somn.core.domain.usecase.ReportSummary
 import dev.vic41148.somn.core.domain.usecase.WeeklyConsistency
 import dev.vic41148.somn.core.domain.usecase.computeConsistency
+import dev.vic41148.somn.core.domain.usecase.mainSleepByWakeDay
 import dev.vic41148.somn.core.domain.usecase.spentDatesForMonth
 import dev.vic41148.somn.core.domain.usecase.spentDatesToCsv
 import dev.vic41148.somn.core.domain.usecase.summarizeSessions
@@ -21,10 +27,13 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 @HiltViewModel
@@ -33,7 +42,11 @@ class AnalyticsViewModel @Inject constructor(
     private val tagRepository: dev.vic41148.somn.core.data.repository.TagRepository,
     private val exportCsv: ExportCsvUseCase,
     private val audioClipStore: dev.vic41148.somn.core.data.audio.AudioClipStore,
-    private val preferencesRepository: dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
+    private val preferencesRepository: dev.vic41148.somn.core.data.repository.SomnPreferencesRepository,
+    private val manualSessionUseCase: ManualSessionUseCase,
+    private val userProfileRepository: UserProfileRepository,
+    private val calculateSleepScoreUseCase: CalculateSleepScoreUseCase,
+    private val healthConnectSync: HealthConnectSync
 ) : ViewModel() {
 
     val sessions = sleepRepository.observeCompletedSessions()
@@ -102,16 +115,13 @@ class AnalyticsViewModel @Inject constructor(
                 null
             } else {
                 val zone = java.time.ZoneId.systemDefault()
-                val today = java.time.LocalDate.now()
-                val logged = list.filter { it.isCompleted }
-                    .map {
-                        java.time.Instant.ofEpochMilli(it.startTimeMillis).atZone(zone).toLocalDate()
-                    }.toSet()
+                val today = java.time.LocalDate.now(zone)
+                val logged = mainSleepByWakeDay(list, zone).keys
                 val frozen = if (since == null) emptySet()
                 else generateSequence(
                     java.time.Instant.ofEpochMilli(since).atZone(zone).toLocalDate()
                 ) { it.plusDays(1) }.takeWhile { !it.isAfter(today) }.toSet()
-                val now = java.time.YearMonth.now()
+                val now = java.time.YearMonth.from(today)
                 val spent = spentDatesForMonth(month, csv, now)
                 val result = computeConsistency(logged, today, spent, frozen)
                 ConsistencyLedger(result, now.toGraceMonthKey(), spent)
@@ -125,12 +135,7 @@ class AnalyticsViewModel @Inject constructor(
     /** Spec §6.4: rolling 7-day ring data, oldest → newest ending today. */
     val weekly: StateFlow<WeeklyConsistency> = sessions.map { list ->
         val zone = java.time.ZoneId.systemDefault()
-        weeklyConsistency(
-            list.filter { it.isCompleted }
-                .map {
-                    java.time.Instant.ofEpochMilli(it.startTimeMillis).atZone(zone).toLocalDate()
-                }.toSet()
-        )
+        weeklyConsistency(mainSleepByWakeDay(list, zone).keys, java.time.LocalDate.now(zone))
     }.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000),
         WeeklyConsistency(0, List(7) { false })
@@ -271,6 +276,54 @@ class AnalyticsViewModel @Inject constructor(
 
     fun observeAudioEvents(sessionId: Long) = sleepRepository.observeAudioEvents(sessionId)
 
+    fun observeEpochs(sessionId: Long) = sleepRepository.observeEpochs(sessionId)
+
+    fun validateEditWindow(startMillis: Long, endMillis: Long): EditSessionTimeError? =
+        manualSessionUseCase.validateEditWindow(startMillis, endMillis)
+
+    /**
+     * Updates a completed session's start/end timestamps, trims epochs outside `[newStart, newEnd)`,
+     * recomputes duration/efficiency/stage metrics and sleep score, persists `editedAtMillis`, and
+     * replaces any prior Health Connect record (#144). Returns null on success or a validation error.
+     */
+    suspend fun editSessionTimes(
+        sessionId: Long,
+        newStartMillis: Long,
+        newEndMillis: Long
+    ): EditSessionTimeError? {
+        val now = System.currentTimeMillis()
+        manualSessionUseCase.validateEditWindow(newStartMillis, newEndMillis, now)?.let { return it }
+
+        return withContext(NonCancellable + kotlinx.coroutines.Dispatchers.IO) {
+            val session = sleepRepository.getSession(sessionId) ?: return@withContext null
+            val epochs = sleepRepository.getEpochs(sessionId)
+            val profile = runCatching { userProfileRepository.getProfile() }.getOrNull()
+            val cyclePhase = runCatching { userProfileRepository.getCurrentCyclePhase() }.getOrNull()
+            val targetSleepMinutes = ((profile?.targetSleepHours ?: 8.0f) * 60).toInt()
+            val oversleepThresholdMinutes = runCatching {
+                preferencesRepository.oversleepThresholdMinutes.first()
+            }.getOrDefault(120)
+
+            val edited = manualSessionUseCase.editSessionTimes(
+                session = session,
+                epochs = epochs,
+                newStartMillis = newStartMillis,
+                newEndMillis = newEndMillis,
+                editedAtMillis = now,
+                targetSleepMinutes = targetSleepMinutes,
+                oversleepThresholdMinutes = oversleepThresholdMinutes
+            ) ?: return@withContext EditSessionTimeError.END_NOT_AFTER_START
+
+            val updatedScore = calculateSleepScoreUseCase.scoreForSession(edited.session, profile, cyclePhase)
+            val finalSession = edited.session.copy(sleepScore = updatedScore)
+            val previousHcId = sleepRepository.updateEditedSession(finalSession)
+            if (previousHcId != null) {
+                runCatching { healthConnectSync.syncSession(sessionId) }
+            }
+            null
+        }
+    }
+
     /**
      * Plaintext temp copy of a clip for MediaPlayer. The caller deletes it when done.
      * Legacy plaintext clips return the original file (no copy, nothing to delete).
@@ -331,6 +384,12 @@ class AnalyticsViewModel @Inject constructor(
     /** R4: all tags for the Session Detail picker, seeded with the default taxonomy. */
     val allTags = tagRepository.observeAllTags()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun ensureDefaultTags() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { tagRepository.ensureDefaultTags() }
+        }
+    }
 
     fun observeSessionTags(sessionId: Long) = tagRepository.observeTagsForSession(sessionId)
 

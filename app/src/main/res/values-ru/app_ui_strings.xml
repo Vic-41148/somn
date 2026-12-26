@@ -28,6 +28,9 @@
     <string name="update_continue">Всё равно продолжить</string>
     <string name="update_backup_message">Синхронизация с NAS и пароль восстановления ещё не настроены. Перед обновлением Somn автоматически создаст резервную копию.</string>
     <string name="update_restore_title">Восстановить данные?</string>
-    <string name="update_restore_message">Найдена резервная копия, созданная перед последним обновлением (%1$s). Восстановить из неё данные?</string>
+    <string name="update_restore_message">Найдена резервная копия, созданная перед последним обновлением (%1$s). Восстановить данные сейчас?</string>
     <string name="update_restore_action">Восстановить</string>
+    <string name="update_restore_encrypted_hint">Эта резервная копия зашифрована. Введите ключ восстановления, чтобы восстановить её.</string>
+    <string name="update_restore_key_label">Ключ восстановления</string>
+    <string name="update_restore_restart_action">Перезапустить</string>
 </resources>

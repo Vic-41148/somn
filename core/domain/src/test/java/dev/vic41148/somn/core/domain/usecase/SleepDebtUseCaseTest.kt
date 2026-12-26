@@ -96,4 +96,28 @@ class SleepDebtUseCaseTest {
         val (debt, _) = useCase.calculate(sessions, targetSleepMinutes = 480)
         assertThat(debt.trend).isEqualTo(DebtTrend.STABLE)
     }
+
+    @Test
+    fun calculate_doesNotDropSessionWhenTwoStartOnSameCalendarDay() {
+        // F-17: sleeping 00:15-06:15 on day D-1 and 23:30-07:30 ending on day D both started on
+        // D-1's calendar date, so start-date bucketing dropped one night.
+        val zone = ZoneId.systemDefault()
+        val yesterday = today.minusDays(1)
+        val night1Start = yesterday.atTime(0, 15).atZone(zone).toInstant().toEpochMilli()
+        val night1End = yesterday.atTime(6, 15).atZone(zone).toInstant().toEpochMilli()
+        val night2Start = yesterday.atTime(23, 30).atZone(zone).toInstant().toEpochMilli()
+        val night2End = today.atTime(7, 30).atZone(zone).toInstant().toEpochMilli()
+
+        val sessions = listOf(
+            SleepSession(startTimeMillis = night2Start, endTimeMillis = night2End, sleepDurationMinutes = 480, isCompleted = true),
+            SleepSession(startTimeMillis = night1Start, endTimeMillis = night1End, sleepDurationMinutes = 360, isCompleted = true)
+        )
+        val (debt, _) = useCase.calculate(sessions, targetSleepMinutes = 480)
+
+        assertThat(debt.dailyBreakdown.count { it.hasData }).isEqualTo(2)
+        // Exact target night (night 2) has 0 debt -> not marked as a deficit.
+        val todayRow = debt.dailyBreakdown.first { it.date == today }
+        assertThat(todayRow.hasDeficit).isFalse()
+        assertThat(debt.totalDebtMinutes).isEqualTo(120)
+    }
 }

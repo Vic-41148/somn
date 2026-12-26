@@ -82,4 +82,29 @@ class AudioEventClassifierTest {
         }
         assertTrue(emitted)
     }
+
+    @Test
+    fun `zcr heuristic classifies short cough burst inside 1s production buffer as COUGH`() {
+        val c = AudioEventClassifier()
+        // 300ms low-frequency burst inside a 1s buffer (production AudioCollector buffer size)
+        val coughBuffer = ShortArray(sampleRate) { i ->
+            if (i < (sampleRate * 0.3).toInt()) {
+                (sin(2 * PI * 300.0 * i / sampleRate) * 0.5 * Short.MAX_VALUE).toInt().toShort()
+            } else {
+                0
+            }
+        }
+        val types = feedBuffers(c, 5) { i -> if (i == 0) coughBuffer else quietBuffer() }
+        assertEquals(listOf(AudioEventType.COUGH), types)
+    }
+
+    @Test
+    fun `zcr heuristic keeps multi-second low-zcr event as SNORE`() {
+        val c = AudioEventClassifier()
+        val snoreBuffer = ShortArray(sampleRate) { i ->
+            (sin(2 * PI * 150.0 * i / sampleRate) * 0.5 * Short.MAX_VALUE).toInt().toShort()
+        }
+        val types = feedBuffers(c, 6) { i -> if (i < 2) snoreBuffer else quietBuffer() }
+        assertEquals(listOf(AudioEventType.SNORE), types)
+    }
 }

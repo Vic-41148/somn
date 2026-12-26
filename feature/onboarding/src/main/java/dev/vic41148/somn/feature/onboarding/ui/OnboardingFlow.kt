@@ -30,6 +30,7 @@ import dev.vic41148.somn.feature.onboarding.OnboardingViewModel.OnboardingStep
 @Composable
 fun OnboardingFlow(
     onOnboardingComplete: () -> Unit,
+    onRestoreFromBackup: (() -> Unit)? = null,
     viewModel: OnboardingViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
@@ -73,7 +74,8 @@ fun OnboardingFlow(
                     onNext = { viewModel.nextStep() }
                 )
                 OnboardingStep.WELCOME -> WelcomeScreen(
-                    onNext = { viewModel.nextStep() }
+                    onNext = { viewModel.nextStep() },
+                    onRestoreFromBackup = onRestoreFromBackup
                 )
                 OnboardingStep.BIRTH_DATE -> BirthDateScreen(
                     selectedDate = state.dateOfBirth,

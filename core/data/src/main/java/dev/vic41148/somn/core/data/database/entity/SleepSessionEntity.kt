@@ -39,5 +39,7 @@ data class SleepSessionEntity(
     /** True when sleepDurationMinutes exceeded the user's healthy-duration threshold. */
     val isOversleep: Boolean = false,
     /** HEALTH-04: Health Connect record ID this session was written as, once synced, null until then. Re-sync checks this first to avoid writing a duplicate SleepSessionRecord. */
-    val healthConnectRecordId: String? = null
+    val healthConnectRecordId: String? = null,
+    /** Timestamp (epoch millis) when start/end times were manually edited via Session Detail (#144), null otherwise. */
+    val editedAtMillis: Long? = null
 )

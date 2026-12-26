@@ -171,30 +171,31 @@ fun SettingsScreen(
     var confirmingOldSessionPurge by remember { mutableStateOf(false) }
     var confirmingFullWipe by remember { mutableStateOf(false) }
         var nasHostInput by rememberSaveable { mutableStateOf(settings.nasHost) }
+        var nasHostDirty by rememberSaveable { mutableStateOf(false) }
         var nasPortInput by rememberSaveable { mutableStateOf(settings.nasPort.toString()) }
+        var nasPortDirty by rememberSaveable { mutableStateOf(false) }
         var nasPasswordInput by remember { mutableStateOf("") }
         // Username and Path get the same local buffer as Host/Port/Password: binding them
         // straight to the async DataStore value makes each keystroke race the encrypted
         // write, so characters are dropped and the cursor snaps to the end (K1/F1, K1/F2).
         var nasUsernameInput by rememberSaveable { mutableStateOf(settings.nasUsername) }
+        var nasUsernameDirty by rememberSaveable { mutableStateOf(false) }
         var nasPathInput by rememberSaveable { mutableStateOf(settings.nasPath) }
-    // Settings load asynchronously, so on a cold open the field can be composed before
-    // DataStore emits the saved host. Adopt the stored value only while the field is still
-    // untouched, so it never overwrites a host the user is typing.
+        var nasPathDirty by rememberSaveable { mutableStateOf(false) }
+    // Settings load asynchronously, so on a cold open the fields can be composed before
+    // DataStore emits persisted values (even overwriting non-empty defaults like 443 / "/somn").
+    // Adopt each stored value while untouched; once the user edits a field, keep their draft (F-41).
     LaunchedEffect(settings.nasHost) {
-        if (nasHostInput.isEmpty() && settings.nasHost.isNotEmpty()) {
-            nasHostInput = settings.nasHost
-        }
+        nasHostInput = syncNasField(nasHostInput, settings.nasHost, nasHostDirty)
+    }
+    LaunchedEffect(settings.nasPort) {
+        nasPortInput = syncNasField(nasPortInput, settings.nasPort.toString(), nasPortDirty)
     }
     LaunchedEffect(settings.nasUsername) {
-        if (nasUsernameInput.isEmpty() && settings.nasUsername.isNotEmpty()) {
-            nasUsernameInput = settings.nasUsername
-        }
+        nasUsernameInput = syncNasField(nasUsernameInput, settings.nasUsername, nasUsernameDirty)
     }
     LaunchedEffect(settings.nasPath) {
-        if (nasPathInput.isEmpty() && settings.nasPath.isNotEmpty()) {
-            nasPathInput = settings.nasPath
-        }
+        nasPathInput = syncNasField(nasPathInput, settings.nasPath, nasPathDirty)
     }
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -219,7 +220,7 @@ fun SettingsScreen(
     val showCycle = settingMatches("Cycle & hormones", "cycle", "hormone", "menopause", "period", "check-in", "symptom")
     val showHaptics = settingMatches("Haptics", "haptic", "vibration", "vibrate", "feedback", "intensity", "tap")
     val showAbout = settingMatches("About", "about", "app lock", "lock", "biometric", "PIN", "license", "open source", "version")
-    val showAppearance = settingMatches("Appearance", "appearance", "theme", "dark", "light", "wallpaper", "dynamic color", "morning ready", "language", "english", "russian", "русский", "dock", "bubble", "navigation", "nav bar", "glide", "док", "пузырь", "навигация", "time format", "time", "clock", "format", "12-hour", "24-hour", "12h", "24h", "время", "формат")
+    val showAppearance = settingMatches("Appearance", "appearance", "theme", "dark", "light", "wallpaper", "dynamic color", "morning ready", "weekly rhythm", "sleep debt", "wind down", "smart alarm", "ритм недели", "дефицит сна", "подготовка ко сну", "умный будильник", "language", "english", "russian", "русский", "dock", "bubble", "navigation", "nav bar", "glide", "док", "пузырь", "навигация", "time format", "time", "clock", "format", "12-hour", "24-hour", "12h", "24h", "время", "формат")
     val showWakeVerify = settingMatches("Wake-Up Verification", "wake", "verification", "awake", "confirm", "alarm")
     val showSnore = settingMatches("Anti-Snore Nudge", "snore", "snoring", "nudge", "vibrate")
     val showSleepTalk = settingMatches("Sleep-Talk Recordings", "sleep talk", "recording", "microphone", "audio", "clip", "retention", "delete")
@@ -590,77 +591,13 @@ fun SettingsScreen(
             SettingCategory(title = "Tracking", forceExpand = searchQuery.isNotBlank()) {
 
             // Tracking (sensor selection + standby control)
+            // F-30: Sonar option hidden until ultrasonic acoustics are verified on physical hardware.
             if (showSensor) SettingSection(title = "Sensor Mode") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Accelerometer button
-                        Button(
-                            onClick = {
-                                haptics.tick()
-                                viewModel.updateTrackingMode(TrackingMode.ACCELEROMETER)
-                            },
-                            modifier = Modifier.weight(1f),
-                            colors = if (settings.trackingMode == TrackingMode.ACCELEROMETER)
-                                ButtonDefaults.buttonColors()
-                            else
-                                ButtonDefaults.outlinedButtonColors()
-                        ) {
-                            Text(
-                                "Accelerometer",
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(modifier = Modifier.padding(horizontal = 4.dp))
-                        // Sonar button
-                        Button(
-                            onClick = {
-                                haptics.tick()
-                                viewModel.updateTrackingMode(TrackingMode.SONAR)
-                            },
-                            modifier = Modifier.weight(1f),
-                            colors = if (settings.trackingMode == TrackingMode.SONAR)
-                                ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.tertiary
-                                )
-                            else
-                                ButtonDefaults.outlinedButtonColors()
-                        ) {
-                            Text(
-                                "Sonar (Beta)",
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    if (settings.trackingMode == TrackingMode.ACCELEROMETER) {
-                        Text(
-                            text = "Accelerometer - phone on the bed, low battery usage.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        Text(
-                            text = "Sonar (Beta) - contactless, phone on nightstand. "
-                                + "Uses speaker + mic continuously. Significantly higher battery drain.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        Text(
-                            text = "Pets and partners moving may affect accuracy. "
-                                + "Test on a physical device only.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (!settings.bystanderNoticeShown) {
-                            BystanderNoticeDialog(onDismiss = { viewModel.dismissBystanderNotice() })
-                        }
-                    }
+                    Text(
+                        text = "Accelerometer - phone on the bed, low battery usage.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Spacer(modifier = Modifier.height(8.dp))
                     HorizontalDivider()
                     Spacer(modifier = Modifier.height(4.dp))
@@ -915,24 +852,17 @@ fun SettingsScreen(
                     val languageOptions = listOf("en" to "English", "ru" to "Русский", "ko" to "한국어")
                     val currentLanguage = LocalConfiguration.current.locales[0].language
                     val selectedLanguage = if (currentLanguage in listOf("ru", "ko")) currentLanguage else "en"
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        languageOptions.forEachIndexed { index, (tag, label) ->
-                            SegmentedButton(
-                                selected = selectedLanguage == tag,
-                                onClick = {
-                                    haptics.tick()
-                                    AppCompatDelegate.setApplicationLocales(
-                                        LocaleListCompat.forLanguageTags(tag)
-                                    )
-                                },
-                                shape = SegmentedButtonDefaults.itemShape(
-                                    index = index,
-                                    count = languageOptions.size
-                                ),
-                                label = { Text(label) }
+                    dev.vic41148.somn.core.ui.components.AdaptiveSegmentedSelector(
+                        options = languageOptions,
+                        selectedOption = languageOptions.firstOrNull { it.first == selectedLanguage } ?: languageOptions.first(),
+                        labelFor = { it.second },
+                        onSelect = { (tag, _) ->
+                            haptics.tick()
+                            AppCompatDelegate.setApplicationLocales(
+                                LocaleListCompat.forLanguageTags(tag)
                             )
                         }
-                    }
+                    )
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
                         text = stringResource(dev.vic41148.somn.feature.settings.R.string.time_format),
@@ -941,35 +871,26 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        dev.vic41148.somn.core.domain.model.TimeFormatPreference.entries.forEachIndexed { index, pref ->
-                            SegmentedButton(
-                                selected = settings.timeFormatPreference == pref,
-                                onClick = {
-                                    haptics.tick()
-                                    viewModel.updateTimeFormatPreference(pref)
-                                },
-                                shape = SegmentedButtonDefaults.itemShape(
-                                    index = index,
-                                    count = dev.vic41148.somn.core.domain.model.TimeFormatPreference.entries.size
-                                ),
-                                label = {
-                                    Text(
-                                        stringResource(
-                                            when (pref) {
-                                                dev.vic41148.somn.core.domain.model.TimeFormatPreference.SYSTEM ->
-                                                    dev.vic41148.somn.feature.settings.R.string.time_format_system
-                                                dev.vic41148.somn.core.domain.model.TimeFormatPreference.TWELVE_HOUR ->
-                                                    dev.vic41148.somn.feature.settings.R.string.time_format_12h
-                                                dev.vic41148.somn.core.domain.model.TimeFormatPreference.TWENTY_FOUR_HOUR ->
-                                                    dev.vic41148.somn.feature.settings.R.string.time_format_24h
-                                            }
-                                        )
-                                    )
+                    dev.vic41148.somn.core.ui.components.AdaptiveSegmentedSelector(
+                        options = dev.vic41148.somn.core.domain.model.TimeFormatPreference.entries,
+                        selectedOption = settings.timeFormatPreference,
+                        labelFor = { pref ->
+                            stringResource(
+                                when (pref) {
+                                    dev.vic41148.somn.core.domain.model.TimeFormatPreference.SYSTEM ->
+                                        dev.vic41148.somn.feature.settings.R.string.time_format_system
+                                    dev.vic41148.somn.core.domain.model.TimeFormatPreference.TWELVE_HOUR ->
+                                        dev.vic41148.somn.feature.settings.R.string.time_format_12h
+                                    dev.vic41148.somn.core.domain.model.TimeFormatPreference.TWENTY_FOUR_HOUR ->
+                                        dev.vic41148.somn.feature.settings.R.string.time_format_24h
                                 }
                             )
+                        },
+                        onSelect = { pref ->
+                            haptics.tick()
+                            viewModel.updateTimeFormatPreference(pref)
                         }
-                    }
+                    )
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
                         text = "Theme",
@@ -978,25 +899,15 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    val themeOptions = ThemeMode.entries
-                    SingleChoiceSegmentedButtonRow(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        themeOptions.forEachIndexed { index, mode ->
-                            SegmentedButton(
-                                selected = settings.themeMode == mode,
-                                onClick = {
-                                    haptics.tick()
-                                    viewModel.updateThemeMode(mode)
-                                },
-                                shape = SegmentedButtonDefaults.itemShape(
-                                    index = index,
-                                    count = themeOptions.size
-                                ),
-                                label = { Text(themeLabel(mode)) }
-                            )
+                    dev.vic41148.somn.core.ui.components.AdaptiveSegmentedSelector(
+                        options = ThemeMode.entries,
+                        selectedOption = settings.themeMode,
+                        labelFor = { mode -> themeLabel(mode) },
+                        onSelect = { mode ->
+                            haptics.tick()
+                            viewModel.updateThemeMode(mode)
                         }
-                    }
+                    )
                     Spacer(modifier = Modifier.height(12.dp))
                     SettingToggle(
                         title = "Match My Wallpaper",
@@ -1007,6 +918,26 @@ fun SettingsScreen(
                         title = "Morning Ready Card",
                         checked = settings.showReadinessCard,
                         onCheckedChange = { viewModel.updateShowReadinessCard(it) }
+                    )
+                    SettingToggle(
+                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.home_card_weekly_rhythm),
+                        checked = settings.showHomeWeeklyRhythm,
+                        onCheckedChange = { viewModel.updateShowHomeWeeklyRhythm(it) }
+                    )
+                    SettingToggle(
+                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.home_card_sleep_debt),
+                        checked = settings.showHomeSleepDebt,
+                        onCheckedChange = { viewModel.updateShowHomeSleepDebt(it) }
+                    )
+                    SettingToggle(
+                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.home_card_wind_down),
+                        checked = settings.showHomeWindDown,
+                        onCheckedChange = { viewModel.updateShowHomeWindDown(it) }
+                    )
+                    SettingToggle(
+                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.home_card_smart_alarm),
+                        checked = settings.showHomeSmartAlarm,
+                        onCheckedChange = { viewModel.updateShowHomeSmartAlarm(it) }
                     )
                     SettingToggle(
                         title = stringResource(dev.vic41148.somn.feature.settings.R.string.dock_bubble_on_press),
@@ -1053,25 +984,15 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-                        val intensityOptions = HapticsIntensity.entries
-                        SingleChoiceSegmentedButtonRow(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            intensityOptions.forEachIndexed { index, intensity ->
-                                SegmentedButton(
-                                    selected = settings.hapticsIntensity == intensity,
-                                    onClick = {
-                                        haptics.tick()
-                                        viewModel.updateHapticsIntensity(intensity)
-                                    },
-                                    shape = SegmentedButtonDefaults.itemShape(
-                                        index = index,
-                                        count = intensityOptions.size
-                                    ),
-                                    label = { Text(intensity.label) }
-                                )
+                        dev.vic41148.somn.core.ui.components.AdaptiveSegmentedSelector(
+                            options = HapticsIntensity.entries,
+                            selectedOption = settings.hapticsIntensity,
+                            labelFor = { intensity -> intensity.label },
+                            onSelect = { intensity ->
+                                haptics.tick()
+                                viewModel.updateHapticsIntensity(intensity)
                             }
-                        }
+                        )
                         Spacer(modifier = Modifier.height(12.dp))
                         OutlinedButton(
                             onClick = { haptics.preview() },
@@ -1092,6 +1013,16 @@ fun SettingsScreen(
 
             // Health Connect (HEALTH-01..04)
             if (showHealth) SettingSection(title = "Health Connect") {
+                    val lifecycleOwner = LocalLifecycleOwner.current
+                    DisposableEffect(lifecycleOwner) {
+                        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                                viewModel.refreshHealthConnectStatus()
+                            }
+                        }
+                        lifecycleOwner.lifecycle.addObserver(observer)
+                        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                    }
                     val healthConnectContract = remember(viewModel) { viewModel.healthConnectPermissionsContract() }
                     val permissionLauncher = rememberLauncherForActivityResult(
                         contract = healthConnectContract
@@ -1247,6 +1178,7 @@ fun SettingsScreen(
                         OutlinedTextField(
                             value = nasHostInput,
                             onValueChange = {
+                                nasHostDirty = true
                                 nasHostInput = it
                                 viewModel.updateNasHost(it)
                             },
@@ -1266,6 +1198,7 @@ fun SettingsScreen(
                             OutlinedTextField(
                                 value = nasPortInput,
                                 onValueChange = {
+                                    nasPortDirty = true
                                     nasPortInput = it
                                     it.toIntOrNull()?.let { viewModel.updateNasPort(it) }
                                 },
@@ -1276,6 +1209,7 @@ fun SettingsScreen(
                             OutlinedTextField(
                                 value = nasPathInput,
                                 onValueChange = {
+                                    nasPathDirty = true
                                     nasPathInput = it
                                     viewModel.updateNasPath(it)
                                 },
@@ -1308,6 +1242,7 @@ fun SettingsScreen(
                         OutlinedTextField(
                             value = nasUsernameInput,
                             onValueChange = {
+                                nasUsernameDirty = true
                                 nasUsernameInput = it
                                 viewModel.updateNasUsername(it)
                             },
@@ -1357,12 +1292,21 @@ fun SettingsScreen(
                         // Minimal progress/completion feedback. Before this, Sync Now only
                         // produced a one-shot snackbar and the upload was invisible (K2/F4).
                         nasWorkInfo?.let { info ->
+                            val failureReason = info.outputData.getString(
+                                dev.vic41148.somn.core.data.backup.NasSyncWorker.KEY_FAILURE_REASON
+                            )
                             val label = when (info.state) {
                                 WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> "Sync queued…"
                                 WorkInfo.State.RUNNING -> "Syncing…"
                                 WorkInfo.State.SUCCEEDED -> "Sync complete"
-                                WorkInfo.State.FAILED, WorkInfo.State.CANCELLED ->
-                                    "Sync failed — check the server log"
+                                WorkInfo.State.FAILED, WorkInfo.State.CANCELLED -> when (failureReason) {
+                                    dev.vic41148.somn.core.data.backup.NasSyncWorker.FAILURE_NO_PASSPHRASE ->
+                                        stringResource(dev.vic41148.somn.feature.settings.R.string.nas_sync_failed_no_passphrase)
+                                    dev.vic41148.somn.core.data.backup.NasSyncWorker.FAILURE_NO_CONFIG ->
+                                        stringResource(dev.vic41148.somn.feature.settings.R.string.nas_sync_failed_incomplete_config)
+                                    else ->
+                                        stringResource(dev.vic41148.somn.feature.settings.R.string.nas_sync_failed_generic)
+                                }
                                 else -> null
                             }
                             if (label != null) {
@@ -1498,7 +1442,7 @@ fun SettingsScreen(
                             confirmButton = {
                                 TextButton(onClick = {
                                     confirmingFullWipe = false
-                                    viewModel.wipeEverything()
+                                    viewModel.wipeEverything(context)
                                 }) {
                                     Text(
                                         "Delete everything",
@@ -1542,11 +1486,44 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     HorizontalDivider()
                     Spacer(modifier = Modifier.height(8.dp))
+                    val noCredentialMsg = stringResource(
+                        dev.vic41148.somn.feature.settings.R.string.app_lock_no_credential
+                    )
+                    var appLockWarning by remember { mutableStateOf<String?>(null) }
                     SettingToggle(
                         title = "Lock Somn on start",
                         checked = settings.appLockEnabled,
-                        onCheckedChange = { viewModel.updateAppLockEnabled(it) }
+                        onCheckedChange = { wantEnabled ->
+                            if (!wantEnabled) {
+                                appLockWarning = null
+                                viewModel.updateAppLockEnabled(false)
+                            } else {
+                                val authMask = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                                    androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                                        androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                                } else {
+                                    androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                                        androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                                }
+                                val ok = androidx.biometric.BiometricManager.from(context)
+                                    .canAuthenticate(authMask) ==
+                                    androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS
+                                if (ok) {
+                                    appLockWarning = null
+                                    viewModel.updateAppLockEnabled(true)
+                                } else {
+                                    appLockWarning = noCredentialMsg
+                                }
+                            }
+                        }
                     )
+                    appLockWarning?.let { warning ->
+                        Text(
+                            text = warning,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                     Text(
                         text = "Ask for biometrics or the device PIN before showing your sleep " +
                             "data. Tracking, alarms, and backups keep running while locked.",
@@ -1708,100 +1685,6 @@ fun SettingsScreen(
             }
         }
     }
-    }
-}
-
-@Composable
-private fun QRSetupDialog(
-    onDismiss: () -> Unit,
-    onScanSuccess: (String) -> Unit
-) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-
-    Dialog(onDismissRequest = onDismiss) {
-        Card(
-            modifier = Modifier.fillMaxWidth().height(450.dp),
-            shape = MaterialTheme.shapes.large
-        ) {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = "Setup QR Code",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Scan the QR code you want to use for alarm dismissal. Scan something far from your bed!",
-                    style = MaterialTheme.typography.bodySmall,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    modifier = Modifier.padding(vertical = 8.dp)
-                )
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(vertical = 8.dp)
-                ) {
-                    AndroidView(
-                        factory = { ctx ->
-                            val previewView = PreviewView(ctx)
-                            val executor = Executors.newSingleThreadExecutor()
-                            val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
-
-                            cameraProviderFuture.addListener({
-                                val cameraProvider = cameraProviderFuture.get()
-                                val preview = Preview.Builder().build().apply {
-                                    surfaceProvider = previewView.surfaceProvider
-                                }
-
-                                val barcodeReader = BarcodeReader()
-                                val imageAnalysis = ImageAnalysis.Builder()
-                                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                                    .build()
-
-                                // zxing-cpp decodes synchronously on the analyzer executor.
-                                // use() closes the ImageProxy exactly once so CameraX keeps
-                                // delivering frames.
-                                imageAnalysis.setAnalyzer(executor) { imageProxy ->
-                                    val results = try {
-                                        imageProxy.use { barcodeReader.read(it) }
-                                    } catch (e: Exception) {
-                                        Log.e("QRSetup", "QR scan failed", e)
-                                        return@setAnalyzer
-                                    }
-                                    results.firstOrNull { it.text != null }?.text?.let(onScanSuccess)
-                                }
-
-                                try {
-                                    cameraProvider.unbindAll()
-                                    cameraProvider.bindToLifecycle(
-                                        lifecycleOwner,
-                                        CameraSelector.DEFAULT_BACK_CAMERA,
-                                        preview,
-                                        imageAnalysis
-                                    )
-                                } catch (e: Exception) {
-                                    Log.e("QRSetup", "Camera binding failed", e)
-                                }
-                            }, ContextCompat.getMainExecutor(ctx))
-                            previewView
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-
-                Button(
-                    onClick = onDismiss,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Cancel")
-                }
-            }
-        }
     }
 }
 

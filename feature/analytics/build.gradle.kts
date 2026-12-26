@@ -27,6 +27,13 @@ android {
     buildFeatures {
         compose = true
     }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            isReturnDefaultValues = true
+        }
+    }
     flavorDimensions += "channel"
     productFlavors {
         create("standalone") {
@@ -60,4 +67,13 @@ dependencies {
     implementation(libs.hilt.navigation.compose)
 
     implementation(libs.documentfile)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.truth)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.room.runtime)
+    testImplementation(libs.room.ktx)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.coroutines.test)
+    testImplementation(project(":core:health"))
 }

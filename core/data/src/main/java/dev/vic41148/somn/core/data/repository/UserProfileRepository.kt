@@ -2,6 +2,7 @@ package dev.vic41148.somn.core.data.repository
 
 import dev.vic41148.somn.core.data.database.dao.UserProfileDao
 import dev.vic41148.somn.core.data.database.entity.UserProfileEntity
+import dev.vic41148.somn.core.data.widget.WidgetRefresher
 import dev.vic41148.somn.core.domain.model.BiologicalSex
 import dev.vic41148.somn.core.domain.model.Chronotype
 import dev.vic41148.somn.core.domain.model.LifeStage
@@ -44,6 +45,7 @@ class UserProfileRepository @Inject constructor(
 
     suspend fun saveProfile(profile: UserProfile) {
         profileDao.upsert(profile.toEntity())
+        WidgetRefresher.notifyAll()
     }
 
     suspend fun markOnboardingCompleted() {

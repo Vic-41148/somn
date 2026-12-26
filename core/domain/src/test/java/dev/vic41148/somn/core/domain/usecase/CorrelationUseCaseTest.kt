@@ -42,16 +42,16 @@ class CorrelationUseCaseTest {
     }
 
     @Test
-    fun calculate_noCaffeineLogged_correlationIsZeroWithNoStrength() {
-        // Constant predictor (mg always defaults to 0 with no habit logs) -> Pearson denominator
-        // is zero, so the use case must report r=0 rather than dividing by zero.
+    fun calculate_zeroHabitLogs_producesNoFakeNoLinkCards() {
+        // F-16: unlogged days must not default to 0f and fabricate 3 "No link" cards.
         val sessions = (0 until 7).map { i -> sessionAt(startDate.plusDays(i.toLong()), onsetMinutes = 10 + i * 5) }
         val report = useCase.calculate(sessions, emptyList())
 
-        val result = report.caffeineToOnset
-        assertThat(result).isNotNull()
-        assertThat(result!!.correlation).isEqualTo(0f)
-        assertThat(result.strength).isEqualTo(CorrelationStrength.NONE)
+        assertThat(report.caffeineToOnset).isNull()
+        assertThat(report.alcoholToEfficiency).isNull()
+        assertThat(report.stressToWakes).isNull()
+        assertThat(report.exerciseToScore).isNull()
+        assertThat(report.hasAnyData).isFalse()
     }
 
     @Test
@@ -152,5 +152,37 @@ class CorrelationUseCaseTest {
         assertThat(result.strength).isEqualTo(CorrelationStrength.STRONG)
         assertThat(report.hasAnyData).isTrue()
         assertThat(report.availableCorrelations).contains(result)
+    }
+
+    @Test
+    fun calculate_preMidnightBedtimePairsWithSameEveningHabitsByWakeDay() {
+        // F-16: 23:00 bedtime on day D waking 07:00 on day D+1 belongs to wakeDay D+1, so
+        // wakeDay.minusDays(1) == day D (same evening's 16:00 caffeine).
+        val zone = ZoneId.systemDefault()
+        val sessions = (0 until 7).map { i ->
+            val evening = startDate.plusDays(i.toLong())
+            val startMs = evening.atTime(23, 0).atZone(zone).toInstant().toEpochMilli()
+            val endMs = evening.plusDays(1).atTime(7, 0).atZone(zone).toInstant().toEpochMilli()
+            SleepSession(
+                startTimeMillis = startMs,
+                endTimeMillis = endMs,
+                sleepDurationMinutes = 480,
+                sleepOnsetMinutes = 10 + i * 10,
+                timezoneId = zone.id,
+                isCompleted = true
+            )
+        }
+        val habitLogs = (0 until 7).map { i ->
+            HabitLog(
+                date = startDate.plusDays(i.toLong()),
+                entry = HabitEntry.Caffeine(mg = i * 30, timeOfDay = LocalTime.of(16, 0))
+            )
+        }
+
+        val report = useCase.calculate(sessions, habitLogs)
+        val result = report.caffeineToOnset
+        assertThat(result).isNotNull()
+        assertThat(result!!.correlation).isWithin(0.01f).of(1.0f)
+        assertThat(result.isFavorable).isFalse()
     }
 }

@@ -41,9 +41,16 @@ class StandaloneUpdateIntegration @Inject constructor(
         }
     }
 
-    override fun registerUpdateRoutes(builder: NavGraphBuilder, onBack: () -> Unit) {
+    override fun registerUpdateRoutes(
+        builder: NavGraphBuilder,
+        onBack: () -> Unit,
+        onGoToBackup: () -> Unit
+    ) {
         builder.composable("updates") {
-            UpdatesScreen(onBack = onBack)
+            UpdatesScreen(
+                onBack = onBack,
+                onNavigateToBackupSetup = onGoToBackup
+            )
         }
     }
 

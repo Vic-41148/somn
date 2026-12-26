@@ -36,4 +36,6 @@
     <string name="stress_stressed">Стресс</string>
     <string name="stress_very_stressed">Сильный стресс</string>
     <string name="log_stress_level">Записать уровень стресса %1$d</string>
+    <string name="habit_logged">Привычка записана</string>
+    <string name="habit_save_failed">Не удалось сохранить. Попробуйте снова.</string>
 </resources>

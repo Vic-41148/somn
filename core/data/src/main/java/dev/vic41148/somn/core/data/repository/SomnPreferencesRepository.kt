@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.vic41148.somn.core.data.widget.WidgetRefresher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
@@ -32,6 +33,10 @@ class SomnPreferencesRepository @Inject constructor(
 
         /** Sentinel for [clipRetentionDays] meaning "never prune". */
         const val CLIP_RETENTION_KEEP_FOREVER = 0
+    }
+
+    init {
+        WidgetRefresher.init(context)
     }
 
     /**
@@ -111,6 +116,11 @@ class SomnPreferencesRepository @Inject constructor(
         val TIME_FORMAT_PREFERENCE = stringPreferencesKey("time_format_preference")
         /** R1: Morning Ready verdict + Today outlook cards on Home, on by default. */
         val SHOW_READINESS_CARD = booleanPreferencesKey("show_readiness_card")
+        /** Toggleable Home cards (#210), all enabled by default. */
+        val SHOW_HOME_WEEKLY_RHYTHM = booleanPreferencesKey("show_home_weekly_rhythm")
+        val SHOW_HOME_SLEEP_DEBT = booleanPreferencesKey("show_home_sleep_debt")
+        val SHOW_HOME_WIND_DOWN = booleanPreferencesKey("show_home_wind_down")
+        val SHOW_HOME_SMART_ALARM = booleanPreferencesKey("show_home_smart_alarm")
         /** R2 Rest Mode start timestamp. Absent = off, sick nights on/after this leave baselines. */
         val REST_MODE_SINCE = longPreferencesKey("rest_mode_since")
         /** Spec §6.6: hides every streak, score ring and badge, raw stage/duration data stays. */
@@ -136,6 +146,8 @@ class SomnPreferencesRepository @Inject constructor(
          * readable *off* the device, which is why the user is also shown it once to store elsewhere.
          */
         val BACKUP_PASSPHRASE_ENCRYPTED = stringPreferencesKey("backup_passphrase_encrypted")
+        /** Random per-install ID stamped into backup file names; not a secret, just identity. */
+        val BACKUP_INSTALL_ID = stringPreferencesKey("backup_install_id")
         val SNORE_NUDGE_ENABLED = booleanPreferencesKey("snore_nudge_enabled")
         /**
          * Days to keep sleep-talk recordings on disk. [CLIP_RETENTION_KEEP_FOREVER] disables
@@ -226,6 +238,7 @@ class SomnPreferencesRepository @Inject constructor(
     /** Full wipe support: drops every preference, onboarding-completed included. */
     suspend fun clearAll() {
         context.dataStore.edit { it.clear() }
+        WidgetRefresher.notifyAll(context)
     }
 
     suspend fun updateBackupUri(uri: String?) {
@@ -338,15 +351,53 @@ class SomnPreferencesRepository @Inject constructor(
 
     suspend fun updateTimeFormatPreference(pref: dev.vic41148.somn.core.domain.model.TimeFormatPreference) {
         context.dataStore.edit { it[PreferencesKeys.TIME_FORMAT_PREFERENCE] = pref.name }
+        WidgetRefresher.notifyAll(context)
     }
 
-    /** R1: whether the Morning Ready verdict + Today outlook cards show on Home. */
-    val showReadinessCard: Flow<Boolean> = context.dataStore.data
+    private fun observeBoolPreference(
+        key: Preferences.Key<Boolean>,
+        default: Boolean = true
+    ): Flow<Boolean> = context.dataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
-        .map { it[PreferencesKeys.SHOW_READINESS_CARD] ?: true }
+        .map { it[key] ?: default }
+
+    /** R1: whether the Morning Ready verdict + Today outlook cards show on Home. */
+    val showReadinessCard: Flow<Boolean> = observeBoolPreference(PreferencesKeys.SHOW_READINESS_CARD)
 
     suspend fun updateShowReadinessCard(enabled: Boolean) {
         context.dataStore.edit { it[PreferencesKeys.SHOW_READINESS_CARD] = enabled }
+    }
+
+    /** Home Weekly Rhythm card visibility, on by default (#210). */
+    val showHomeWeeklyRhythm: Flow<Boolean> =
+        observeBoolPreference(PreferencesKeys.SHOW_HOME_WEEKLY_RHYTHM)
+
+    suspend fun updateShowHomeWeeklyRhythm(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.SHOW_HOME_WEEKLY_RHYTHM] = enabled }
+    }
+
+    /** Home Sleep Debt summary card visibility, on by default (#210). */
+    val showHomeSleepDebt: Flow<Boolean> =
+        observeBoolPreference(PreferencesKeys.SHOW_HOME_SLEEP_DEBT)
+
+    suspend fun updateShowHomeSleepDebt(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.SHOW_HOME_SLEEP_DEBT] = enabled }
+    }
+
+    /** Home Wind-down card visibility, on by default (#210). */
+    val showHomeWindDown: Flow<Boolean> =
+        observeBoolPreference(PreferencesKeys.SHOW_HOME_WIND_DOWN)
+
+    suspend fun updateShowHomeWindDown(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.SHOW_HOME_WIND_DOWN] = enabled }
+    }
+
+    /** Home Smart Alarm card visibility, on by default (#210). */
+    val showHomeSmartAlarm: Flow<Boolean> =
+        observeBoolPreference(PreferencesKeys.SHOW_HOME_SMART_ALARM)
+
+    suspend fun updateShowHomeSmartAlarm(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.SHOW_HOME_SMART_ALARM] = enabled }
     }
 
     /** R2: Rest Mode boundary, null when off. Set = now, clear = remove the key. */
@@ -359,6 +410,7 @@ class SomnPreferencesRepository @Inject constructor(
             if (sinceMillis == null) it.remove(PreferencesKeys.REST_MODE_SINCE)
             else it[PreferencesKeys.REST_MODE_SINCE] = sinceMillis
         }
+        WidgetRefresher.notifyAll(context)
     }
 
     /** Spec §6.6 gamification kill-switch, on by default so existing users see no change. */
@@ -368,6 +420,7 @@ class SomnPreferencesRepository @Inject constructor(
 
     suspend fun updateShowStreaksScores(enabled: Boolean) {
         context.dataStore.edit { it[PreferencesKeys.SHOW_STREAKS_SCORES] = enabled }
+        WidgetRefresher.notifyAll(context)
     }
 
     /** Spec §6.2 grace pool ledger. [recordGraceDates] is the only writer, it no-ops
@@ -619,6 +672,22 @@ class SomnPreferencesRepository @Inject constructor(
                 encrypted, android.util.Base64.NO_WRAP
             )
         }
+    }
+
+    /**
+     * Stable ID for this install, generated once and persisted. Backup file names carry
+     * it so a fresh install never overwrites or prunes another install's backups in a
+     * shared folder. Cleared by [clearAll], so a wiped app counts as a new install.
+     */
+    suspend fun getOrCreateBackupInstallId(): String {
+        context.dataStore.edit { prefs ->
+            if (prefs[PreferencesKeys.BACKUP_INSTALL_ID] == null) {
+                prefs[PreferencesKeys.BACKUP_INSTALL_ID] =
+                    java.util.UUID.randomUUID().toString().replace("-", "")
+            }
+        }
+        return context.dataStore.data.first()[PreferencesKeys.BACKUP_INSTALL_ID]
+            ?: error("Backup install ID was not persisted")
     }
 
     /** Decrypts the stored recovery passphrase, or null if the user has not set one yet. */

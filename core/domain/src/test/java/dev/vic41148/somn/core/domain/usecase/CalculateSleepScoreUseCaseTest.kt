@@ -201,4 +201,22 @@ class CalculateSleepScoreUseCaseTest {
         )
         assertThat(adhdResult.rawScore - nonAdhdResult.rawScore).isEqualTo(1)
     }
+
+    @Test
+    fun scoreForSession_usesProfileTargetsWhenProfilePresent() {
+        val shortTargetProfile = UserProfile(targetSleepHours = 6.0f)
+        val sixHourSession = session(sleepDurationMinutes = 360)
+        val withProfile = useCase.scoreForSession(sixHourSession, shortTargetProfile)
+        val withoutProfile = useCase.scoreForSession(sixHourSession, profile = null)
+        assertThat(withProfile).isGreaterThan(withoutProfile)
+    }
+
+    @Test
+    fun scoreDetailsForSession_reflectsProfileAdjustmentsInTotalScoreAndExplanation() {
+        val pregnant = profile(lifeStage = LifeStage.PREGNANT, pregnancyTrimester = 3)
+        val details = useCase.scoreDetailsForSession(moderateSession(), pregnant)
+        val baseline = useCase.invoke(moderateSession())
+        assertThat(details.totalScore).isEqualTo(useCase.calculateWithProfile(moderateSession(), pregnant).adjustedScore)
+        assertThat(details.totalScore).isGreaterThan(baseline.totalScore)
+    }
 }

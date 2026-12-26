@@ -27,4 +27,6 @@
     <string name="tracking_home_debt_severe">Severe deficit</string>
     <string name="tracking_home_duration_hr">%1$dh %2$dm</string>
     <string name="tracking_home_duration_min">%1$dm</string>
+    <string name="tracking_home_audio_clips">Audio recordings (%1$d) →</string>
+    <string name="tracking_home_night_details">Sleep stages &amp; audio →</string>
 </resources>
