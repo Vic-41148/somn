@@ -127,7 +127,7 @@ fun CorrelationInsightsScreen(
 
         val correlations = safeReport.availableCorrelations
 
-        if (!safeReport.hasAnyData) {
+        if (!safeReport.hasAnyData && shiftFlags.isEmpty() && tagImpacts.isEmpty()) {
             EmptyCorrelationsState()
         } else {
             // R4: material moves first. The code flags it without being asked.
@@ -145,16 +145,18 @@ fun CorrelationInsightsScreen(
                 Spacer(modifier = Modifier.height(12.dp))
             }
 
-            // Deliberate empty state: one InsufficientDataCard per correlation with
-            // too few nights to compute a result (not a placeholder).
-            listOf(
-                stringResource(R.string.habit_correlation_insights_caffeine) to report?.caffeineToOnset,
-                stringResource(R.string.habit_correlation_insights_alcohol) to report?.alcoholToEfficiency,
-                stringResource(R.string.habit_correlation_insights_stress) to report?.stressToWakes,
-                stringResource(R.string.habit_correlation_insights_exercise) to report?.exerciseToScore
-            ).filter { (_, result) -> result == null }.forEach { (label, _) ->
-                InsufficientDataCard(label = label)
-                Spacer(modifier = Modifier.height(12.dp))
+            if (safeReport.hasAnyData) {
+                // Deliberate empty state: one InsufficientDataCard per correlation with
+                // too few nights to compute a result (not a placeholder).
+                listOf(
+                    stringResource(R.string.habit_correlation_insights_caffeine) to report?.caffeineToOnset,
+                    stringResource(R.string.habit_correlation_insights_alcohol) to report?.alcoholToEfficiency,
+                    stringResource(R.string.habit_correlation_insights_stress) to report?.stressToWakes,
+                    stringResource(R.string.habit_correlation_insights_exercise) to report?.exerciseToScore
+                ).filter { (_, result) -> result == null }.forEach { (label, _) ->
+                    InsufficientDataCard(label = label)
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
             }
         }
 
@@ -166,7 +168,7 @@ fun CorrelationInsightsScreen(
 @Composable
 private fun CorrelationCard(result: CorrelationResult) {
     val barColor by animateColorAsState(
-        targetValue = barColorFor(result.strength, result.isPositive),
+        targetValue = barColorFor(result.strength, result.isFavorable),
         label = "barColor"
     )
 
@@ -192,7 +194,7 @@ private fun CorrelationCard(result: CorrelationResult) {
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
-                StrengthBadge(strength = result.strength, isPositive = result.isPositive)
+                StrengthBadge(strength = result.strength, isFavorable = result.isFavorable)
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -275,22 +277,22 @@ private fun directionColor(isPositive: Boolean): Color =
     if (isPositive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
 
 @Composable
-private fun StrengthBadge(strength: CorrelationStrength, isPositive: Boolean) {
+private fun StrengthBadge(strength: CorrelationStrength, isFavorable: Boolean) {
     val bgColor = when (strength) {
         CorrelationStrength.NONE -> MaterialTheme.colorScheme.surfaceVariant
         CorrelationStrength.MILD ->
-            containerFor(isPositive).copy(alpha = 0.45f)
+            containerFor(isFavorable).copy(alpha = 0.45f)
         CorrelationStrength.MODERATE ->
-            containerFor(isPositive).copy(alpha = 0.7f)
-        CorrelationStrength.STRONG -> containerFor(isPositive)
+            containerFor(isFavorable).copy(alpha = 0.7f)
+        CorrelationStrength.STRONG -> containerFor(isFavorable)
     }
     val textColor = when (strength) {
         CorrelationStrength.NONE -> MaterialTheme.colorScheme.onSurfaceVariant
         CorrelationStrength.MILD ->
-            onContainerFor(isPositive).copy(alpha = 0.6f)
+            onContainerFor(isFavorable).copy(alpha = 0.6f)
         CorrelationStrength.MODERATE ->
-            onContainerFor(isPositive).copy(alpha = 0.8f)
-        CorrelationStrength.STRONG -> onContainerFor(isPositive)
+            onContainerFor(isFavorable).copy(alpha = 0.8f)
+        CorrelationStrength.STRONG -> onContainerFor(isFavorable)
     }
 
     Box(
