@@ -128,6 +128,11 @@ fun TrendsScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
+            // 4.10: evening-anchored bars over the selected range - overnight
+            // sleep reads as one block on the evening it started.
+            EveningAnchoredCard(sessions = sessions)
+            Spacer(modifier = Modifier.height(16.dp))
+
             stats?.let { TrendStatsCard(stats = it, metric = metric) }
 
             Spacer(modifier = Modifier.height(16.dp))

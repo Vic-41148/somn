@@ -75,6 +75,8 @@
     <string name="best_night">Best night</string>
     <string name="share_pdf">Share PDF</string>
     <string name="clinician_pdf_action">Clinician packet (PDF)</string>
+    <string name="evening_chart_title">Evening-anchored sleep</string>
+    <string name="evening_chart_caption">Days run 18:00 to 18:00, so overnight sleep is never split at midnight. Follows the range selected above.</string>
     <string name="now_playing">Now Playing</string>
     <string name="track_of">Track %1$d of %2$d</string>
     <string name="close_player">Close player</string>

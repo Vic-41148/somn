@@ -254,7 +254,9 @@ fun SessionDetailScreen(
                     HypnogramWithTable(
                         stages = stages,
                         modifier = Modifier.fillMaxWidth(),
-                        height = 100.dp
+                        height = 100.dp,
+                        audioEvents = audioEvents,
+                        startTimeMillis = epochs.firstOrNull()?.timestampMillis
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(

@@ -75,6 +75,8 @@
     <string name="best_night">Лучшая ночь</string>
     <string name="share_pdf">Поделиться PDF</string>
     <string name="clinician_pdf_action">Пакет для врача (PDF)</string>
+    <string name="evening_chart_title">Сон от вечера</string>
+    <string name="evening_chart_caption">Дни идут с 18:00 до 18:00, поэтому ночной сон никогда не разрезается в полночь. Диапазон следует выбранному выше.</string>
     <string name="now_playing">Сейчас играет</string>
     <string name="track_of">Дорожка %1$d из %2$d</string>
     <string name="close_player">Закрыть проигрыватель</string>

@@ -1,11 +1,15 @@
 package dev.vic41148.somn.core.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,58 +36,234 @@ import dev.vic41148.somn.core.ui.theme.StageDeep
 import dev.vic41148.somn.core.ui.theme.StageLight
 import dev.vic41148.somn.core.ui.theme.StageRem
 
+/** 4.10: minimum horizontal space one epoch gets in the scrollable chart. */
+internal const val MIN_EPOCH_WIDTH_DP = 4f
+
+/** 4.10: audio-event marker strip height under the chart. */
+internal const val AUDIO_STRIP_HEIGHT_DP = 20f
+
+/** Scrollable content width: at least the viewport, at least 4dp per epoch. */
+internal fun hypnogramContentWidthDp(
+    epochCount: Int,
+    viewportWidthDp: Float,
+    minEpochWidthDp: Float = MIN_EPOCH_WIDTH_DP
+): Float = maxOf(viewportWidthDp, epochCount * minEpochWidthDp)
+
+/** Epoch index an audio event starts in, null when it falls outside the chart. */
+internal fun audioEventEpochIndex(
+    eventMillis: Long,
+    startMillis: Long,
+    epochCount: Int,
+    epochSeconds: Int = 30
+): Int? {
+    if (epochCount <= 0 || epochSeconds <= 0) return null
+    val index = ((eventMillis - startMillis) / 1000L / epochSeconds).toInt()
+    return index.takeIf { it in 0 until epochCount }
+}
+
+/** (fraction across the chart, "HH:00" label) at each epoch sitting on an hour boundary. */
+internal fun hypnogramHourLabels(
+    startMillis: Long,
+    epochCount: Int,
+    zone: java.time.ZoneId,
+    epochSeconds: Int = 30
+): List<Pair<Float, String>> {
+    if (epochCount <= 0) return emptyList()
+    val labels = mutableListOf<Pair<Float, String>>()
+    for (index in 0 until epochCount) {
+        val instant = java.time.Instant.ofEpochMilli(startMillis + index * epochSeconds * 1000L)
+        val local = instant.atZone(zone)
+        if (local.minute == 0 && local.second == 0) {
+            labels += (index.toFloat() / epochCount) to
+                String.format("%02d:00", local.hour)
+        }
+    }
+    return labels
+}
+
+/** Left edge of a stage run, mirrored under RTL so the night reads start-to-end. */
+internal fun hypnogramRunXPx(
+    runStart: Int,
+    runEnd: Int,
+    epochCount: Int,
+    widthPx: Float,
+    rtl: Boolean
+): Float {
+    if (epochCount <= 0) return 0f
+    val barWidth = widthPx / epochCount
+    return if (rtl) widthPx - (runEnd + 1) * barWidth else runStart * barWidth
+}
+
 /**
  * Visual timeline of sleep stages across the night (hypnogram).
  * Renders as stacked colored bars showing the progression of stages.
+ *
+ * 4.10: horizontally scrollable at a minimum of 4dp per epoch with the stage
+ * labels pinned in a fixed left column, hour gridlines/labels when
+ * [startTimeMillis] is known, and a 20dp audio-event marker strip below the
+ * chart (marker colors deliberately unlike the AWAKE red). Without a start
+ * time the chart renders exactly as before, just scrollable when long.
  */
 @Composable
 fun Hypnogram(
     stages: List<SleepStage>,
     modifier: Modifier = Modifier,
-    height: Dp = 120.dp
+    height: Dp = 120.dp,
+    audioEvents: List<dev.vic41148.somn.core.domain.model.AudioEvent> = emptyList(),
+    startTimeMillis: Long? = null,
+    zone: java.time.ZoneId = java.time.ZoneId.systemDefault()
 ) {
     if (stages.isEmpty()) return
 
     // Canvas bars never inherit RTL mirroring, flip run order explicitly so the night
     // still reads start-to-end in the layout direction.
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val scrollState = androidx.compose.foundation.rememberScrollState()
+    val gridColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
+    val stripTrackColor = MaterialTheme.colorScheme.surfaceVariant
+    val markerColors = remember {
+        mapOf(
+            dev.vic41148.somn.core.domain.model.AudioEventType.SNORE to Color(0xFF2E7D32),
+            dev.vic41148.somn.core.domain.model.AudioEventType.TALK to Color(0xFF6A1B9A),
+            dev.vic41148.somn.core.domain.model.AudioEventType.COUGH to Color(0xFFEF6C00)
+        )
+    }
+    val fallbackMarkerColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val hourLabels = remember(startTimeMillis, stages.size, zone) {
+        startTimeMillis?.let { hypnogramHourLabels(it, stages.size, zone) }.orEmpty()
+    }
 
-    Canvas(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(height)
-    ) {
-        val barWidth = size.width / stages.size
-        val stageHeight = size.height / 4f  // 4 stage levels
+    Row(modifier = modifier.fillMaxWidth()) {
+        // Pinned stage labels: one quarter-height row per stage level.
+        Column(modifier = Modifier.width(40.dp).height(height)) {
+            listOf(SleepStage.AWAKE, SleepStage.REM, SleepStage.LIGHT, SleepStage.DEEP)
+                .forEach { stage ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stringResource(stage.labelRes()),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            androidx.compose.foundation.layout.BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(scrollState)
+            ) {
+                val viewportWidthDp = maxWidth.value
+                val contentWidthDp = hypnogramContentWidthDp(stages.size, viewportWidthDp)
+                Column(modifier = Modifier.width(contentWidthDp.dp)) {
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(height)
+                    ) {
+                        val barWidth = size.width / stages.size
+                        val stageHeight = size.height / 4f  // 4 stage levels
 
-        // A full night is ~960 30s epochs, but stages run in multi-minute streaks, merging
-        // consecutive same-stage epochs into one rect per run cuts draw calls by an order of
-        // magnitude with identical output, since adjacent same-stage bars already share the
-        // same y/height and abut at their x boundary.
-        var runStart = 0
-        while (runStart < stages.size) {
-            val stage = stages[runStart]
-            var runEnd = runStart
-            while (runEnd + 1 < stages.size && stages[runEnd + 1] == stage) runEnd++
+                        // Hour gridlines under the runs.
+                        hourLabels.forEach { (fraction, _) ->
+                            val x = if (rtl) size.width * (1f - fraction) else size.width * fraction
+                            drawLine(
+                                color = gridColor,
+                                start = Offset(x, 0f),
+                                end = Offset(x, size.height)
+                            )
+                        }
 
-            val yOffset = when (stage) {
-                SleepStage.AWAKE -> 0f
-                SleepStage.REM -> stageHeight
-                SleepStage.LIGHT -> stageHeight * 2
-                SleepStage.DEEP -> stageHeight * 3
-                SleepStage.UNKNOWN -> stageHeight * 2
+                        // A full night is ~960 30s epochs, but stages run in multi-minute streaks,
+                        // merging consecutive same-stage epochs into one rect per run cuts draw
+                        // calls by an order of magnitude with identical output, since adjacent
+                        // same-stage bars already share the same y/height and abut at their x
+                        // boundary.
+                        var runStart = 0
+                        while (runStart < stages.size) {
+                            val stage = stages[runStart]
+                            var runEnd = runStart
+                            while (runEnd + 1 < stages.size && stages[runEnd + 1] == stage) runEnd++
+
+                            val yOffset = when (stage) {
+                                SleepStage.AWAKE -> 0f
+                                SleepStage.REM -> stageHeight
+                                SleepStage.LIGHT -> stageHeight * 2
+                                SleepStage.DEEP -> stageHeight * 3
+                                SleepStage.UNKNOWN -> stageHeight * 2
+                            }
+                            val barHeight = size.height - yOffset
+
+                            val runWidth = (runEnd - runStart + 1) * barWidth + 1f
+                            val x = hypnogramRunXPx(runStart, runEnd, stages.size, size.width, rtl)
+                            drawRect(
+                                color = stage.toColor(),
+                                topLeft = Offset(x = x, y = yOffset),
+                                size = Size(width = runWidth, height = barHeight)
+                            )
+
+                            runStart = runEnd + 1
+                        }
+                    }
+                    if (hourLabels.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(18.dp)
+                        ) {
+                            hourLabels.forEach { (fraction, label) ->
+                                val xDp = if (rtl) {
+                                    contentWidthDp * (1f - fraction)
+                                } else {
+                                    contentWidthDp * fraction
+                                }
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    modifier = Modifier.offset(x = (xDp - 14f).dp)
+                                )
+                            }
+                        }
+                    }
+                    if (audioEvents.isNotEmpty() && startTimeMillis != null) {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(AUDIO_STRIP_HEIGHT_DP.dp)
+                        ) {
+                            drawRect(color = stripTrackColor, size = size)
+                            val barWidth = size.width / stages.size
+                            audioEvents.forEach { event ->
+                                val index = audioEventEpochIndex(
+                                    event.timestampMillis, startTimeMillis, stages.size
+                                ) ?: return@forEach
+                                val centerFraction = (index + 0.5f) / stages.size
+                                val centerX = if (rtl) {
+                                    size.width * (1f - centerFraction)
+                                } else {
+                                    size.width * centerFraction
+                                }
+                                drawRect(
+                                    color = markerColors[event.type] ?: fallbackMarkerColor,
+                                    topLeft = Offset(centerX - barWidth / 2f, 2f),
+                                    size = Size(
+                                        width = barWidth.coerceAtLeast(3f),
+                                        height = size.height - 4f
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
             }
-            val barHeight = size.height - yOffset
-
-            val runWidth = (runEnd - runStart + 1) * barWidth + 1f
-            val x = if (rtl) size.width - (runEnd + 1) * barWidth else runStart * barWidth
-            drawRect(
-                color = stage.toColor(),
-                topLeft = Offset(x = x, y = yOffset),
-                size = Size(width = runWidth, height = barHeight)
-            )
-
-            runStart = runEnd + 1
         }
     }
 }
@@ -107,7 +287,11 @@ fun HypnogramWithTable(
     modifier: Modifier = Modifier,
     height: Dp = 120.dp,
     /** Seconds each stage entry represents (tracking epochs are 30 s). */
-    epochSeconds: Int = 30
+    epochSeconds: Int = 30,
+    /** 4.10: markers for the audio strip under the chart (chart mode only). */
+    audioEvents: List<dev.vic41148.somn.core.domain.model.AudioEvent> = emptyList(),
+    startTimeMillis: Long? = null,
+    zone: java.time.ZoneId = java.time.ZoneId.systemDefault()
 ) {
     if (stages.isEmpty()) return
     var showTable by remember { mutableStateOf(false) }
@@ -132,7 +316,10 @@ fun HypnogramWithTable(
             Hypnogram(
                 stages = stages,
                 modifier = Modifier.semantics { contentDescription = summary },
-                height = height
+                height = height,
+                audioEvents = audioEvents,
+                startTimeMillis = startTimeMillis,
+                zone = zone
             )
         }
     }
