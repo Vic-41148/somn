@@ -349,7 +349,11 @@ class BackupRestoreInstrumentedTest {
     @Test
     fun restoreRefusesNewerSchemaVersion() = runBlocking {
         insertMarkerSession()
-        val fixture = schemaFixture("backup-test-v15.db", version = 15, withRequiredTables = true)
+        val fixture = schemaFixture(
+            "backup-test-newer.db",
+            version = SleepDatabase.SCHEMA_VERSION + 1,
+            withRequiredTables = true
+        )
 
         val result = repository.restoreDatabase(Uri.fromFile(fixture), passphrase = null)
 
