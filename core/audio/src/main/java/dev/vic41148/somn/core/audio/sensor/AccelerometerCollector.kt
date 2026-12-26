@@ -33,6 +33,7 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
     private val samples = mutableListOf<Float>()
     private var epochStartTime = 0L
     private val gravityBaseline = GravityBaseline()
+    private val vectorMovementTracker = VectorMovementTracker()
 
     // 3.2: DND notification buzzes read as sustained small magnitude jitter,
     // decoupled from the gross-motion/lift events above. Confirmed bursts are
@@ -69,6 +70,7 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
     fun start() {
         samples.clear()
         gravityBaseline.reset()
+        vectorMovementTracker.reset()
         vibrationBurstDetector.reset()
         epochStartTime = System.currentTimeMillis()
         // First sample establishes lastZ: assuming flat (z=+9.81) false-triggers a lift
@@ -94,6 +96,7 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
     fun stop() {
         sensorManager.unregisterListener(this)
         samples.clear()
+        vectorMovementTracker.reset()
         handlerThread?.quitSafely()
         handlerThread = null
     }
@@ -110,6 +113,7 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
         // magnitude sits further than the 0.15 awake threshold from nominal.
         val magnitude = sqrt(x * x + y * y + z * z)
         val absMagnitude = gravityBaseline.sample(magnitude, event.timestamp)
+        vectorMovementTracker.sample(x, y, z, event.timestamp)
         samples.add(absMagnitude)
         magnitudeChannel.trySend(absMagnitude)
 
@@ -182,10 +186,14 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
             .average().toFloat()
         val stdDev = sqrt(variance.toDouble()).toFloat()
 
+        val vectorFeatures = vectorMovementTracker.consumeEpochFeatures()
         val epoch = EpochData(
             timestampMillis = epochStartTime,
             movementMagnitude = mean,
-            movementVariability = stdDev
+            movementVariability = stdDev,
+            vecRms = vectorFeatures?.vecRms,
+            deltaThetaMaxDeg = vectorFeatures?.deltaThetaMaxDeg,
+            featureVersion = vectorFeatures?.featureVersion
         )
 
         epochChannel.trySend(epoch)
@@ -197,7 +205,10 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
     data class EpochData(
         val timestampMillis: Long,
         val movementMagnitude: Float,
-        val movementVariability: Float
+        val movementVariability: Float,
+        val vecRms: Float? = null,
+        val deltaThetaMaxDeg: Float? = null,
+        val featureVersion: Int? = null
     )
 
     data class LiftEvent(

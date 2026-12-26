@@ -655,6 +655,9 @@ class SleepTrackingService : Service() {
             stage               = stage,
             movementMagnitude   = epochData.movementMagnitude,
             movementVariability = epochData.movementVariability,
+            vecRms              = epochData.vecRms,
+            deltaThetaMaxDeg    = epochData.deltaThetaMaxDeg,
+            featureVersion      = epochData.featureVersion,
             audioMarginDb       = audioEventClassifier.consumeEpochAudioMarginDb()
         )
 
