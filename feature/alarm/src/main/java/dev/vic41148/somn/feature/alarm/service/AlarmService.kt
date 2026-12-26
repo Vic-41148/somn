@@ -110,6 +110,9 @@ class AlarmService : Service() {
     companion object {
         const val CHANNEL_ID = "alarm_channel"
         const val NOTIFICATION_ID = 2001
+        internal const val ACTION_WAKE_CONFIRM_EXPIRED = "dev.vic41148.somn.action.WAKE_CONFIRM_EXPIRED"
+        internal const val EXTRA_WAKE_CONFIRM_EPISODE = "wake_confirm_episode"
+        private const val WAKE_CONFIRM_REQUEST_CODE = 0x30000002
 
         /** Fail-open cap, after this many missed wake confirmations, dismiss outright rather than ring forever. */
         private const val MAX_WAKE_CONFIRM_ATTEMPTS = 3
@@ -195,6 +198,14 @@ class AlarmService : Service() {
             }
             "CONFIRM_AWAKE" -> {
                 handleConfirmAwake()
+            }
+            ACTION_WAKE_CONFIRM_EXPIRED -> {
+                val targetEpisode = intent.getIntExtra(EXTRA_WAKE_CONFIRM_EPISODE, -1)
+                if (targetEpisode == alarmEpisode &&
+                    _phase.value == AlarmPhase.AWAITING_WAKE_CONFIRMATION
+                ) {
+                    handleWakeConfirmExpired(targetEpisode)
+                }
             }
             "SNOOZE" -> {
                 val episode = alarmEpisode
@@ -553,34 +564,81 @@ class AlarmService : Service() {
             return
         }
 
-        // WAKE-01 window: the per-alarm smart wake window (in minutes) is authoritative for the
-        // alarm that is firing. The confirmation countdown lasts as long as the alarm's own wake
-        // window. Alarms fired without one (legacy pending intents) keep the global preference.
-        val windowSeconds = currentWakeWindowMinutes?.let { it * 60 }
-            ?: preferencesRepository.get().wakeVerificationWindowSeconds.first()
+        // WAKE-01: post-dismiss wake verification always uses the user's configured
+        // confirmation timeout (seconds, 5..60), never the smart-wake early window (minutes) (F-32).
+        val windowSeconds = resolveWakeVerificationWindowSeconds(
+            preferencesRepository.get().wakeVerificationWindowSeconds.first()
+        )
         if (episode != alarmEpisode) return
         stopAlarm()
         _phase.value = AlarmPhase.AWAITING_WAKE_CONFIRMATION
-        _wakeConfirmDeadlineMillis.value = System.currentTimeMillis() + windowSeconds * 1000L
+        val deadlineMillis = System.currentTimeMillis() + windowSeconds * 1000L
+        _wakeConfirmDeadlineMillis.value = deadlineMillis
+        scheduleWakeConfirmDeadline(deadlineMillis, episode)
 
         wakeConfirmJob = serviceScope.launch {
             delay(windowSeconds * 1000L)
-            // WAKE-02: window elapsed without confirmation, re-ring via the CAPTCHA engine,
-            // unless the fail-open cap has been hit, in which case dismiss rather than ring forever.
-            wakeConfirmAttempts++
-            _wakeConfirmDeadlineMillis.value = null
-            if (wakeConfirmAttempts >= MAX_WAKE_CONFIRM_ATTEMPTS) {
-                // Never acknowledged and the fail-open cap hit: history calls this MISSED.
-                performFullDismiss(AlarmEventType.MISSED)
+            handleWakeConfirmExpired(episode)
+        }
+    }
+
+    @Synchronized
+    private fun handleWakeConfirmExpired(episode: Int) {
+        if (episode != alarmEpisode || _phase.value != AlarmPhase.AWAITING_WAKE_CONFIRMATION) return
+        wakeConfirmJob?.cancel()
+        wakeConfirmJob = null
+        cancelWakeConfirmDeadline()
+        // WAKE-02: window elapsed without confirmation, re-ring via the CAPTCHA engine,
+        // unless the fail-open cap has been hit, in which case dismiss rather than ring forever.
+        wakeConfirmAttempts++
+        _wakeConfirmDeadlineMillis.value = null
+        if (wakeConfirmAttempts >= MAX_WAKE_CONFIRM_ATTEMPTS) {
+            // Never acknowledged and the fail-open cap hit: history calls this MISSED.
+            performFullDismiss(AlarmEventType.MISSED)
+        } else {
+            reRing()
+        }
+    }
+
+    private fun wakeConfirmPendingIntent(episode: Int): android.app.PendingIntent {
+        val intent = Intent(this, AlarmService::class.java).apply {
+            action = ACTION_WAKE_CONFIRM_EXPIRED
+            putExtra(EXTRA_WAKE_CONFIRM_EPISODE, episode)
+        }
+        return android.app.PendingIntent.getService(
+            this,
+            WAKE_CONFIRM_REQUEST_CODE,
+            intent,
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun scheduleWakeConfirmDeadline(deadlineMillis: Long, episode: Int) {
+        val am = getSystemService(android.app.AlarmManager::class.java) ?: return
+        val pi = wakeConfirmPendingIntent(episode)
+        runCatching {
+            val canExact = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                am.canScheduleExactAlarms()
             } else {
-                reRing()
+                true
+            }
+            if (canExact) {
+                am.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, deadlineMillis, pi)
+            } else {
+                am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, deadlineMillis, pi)
             }
         }
+    }
+
+    private fun cancelWakeConfirmDeadline() {
+        val am = getSystemService(android.app.AlarmManager::class.java) ?: return
+        runCatching { am.cancel(wakeConfirmPendingIntent(alarmEpisode)) }
     }
 
     private fun handleConfirmAwake() {
         wakeConfirmJob?.cancel()
         wakeConfirmJob = null
+        cancelWakeConfirmDeadline()
         _wakeConfirmDeadlineMillis.value = null
         // Both history rows are recorded asynchronously by the dismiss sequence
         // (F-S1): no suspension before the stops below.
@@ -629,6 +687,7 @@ class AlarmService : Service() {
         }
         wakeConfirmJob?.cancel()
         wakeConfirmJob = null
+        cancelWakeConfirmDeadline()
         snoozeCount = 0
         _canSnooze.value = true
         _phase.value = AlarmPhase.DISMISSED
@@ -753,11 +812,19 @@ class AlarmService : Service() {
 
     override fun onDestroy() {
         stopAlarm()
+        cancelWakeConfirmDeadline()
         AlarmReceiver.releaseFireWakeLock()
         serviceScope.cancel()
         super.onDestroy()
     }
 }
+
+/**
+ * Computes the post-dismiss wake verification countdown (in seconds).
+ * Always reflects [preferenceSeconds] rather than an alarm's pre-alarm smart-wake window.
+ */
+internal fun resolveWakeVerificationWindowSeconds(preferenceSeconds: Int): Int =
+    preferenceSeconds.coerceAtLeast(5)
 
 /**
  * Dismiss stop sequence (F-S1): the alarm stops, the service leaves the foreground,
