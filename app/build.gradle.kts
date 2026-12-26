@@ -78,12 +78,10 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        ndk {
-            // Phones only: x86/x86_64 exist for emulators and cost ~14 MB of .so weight
-            // (TF Lite runtime + QR scanner ship per-ABI natives). Physical devices are
-            // arm64 (or armv7), so the store channel drops the emulator ABIs.
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
-        }
+        // ABI selection lives in `splits.abi` + `androidComponents` below: standalone
+        // emits per-ABI APKs (arm64-v8a, armeabi-v7a) plus a universal fallback, while
+        // store emits the single universal APK containing both phone ABIs (x86/x86_64 stay
+        // excluded).
     }
 
     signingConfigs {
@@ -176,12 +174,55 @@ android {
             // YAMNet runs on the CPU Interpreter (YamnetAudioClassifier) — the OpenCL GPU
             // delegate .so ships inside the LiteRT AAR unused (~6 MB across ABIs).
             excludes += "**/libLiteRtClGlAccelerator.so"
+            // Phones only: drop emulator x86/x86_64 natives from universal and store APKs
+            // (replaces ndk.abiFilters, which AGP forbids alongside splits.abi). Keeps
+            // store and universal fallback under ~20 MB instead of ~34 MB.
+            excludes += "**/x86/*.so"
+            excludes += "**/x86_64/*.so"
+        }
+    }
+
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = true
         }
     }
 
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
+        }
+    }
+}
+
+val abiVersionCodes = mapOf(
+    "armeabi-v7a" to 1,
+    "arm64-v8a" to 2
+)
+
+androidComponents {
+    onVariants { variant ->
+        variant.outputs.forEach { output ->
+            val abi = output.filters
+                .find { it.filterType == com.android.build.api.variant.FilterConfiguration.FilterType.ABI }
+                ?.identifier
+            if (variant.flavorName == "store") {
+                // Keep store / nightly builds single-APK with exact declaredVersionCode for
+                // F-Droid reproducible builds and rolling nightly upgrades.
+                if (abi != null) {
+                    output.enabled.set(false)
+                }
+            } else {
+                val offset = if (abi == null) {
+                    0
+                } else {
+                    abiVersionCodes[abi] ?: error("Unsupported ABI split '$abi'")
+                }
+                output.versionCode.set(declaredVersionCode * 10 + offset)
+            }
         }
     }
 }

@@ -86,11 +86,11 @@ jobs:
           RELEASE_CERT_SHA256: ${{ vars.RELEASE_CERT_SHA256 }}
         run: |
           OUT="app/build/outputs/apk/store/nightly"
-          if [ -f "$OUT/app-store-nightly-unsigned.apk" ]; then
+          if ls "$OUT"/*-unsigned.apk >/dev/null 2>&1; then
             echo "::error::nightly APK is unsigned (NIGHTLY_* env/secrets missing)"
             exit 1
           fi
-          APK="$OUT/app-store-nightly.apk"
+          APK="$(ls "$OUT"/app-store-universal-nightly.apk 2>/dev/null || ls "$OUT"/app-store-nightly.apk)"
           test -f "$APK" || { echo "::error::$APK not found"; ls -la "$OUT"; exit 1; }
           BT="$(ls -d "${ANDROID_SDK_ROOT:-$ANDROID_HOME}"/build-tools/* | sort -V | tail -1)"
           CERTS="$("$BT/apksigner" verify --print-certs "$APK")"
@@ -119,7 +119,7 @@ jobs:
         run: |
           DATE=$(date -u +%Y%m%d)
           SHA="${GITHUB_SHA::7}"
-          SRC="app/build/outputs/apk/store/nightly/app-store-nightly.apk"
+          SRC="$(ls app/build/outputs/apk/store/nightly/app-store-universal-nightly.apk 2>/dev/null || ls app/build/outputs/apk/store/nightly/app-store-nightly.apk)"
           DEST="Somn-nightly-${DATE}-${SHA}.apk"
           mv "$SRC" "$DEST"
           echo "path=$DEST" >> "$GITHUB_OUTPUT"

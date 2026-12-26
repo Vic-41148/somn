@@ -1,5 +1,6 @@
 package dev.vic41148.somn.core.data.update
 
+import android.os.Build
 import dev.vic41148.somn.core.domain.model.ReleaseInfo
 import org.json.JSONArray
 import org.json.JSONObject
@@ -15,28 +16,65 @@ object ReleaseParser {
     private val CHECKSUM_LINE =
         Regex("""(?i)^\s*([a-f0-9]{64})\s+(\S+\.apk)\s*$""")
 
+    /** Longest ABIs first so `armeabi-v7a` / `x86_64` match before their prefixes. */
+    private val ABI_PATTERNS: List<Pair<String, Regex>> = listOf(
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86_64",
+        "armeabi",
+        "x86"
+    ).map { abi ->
+        abi to Regex("""(?i)(?:^|[-_.])${Regex.escape(abi)}(?:[-.]|\.apk$|$)""")
+    }
+
     /** One release object (the `/releases/latest` shape). */
-    fun parseLatest(raw: String): ReleaseInfo {
+    fun parseLatest(
+        raw: String,
+        supportedAbis: List<String> = deviceSupportedAbis()
+    ): ReleaseInfo {
         val json = JSONObject(raw)
-        return parseRelease(json)
+        return parseRelease(json, supportedAbis)
     }
 
     /** An array of releases (`/releases` shape), newest-first, drafts filtered by the API already. */
-    fun parseHistory(raw: String): List<ReleaseInfo> {
+    fun parseHistory(
+        raw: String,
+        supportedAbis: List<String> = deviceSupportedAbis()
+    ): List<ReleaseInfo> {
         val array = JSONArray(raw)
         val out = ArrayList<ReleaseInfo>(array.length())
         for (i in 0 until array.length()) {
-            out.add(parseRelease(array.getJSONObject(i)))
+            out.add(parseRelease(array.getJSONObject(i), supportedAbis))
         }
         // De-duplicate by tag defensively - a force-pushed tag should not show up twice.
         return out.distinctBy { it.tag }
     }
 
-    private fun parseRelease(json: JSONObject): ReleaseInfo {
+    internal fun detectAssetAbi(assetName: String): String? =
+        ABI_PATTERNS.firstOrNull { (_, regex) -> regex.containsMatchIn(assetName) }?.first
+
+    private fun deviceSupportedAbis(): List<String> =
+        runCatching { Build.SUPPORTED_ABIS?.toList().orEmpty() }.getOrDefault(emptyList())
+
+    private fun selectBestApk(
+        candidates: List<Pair<String, String>>,
+        supportedAbis: List<String>
+    ): Pair<String, String>? {
+        if (candidates.isEmpty()) return null
+        val byAbi = candidates.map { it to detectAssetAbi(it.first) }
+        for (abi in supportedAbis) {
+            byAbi.firstOrNull { (_, assetAbi) -> assetAbi.equals(abi, ignoreCase = true) }
+                ?.let { return it.first }
+        }
+        // No split matched this device's ABI list (or list is unavailable): fall back to a
+        // universal APK so x86 mirrors or future ABIs work without pulling an incompatible split.
+        return byAbi.firstOrNull { (_, assetAbi) -> assetAbi == null }?.first
+    }
+
+    private fun parseRelease(json: JSONObject, supportedAbis: List<String>): ReleaseInfo {
         val tag = json.optString("tag_name", "").trim()
         val assets = json.optJSONArray("assets") ?: JSONArray()
-        var apkName: String? = null
-        var apkUrl: String? = null
+        val apkCandidates = ArrayList<Pair<String, String>>()
         var checksumAssetUrl: String? = null
         for (i in 0 until assets.length()) {
             val asset = assets.optJSONObject(i) ?: continue
@@ -45,9 +83,8 @@ object ReleaseParser {
             when {
                 name.endsWith(".apk", ignoreCase = true) &&
                     !name.contains("-store-", ignoreCase = true) &&
-                    apkName == null -> {
-                    apkName = name
-                    apkUrl = url.ifBlank { null }
+                    url.isNotBlank() -> {
+                    apkCandidates.add(name to url)
                 }
                 (name.equals("checksums.txt", ignoreCase = true) ||
                     name.contains("sha256", ignoreCase = true)) && checksumAssetUrl == null -> {
@@ -55,6 +92,9 @@ object ReleaseParser {
                 }
             }
         }
+        val selectedApk = selectBestApk(apkCandidates, supportedAbis)
+        val apkName = selectedApk?.first
+        val apkUrl = selectedApk?.second
         val version = versionNameFromTag(tag)
 
         // Checksum from the body is only a fallback for releases that skip the checksums.txt asset,

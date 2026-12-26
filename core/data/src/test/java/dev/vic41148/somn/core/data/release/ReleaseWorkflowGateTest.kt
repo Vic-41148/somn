@@ -41,4 +41,16 @@ class ReleaseWorkflowGateTest {
         assertThat(testJob).contains(":app:connectedStandaloneDebugAndroidTest")
         assertThat(testJob).doesNotContain("SIGNING_KEY")
     }
+
+    @Test
+    fun releaseJobPublishesPerAbiSplitsAndUniversalFallback() {
+        val yaml = releaseYaml()
+        val releaseJob = yaml.substringAfter("\n  release:")
+
+        assertThat(releaseJob).contains("Somn-\${{ github.ref_name }}-arm64-v8a.apk")
+        assertThat(releaseJob).contains("Somn-\${{ github.ref_name }}-armeabi-v7a.apk")
+        assertThat(releaseJob).contains("Somn-\${{ github.ref_name }}.apk")
+        assertThat(releaseJob).contains("Somn-store-\${{ github.ref_name }}.apk")
+        assertThat(releaseJob).contains("check-16kb-alignment.sh")
+    }
 }

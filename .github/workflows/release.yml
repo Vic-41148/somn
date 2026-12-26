@@ -215,20 +215,33 @@ jobs:
           APKSIGNER="$(ls -1 "${ANDROID_SDK_ROOT:-$ANDROID_HOME}"/build-tools/*/apksigner | sort -V | tail -1)"
           echo "Using apksigner: $APKSIGNER"
           echo "$SIGNING_KEY" | base64 -d > "$RUNNER_TEMP/release.jks"
+          ROOT_DIR="$PWD"
 
           cd app/build/outputs/apk/standalone/release
-          # No keystore.properties on CI, so AGP names the output app-standalone-release-unsigned.apk.
-          UNSIGNED="$(ls app-standalone-release-unsigned.apk 2>/dev/null || ls app-standalone-release.apk)"
-          SIGNED="Somn-${TAG}.apk"
-          "$APKSIGNER" sign \
-            --ks "$RUNNER_TEMP/release.jks" \
-            --ks-key-alias "$KEY_ALIAS" \
-            --ks-pass "env:KEYSTORE_PASSWORD" \
-            --key-pass "env:KEY_PASSWORD" \
-            --v1-signing-enabled false \
-            --out "$SIGNED" \
-            "$UNSIGNED"
-          "$APKSIGNER" verify --print-certs "$SIGNED"
+          sign_split() {
+            local pattern="$1"
+            local out="$2"
+            local src
+            src="$(ls $pattern 2>/dev/null | head -1 || true)"
+            test -n "$src" || { echo "::error::Missing split APK matching $pattern"; ls -la; exit 1; }
+            "$APKSIGNER" sign \
+              --ks "$RUNNER_TEMP/release.jks" \
+              --ks-key-alias "$KEY_ALIAS" \
+              --ks-pass "env:KEYSTORE_PASSWORD" \
+              --key-pass "env:KEY_PASSWORD" \
+              --v1-signing-enabled false \
+              --out "$out" \
+              "$src"
+            "$APKSIGNER" verify --print-certs "$out"
+          }
+
+          # Sign per-ABI splits plus the universal fallback (keeps Somn-<tag>.apk for fallback/mirrors).
+          sign_split "app-standalone-arm64-v8a-release*.apk" "Somn-${TAG}-arm64-v8a.apk"
+          sign_split "app-standalone-armeabi-v7a-release*.apk" "Somn-${TAG}-armeabi-v7a.apk"
+          sign_split "app-standalone-universal-release*.apk" "Somn-${TAG}.apk"
+
+          bash "$ROOT_DIR/scripts/check-16kb-alignment.sh" "Somn-${TAG}-arm64-v8a.apk"
+          bash "$ROOT_DIR/scripts/check-16kb-alignment.sh" "Somn-${TAG}.apk"
           ls -la
 
       # CycloneDX SBOM of everything shipped in the APK (transitive deps included).
@@ -237,16 +250,20 @@ jobs:
           ./gradlew :app:cyclonedxBom --no-daemon -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace
           cp app/build/reports/cyclonedx/bom.json app/build/outputs/apk/standalone/release/somn-bom.json
 
-      # Emit the signed APK's SHA-256 so release notes don't need a manually
-      # filled placeholder (the signed bytes only exist on CI). The hash is
-      # printed to the run log and uploaded alongside the APK as SHA256SUMS.txt.
+      # Emit the signed APKs' SHA-256 so release notes don't need a manually
+      # filled placeholder (the signed bytes only exist on CI). The hashes are
+      # printed to the run log and uploaded alongside the APKs as SHA256SUMS.txt.
       - name: Compute checksums
         shell: bash
         env:
           TAG: ${{ github.ref_name }}
         run: |
           cd app/build/outputs/apk/standalone/release
-          sha256sum "Somn-${TAG}.apk" somn-bom.json > SHA256SUMS.txt
+          sha256sum \
+            "Somn-${TAG}-arm64-v8a.apk" \
+            "Somn-${TAG}-armeabi-v7a.apk" \
+            "Somn-${TAG}.apk" \
+            somn-bom.json > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       # Store APK for F-Droid's Binaries: URL. AGP must sign it through signingConfig:
@@ -284,9 +301,11 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          cp app/build/outputs/apk/store/release/app-store-release.apk "app/build/outputs/apk/store/release/Somn-store-${TAG}.apk"
+          SRC="$(ls app/build/outputs/apk/store/release/app-store-universal-release.apk 2>/dev/null || ls app/build/outputs/apk/store/release/app-store-release.apk)"
+          cp "$SRC" "app/build/outputs/apk/store/release/Somn-store-${TAG}.apk"
           APKSIGNER="$(ls -1 "${ANDROID_SDK_ROOT:-$ANDROID_HOME}"/build-tools/*/apksigner | sort -V | tail -1)"
           "$APKSIGNER" verify --print-certs "app/build/outputs/apk/store/release/Somn-store-${TAG}.apk"
+          bash scripts/check-16kb-alignment.sh "app/build/outputs/apk/store/release/Somn-store-${TAG}.apk"
 
       - name: Remove signing config
         if: always()
@@ -313,6 +332,8 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
+            app/build/outputs/apk/standalone/release/Somn-${{ github.ref_name }}-arm64-v8a.apk
+            app/build/outputs/apk/standalone/release/Somn-${{ github.ref_name }}-armeabi-v7a.apk
             app/build/outputs/apk/standalone/release/Somn-${{ github.ref_name }}.apk
             app/build/outputs/apk/store/release/Somn-store-${{ github.ref_name }}.apk
             app/build/outputs/apk/standalone/release/somn-bom.json
@@ -353,6 +374,8 @@ jobs:
           name: ${{ steps.notes.outputs.title }}
           body_path: ${{ runner.temp }}/release-body.md
           files: |
+            app/build/outputs/apk/standalone/release/Somn-${{ github.ref_name }}-arm64-v8a.apk
+            app/build/outputs/apk/standalone/release/Somn-${{ github.ref_name }}-armeabi-v7a.apk
             app/build/outputs/apk/standalone/release/Somn-${{ github.ref_name }}.apk
             app/build/outputs/apk/store/release/Somn-store-${{ github.ref_name }}.apk
             app/build/outputs/apk/standalone/release/SHA256SUMS.txt
