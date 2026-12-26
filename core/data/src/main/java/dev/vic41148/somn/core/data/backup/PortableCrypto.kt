@@ -300,3 +300,32 @@ class PortableCrypto @Inject constructor() {
         return buffer
     }
 }
+
+/**
+ * Hand-typed recovery keys arrive lowercase, dashless, padded, or with O/I/L typed for
+ * 0/1. Candidates try the exact input first, so arbitrary custom passphrases keep
+ * working byte-for-byte, then one normalized form: trimmed, uppercased, spaces and
+ * dashes stripped, confusables mapped, re-chunked into groups of four.
+ */
+object RecoveryKeyInput {
+
+    fun candidates(raw: String): List<String> {
+        val normalized = raw.trim().uppercase()
+            .filter { !it.isWhitespace() && it != '-' }
+            .map { char ->
+                when (char) {
+                    'O' -> '0'
+                    'I', 'L' -> '1'
+                    else -> char
+                }
+            }
+            .joinToString("")
+            .chunked(4)
+            .joinToString("-")
+        return if (normalized == raw || normalized.isEmpty()) {
+            listOf(raw)
+        } else {
+            listOf(raw, normalized)
+        }
+    }
+}

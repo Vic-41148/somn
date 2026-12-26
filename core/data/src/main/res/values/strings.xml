@@ -12,6 +12,7 @@
     <string name="backup_invalid">This file is not a readable Somn backup.</string>
     <string name="backup_integrity_failed">Backup failed its integrity check and was not restored.</string>
     <string name="restore_failed">Restore failed.</string>
+    <string name="backup_wrong_recovery_key">Wrong recovery key or damaged backup file.</string>
     <string name="backup_schema_too_new">This backup was made by a newer version of Somn. Update Somn first, then restore it.</string>
     <string name="backup_schema_too_old">This backup is too old to restore safely.</string>
     <string name="backup_schema_invalid">This file does not contain a Somn sleep database.</string>
