@@ -391,8 +391,8 @@ fun SessionDetailScreen(
             if (audioEvents.isNotEmpty()) {
                 SleepCard(title = stringResource(R.string.audio_events)) {
                     PillRow {
-                        val snoreCount = audioEvents.count { it.type == AudioEventType.SNORE }
-                        val coughCount = audioEvents.count { it.type == AudioEventType.COUGH }
+                        val snoreCount = audioEvents.count { it.type == AudioEventType.SNORE && !it.excludedFromStats }
+                        val coughCount = audioEvents.count { it.type == AudioEventType.COUGH && !it.excludedFromStats }
                         val talkCount = audioEvents.count { it.type == AudioEventType.TALK }
                         MetricChip(label = stringResource(R.string.snoring), value = "$snoreCount", modifier = Modifier.weight(1f).fillMaxHeight())
                         MetricChip(label = stringResource(R.string.coughs), value = "$coughCount", modifier = Modifier.weight(1f).fillMaxHeight())

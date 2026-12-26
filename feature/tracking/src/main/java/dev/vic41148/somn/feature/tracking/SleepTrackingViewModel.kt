@@ -350,7 +350,9 @@ class SleepTrackingViewModel @Inject constructor(
         val partialSession = buildCompletedSession(
             session = session,
             epochs = epochs,
-            coughCount = audioEventsForSession.count { it.type == dev.vic41148.somn.core.domain.model.AudioEventType.COUGH },
+            coughCount = audioEventsForSession.count {
+                it.type == dev.vic41148.somn.core.domain.model.AudioEventType.COUGH && !it.excludedFromStats
+            },
             endTimeMillis = endTimeMillis,
             avgBrpm = session.avgBreathingRateBrpm,
             isPartial = true,
@@ -515,7 +517,9 @@ class SleepTrackingViewModel @Inject constructor(
         val completedSession = buildCompletedSession(
             session = session,
             epochs = finalizedEpochs,
-            coughCount = audioEvents.count { it.type == dev.vic41148.somn.core.domain.model.AudioEventType.COUGH },
+            coughCount = audioEvents.count {
+                it.type == dev.vic41148.somn.core.domain.model.AudioEventType.COUGH && !it.excludedFromStats
+            },
             endTimeMillis = endTimeMillis,
             avgBrpm = avgBrpm,
             isPartial = isPartial,

@@ -654,7 +654,8 @@ class SleepTrackingService : Service() {
             timestampMillis     = epochData.timestampMillis,
             stage               = stage,
             movementMagnitude   = epochData.movementMagnitude,
-            movementVariability = epochData.movementVariability
+            movementVariability = epochData.movementVariability,
+            audioMarginDb       = audioEventClassifier.consumeEpochAudioMarginDb()
         )
 
         // Stage smoothing: the epoch before this one now has a successor, so it can be written
@@ -750,11 +751,28 @@ class SleepTrackingService : Service() {
             } else {
                 null
             }
+            val isMusicActive = runCatching {
+                (getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager)?.isMusicActive == true
+            }.getOrDefault(false)
+            val syllabicScore = dev.vic41148.somn.core.audio.ExternalAudioDetector
+                .computeSyllabicModulationIndex(rawBuffer, AudioCollector.SAMPLE_RATE)
+            val currentStage = pendingRawEpoch?.stage ?: prevStage
+            val excludedFromStats = dev.vic41148.somn.core.domain.usecase.SignalQualityUseCase
+                .shouldExcludeAudioEventFromStats(
+                    event = event,
+                    midpointStage = currentStage,
+                    isExternalMusicActive = isMusicActive,
+                    syllabicModulationScore = syllabicScore
+                )
             kotlinx.coroutines.withContext(Dispatchers.IO) {
-                event = event.copy(clipPath = clipPath)
+                event = event.copy(clipPath = clipPath, excludedFromStats = excludedFromStats)
                 sleepRepository.insertAudioEvent(event)
             }
-            if (event.type == dev.vic41148.somn.core.domain.model.AudioEventType.SNORE && snoreNudgeEnabled) {
+            if (
+                !event.excludedFromStats &&
+                event.type == dev.vic41148.somn.core.domain.model.AudioEventType.SNORE &&
+                snoreNudgeEnabled
+            ) {
                 snoringNudgeController.nudge()
             }
             }
@@ -1033,7 +1051,9 @@ class SleepTrackingService : Service() {
         val completedSession = buildCompletedSession(
             session = session,
             epochs = epochs,
-            coughCount = audioEvents.count { it.type == dev.vic41148.somn.core.domain.model.AudioEventType.COUGH },
+            coughCount = audioEvents.count {
+                it.type == dev.vic41148.somn.core.domain.model.AudioEventType.COUGH && !it.excludedFromStats
+            },
             endTimeMillis = now,
             avgBrpm = avgBrpm,
             isPartial = false,

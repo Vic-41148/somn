@@ -55,6 +55,22 @@ class AudioEventClassifier(
     private val currentBuffer = ShortArray(maxBufferedSamples)
     private var bufferedSampleCount = 0
 
+    private var epochMarginDbSum = 0.0
+    private var epochMarginDbCount = 0
+
+    /**
+     * Returns the mean dB-over-noise-floor observed since the previous call
+     * (4.4 / F03), or null if the adaptive floor is not yet warmed up or no
+     * buffers arrived. Resets the accumulator on read.
+     */
+    fun consumeEpochAudioMarginDb(): Float? {
+        if (epochMarginDbCount == 0) return null
+        val mean = (epochMarginDbSum / epochMarginDbCount).toFloat()
+        epochMarginDbSum = 0.0
+        epochMarginDbCount = 0
+        return mean
+    }
+
     /**
      * Processes an audio buffer and returns an AudioEvent if an event just finished.
      */
@@ -66,6 +82,8 @@ class AudioEventClassifier(
         val dbOverFloor = noiseFloor.dbOverFloor(rms.toFloat())
 
         val isLoud = if (noiseFloor.isReady) {
+            epochMarginDbSum += dbOverFloor
+            epochMarginDbCount++
             dbOverFloor >= (ADAPTIVE_MARGIN_DB - clampedOffsetDb) &&
                 db > (MIN_SILENT_ROOM_DB - clampedOffsetDb)
         } else {
