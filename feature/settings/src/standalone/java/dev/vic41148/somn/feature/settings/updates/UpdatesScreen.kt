@@ -163,8 +163,8 @@ fun UpdatesScreen(
             )
         }
 
-        // Version list
-        when {
+        // Version list (stable channel only; nightly hides history and updates via the staged card)
+        if (!viewModel.isNightlyChannel) when {
             historyLoading && history.isEmpty() -> {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp))

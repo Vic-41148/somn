@@ -28,6 +28,10 @@ fun buildOutlook(
     cycleCoaching: String? = null,
     /** R6: prior-day movement, adds an activity sentence in the morning when present. */
     activity: ActivityDeviation? = null,
+    /** Coach v2: expected post-wake grogginess length in minutes, when known. */
+    grogginessMinutes: Int? = null,
+    /** Coach v2: chronotype midpoint in minutes-of-day, when assessed. */
+    chronotypeMidpointMinutes: Int? = null,
     locale: Locale = Locale.ENGLISH
 ): String {
     val russian = locale.language == "ru"
@@ -75,7 +79,13 @@ fun buildOutlook(
         val second = if (correlationInsight != null) "$first $correlationInsight" else first
         val activitySentence = activitySentence(activity, russian)
         val third = if (activitySentence != null) "$second $activitySentence" else second
-        return if (cycleCoaching != null) "$third $cycleCoaching" else third
+        // Coach v2 (F21): labelled windows, each traceable to a displayed input
+        // (last night's score tier / assessed chronotype midpoint).
+        val grogginess = grogginessSentence(grogginessMinutes, russian)
+        val fourth = if (grogginess != null) "$third $grogginess" else third
+        val focus = focusWindowSentence(chronotypeMidpointMinutes, russian)
+        val fifth = if (focus != null) "$fourth $focus" else fourth
+        return if (cycleCoaching != null) "$fifth $cycleCoaching" else fifth
     } else {
         val parts = mutableListOf<String>()
         when (readiness.zone) {
@@ -88,6 +98,52 @@ fun buildOutlook(
             parts.add(if (russian) "Постоянное время отхода ко сну важнее идеального." else "A consistent bedtime matters more than a perfect one.")
         }
         parts.joinToString(" ")
+    }
+}
+
+/**
+ * Coach v2 grogginess window from last night's score tier. Diary nights return
+ * null (D13): their duration-only sub-score says nothing about inertia. Poor
+ * nights groggier for longer; a good night still gets an honest half hour.
+ */
+fun inertiaWindowMinutes(lastSession: dev.vic41148.somn.core.domain.model.SleepSession?): Int? {
+    val session = lastSession ?: return null
+    if (!session.isCompleted) return null
+    if (session.sessionType == dev.vic41148.somn.core.domain.model.SessionType.DIARY) return null
+    return when {
+        session.sleepScore < 50 -> 60
+        session.sleepScore < 70 -> 45
+        else -> 30
+    }
+}
+
+private fun grogginessSentence(minutes: Int?, russian: Boolean): String? {
+    if (minutes == null || minutes <= 0) return null
+    return if (russian) {
+        "Окно вялости: около первых $minutes минут после пробуждения возможна " +
+            "заторможенность; свет и движение помогают её преодолеть."
+    } else {
+        "Grogginess window: expect reduced sharpness for about the first " +
+            "$minutes minutes after waking; light and movement help it pass."
+    }
+}
+
+/**
+ * Peak-focus window ~2-4h after natural wake (~6-8h after the sleep midpoint),
+ * wrapping past midnight. For an average 03:30 sleep midpoint this lands on
+ * 09:30-11:30.
+ */
+private fun focusWindowSentence(midpointMinutes: Int?, russian: Boolean): String? {
+    if (midpointMinutes == null) return null
+    val start = (midpointMinutes + 360).mod(1440)
+    val end = (midpointMinutes + 480).mod(1440)
+    fun clock(minutes: Int): String = String.format(Locale.US, "%02d:%02d", minutes / 60, minutes % 60)
+    return if (russian) {
+        "Окно высокой концентрации: около ${clock(start)}–${clock(end)} " +
+            "по вашему хронотипу."
+    } else {
+        "Focus window: around ${clock(start)}-${clock(end)}, based on your " +
+            "chronotype midpoint."
     }
 }
 

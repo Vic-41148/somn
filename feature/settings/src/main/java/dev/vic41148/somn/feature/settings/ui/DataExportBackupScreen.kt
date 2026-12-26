@@ -583,6 +583,25 @@ fun DataExportBackupScreen(
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
+
+                val clinicianZipLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.CreateDocument("application/zip")
+                ) { uri ->
+                    if (uri != null) {
+                        viewModel.exportClinicianZipTo(context, uri)
+                    }
+                }
+                Button(
+                    onClick = { clinicianZipLauncher.launch("somn-clinician-packet.zip") },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.outlinedButtonColors()
+                ) {
+                    Icon(Icons.Default.Download, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(stringResource(dev.vic41148.somn.feature.settings.R.string.clinician_zip_action))
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
                 HorizontalDivider()
                 Spacer(modifier = Modifier.height(8.dp))
 

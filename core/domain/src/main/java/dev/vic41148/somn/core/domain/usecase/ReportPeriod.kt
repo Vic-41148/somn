@@ -177,3 +177,107 @@ private fun russianNights(n: Int): String = when {
 const val REPORT_PDF_DISCLAIMER_RU =
     "Информация о самочувствии, а не медицинская рекомендация. " +
         "Если что-то здесь вас беспокоит, об этом стоит рассказать врачу."
+
+/**
+ * 4.9 (F10, D7): clinician packet model - a 30-night summary table plus an
+ * explicit Methods & Limitations section. The guardrail wording is the point:
+ * phone-estimated stages are never presented as polysomnography, and breathing
+ * pauses are reported as observed pauses >= 10s only, never as an AHI.
+ */
+fun toClinicianPdfModel(
+    sessions: List<SleepSession>,
+    includeScores: Boolean = true,
+    locale: Locale = Locale.US
+): ReportPdfModel {
+    val ru = locale.language == "ru"
+    fun t(en: String, ruText: String) = if (ru) ruText else en
+    val zone = ZoneId.systemDefault()
+    val last30 = sessions
+        .filter { it.isCompleted }
+        .sortedBy { it.startTimeMillis }
+        .takeLast(30)
+    val summary = summarizeSessions(last30)
+    val dateFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US)
+
+    val averageRows = if (summary == null) {
+        listOf(t("Nights tracked", "Ночей с отслеживанием") to "0")
+    } else {
+        buildList {
+            add(t("Nights in packet", "Ночей в пакете") to "${summary.nights}")
+            add(
+                t("Average sleep", "Средняя длительность сна") to
+                    formatDurationShort(summary.avgDurationMinutes)
+            )
+            add(
+                t("Average efficiency", "Средняя эффективность") to
+                    "${summary.avgEfficiencyPercent}%"
+            )
+            if (includeScores) {
+                add(t("Average score", "Средняя оценка") to "${summary.avgScore}")
+            }
+        }
+    }
+
+    val nightlyRows = last30.map { session ->
+        val date = Instant.ofEpochMilli(session.startTimeMillis).atZone(zone)
+            .toLocalDate().format(dateFormat)
+        val value = if (includeScores) {
+            "${formatDurationShort(session.sleepDurationMinutes)} · " +
+                "${session.sleepEfficiency.toInt()}% · ${t("score", "оценка")} ${session.sleepScore}"
+        } else {
+            "${formatDurationShort(session.sleepDurationMinutes)} · " +
+                "${session.sleepEfficiency.toInt()}%"
+        }
+        date to value
+    }
+
+    return ReportPdfModel(
+        title = t("Somn Clinician Report", "Somn · Отчёт для врача"),
+        subtitle = t("Last 30 nights", "Последние 30 ночей"),
+        stageEstimateCaption = t(
+            "Estimated from phone movement",
+            "Оценка по движению телефона"
+        ),
+        sections = listOf(
+            ReportPdfSection(t("Summary", "Сводка"), averageRows),
+            ReportPdfSection(t("30-night summary", "Сводка за 30 ночей"), nightlyRows),
+            ReportPdfSection(
+                t("Methods & Limitations", "Методы и ограничения"),
+                listOf(
+                    t("Sleep stages", "Стадии сна") to t(
+                        "Estimated from phone movement (accelerometer and microphone " +
+                            "heuristics). Phone estimates, not polysomnography (PSG): " +
+                            "do not treat stage percentages as clinical measurements.",
+                        "Оценены по движению телефона (эвристики акселерометра и микрофона). " +
+                            "Оценки телефона, а не полисомнография: не считайте проценты стадий " +
+                            "клиническими измерениями."
+                    ),
+                    t("Breathing pauses", "Паузы дыхания") to t(
+                        "Observed breathing pauses >= 10s are reported as observed pauses " +
+                            "only. This report does not diagnose sleep apnoea and never " +
+                            "reports an AHI.",
+                        "Наблюдаемые паузы дыхания >= 10s сообщаются только как " +
+                            "наблюдаемые паузы. Этот отчёт не диагностирует апноэ сна " +
+                            "и никогда не сообщает AHI."
+                    ),
+                    t("Diary nights", "Дневниковые ночи") to t(
+                        "Diary entries are self-reported tapped blocks with no stage or " +
+                            "audio data; they count toward duration only.",
+                        "Дневниковые записи — это блоки, отмеченные пользователем, без " +
+                            "данных о стадиях и звуке; они учитываются только по длительности."
+                    ),
+                    t("Scores", "Оценки") to t(
+                        "Scores are wellness estimates from duration, regularity, and " +
+                            "stage heuristics, not a medical assessment.",
+                        "Оценки — это оценки самочувствия по длительности, регулярности " +
+                            "и эвристикам стадий, а не медицинская оценка."
+                    )
+                )
+            ),
+            ReportPdfSection(
+                t("About this report", "Об этом отчёте"),
+                listOf(t("Note", "Примечание") to t(REPORT_PDF_DISCLAIMER, REPORT_PDF_DISCLAIMER_RU))
+            )
+        )
+    )
+}

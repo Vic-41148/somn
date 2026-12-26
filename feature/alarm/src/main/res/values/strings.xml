@@ -5,4 +5,18 @@
  <string name="day_initial_mon">M</string><string name="day_initial_tue">T</string><string name="day_initial_wed">W</string><string name="day_initial_thu">T</string><string name="day_initial_fri">F</string><string name="day_initial_sat">S</string><string name="day_initial_sun">S</string>
  <string name="remove_repeat_day">Remove %1$s</string><string name="add_repeat_day">Repeat on %1$s</string>
  <string name="today">Today</string><string name="yesterday">Yesterday</string><string name="no_missed_alarms_week">No missed alarms this week</string>
+ <string name="alarm_vibration">Vibration</string>
+ <string name="alarm_gradual_volume_off">Gradual volume: Off</string>
+ <string name="alarm_gradual_volume_seconds">Gradual volume: %1$ds</string>
+ <string name="alarm_captcha_override">Dismiss task</string>
+ <string name="captcha_use_default">Use default</string>
+ <string name="captcha_math">Math</string>
+ <string name="captcha_shake">Shake</string>
+ <string name="captcha_qr">QR</string>
+ <string name="captcha_nfc">NFC</string>
+ <string name="fsi_prompt_title">Full-screen alarms disabled</string>
+ <string name="fsi_prompt_body">Android blocks full-screen alarm alerts when this permission is off. Allow full-screen intents so alarms wake the screen over the lock screen.</string>
+ <string name="fsi_banner_text">Full-screen alarm permission is off. Alarms may only show as a quiet banner while locked.</string>
+ <string name="fsi_open_settings">Open settings</string>
+ <string name="fsi_not_now">Not now</string>
 </resources>

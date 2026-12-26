@@ -38,8 +38,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import dev.vic41148.somn.core.domain.model.Alarm
+import android.os.Build
 import android.text.format.DateFormat
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.vic41148.somn.core.ui.localization.formatClock
 import dev.vic41148.somn.core.ui.localization.resolve24h
 import dev.vic41148.somn.feature.alarm.AlarmViewModel
@@ -54,10 +63,22 @@ fun AlarmListScreen(
 ) {
     val alarms by viewModel.alarms.collectAsState()
     val timeFormatPref by viewModel.timeFormatPreference.collectAsState()
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var canFullScreen by remember { mutableStateOf(canUseFullScreenIntentCompat(context)) }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                canFullScreen = canUseFullScreenIntentCompat(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val use24h = resolve24h(
         timeFormatPref,
         LocalConfiguration.current.locales[0],
-        DateFormat.is24HourFormat(LocalContext.current)
+        DateFormat.is24HourFormat(context)
     )
 
     Scaffold(
@@ -142,6 +163,37 @@ fun AlarmListScreen(
                         )
                         IconButton(onClick = onHistory) {
                             Icon(Icons.Default.History, contentDescription = stringResource(R.string.alarm_history))
+                        }
+                    }
+                }
+                if (alarms.any { it.isEnabled } &&
+                    needsFullScreenIntentPrompt(Build.VERSION.SDK_INT, canFullScreen)
+                ) {
+                    item {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.fsi_banner_text),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = {
+                                    runCatching { context.startActivity(fullScreenIntentSettingsIntent(context)) }
+                                }) {
+                                    Text(stringResource(R.string.fsi_open_settings))
+                                }
+                            }
                         }
                     }
                 }

@@ -76,6 +76,7 @@ dependencies {
     implementation(libs.work.runtime)
 
     testImplementation(libs.junit)
+    testImplementation(libs.coroutines.test)
     testImplementation(libs.truth)
     testImplementation(libs.robolectric)
     testImplementation(libs.room.runtime)

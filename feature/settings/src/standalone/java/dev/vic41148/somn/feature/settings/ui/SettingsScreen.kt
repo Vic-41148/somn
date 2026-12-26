@@ -100,7 +100,8 @@ fun SettingsScreen(
     onNavigateToCognitiveWindDown: () -> Unit = {},
     onNavigateToADHDCooldown: () -> Unit = {},
     onNavigateToMenoSurvey: () -> Unit = {},
-    onNavigateToLicenses: () -> Unit = {}
+    onNavigateToLicenses: () -> Unit = {},
+    onNavigateToSensorTest: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsState()
@@ -223,6 +224,7 @@ fun SettingsScreen(
     val showAbout = settingMatches("About", "about", "app lock", "lock", "biometric", "PIN", "license", "open source", "version")
     val showAppearance = settingMatches("Appearance", "appearance", "theme", "dark", "light", "wallpaper", "dynamic color", "morning ready", "weekly rhythm", "sleep debt", "wind down", "smart alarm", "ритм недели", "дефицит сна", "подготовка ко сну", "умный будильник", "language", "english", "russian", "русский", "dock", "bubble", "navigation", "nav bar", "glide", "док", "пузырь", "навигация", "time format", "time", "clock", "format", "12-hour", "24-hour", "12h", "24h", "время", "формат")
     val showWakeVerify = settingMatches("Wake-Up Verification", "wake", "verification", "awake", "confirm", "alarm")
+    val showSmartWake = settingMatches("Smart Wake Sensitivity", "smart wake", "sensitivity", "shake", "movement", "early wake", "gently", "умный будильник", "чувствительность")
     val showSnore = settingMatches("Anti-Snore Nudge", "snore", "snoring", "nudge", "vibrate")
     val showSleepTalk = settingMatches("Sleep-Talk Recordings", "sleep talk", "recording", "microphone", "audio", "clip", "retention", "delete")
     val showDeleteData = settingMatches("Delete Data", "delete", "erase", "wipe", "purge", "reset", "remove")
@@ -242,7 +244,7 @@ fun SettingsScreen(
     // broader hasCycleProfile() gate also left an empty card for cycling/pregnant profiles (K4/F7).
     val showCycleSection = showCycle && profile?.showMenopauseFeatures == true
     val anySectionVisible = showUpdates || showProfile || showSleepTarget || showRecovery || showCycleSection ||
-        showHaptics || showAbout || showAppearance || showWakeVerify || showSnore ||
+        showHaptics || showAbout || showAppearance || showWakeVerify || showSmartWake || showSnore ||
         showSleepTalk || showDeleteData || showSensor || showOversleep ||
         showSeasonal || showCaptcha || showExport || showNas || showHealth ||
         showExperimental || showWindDown || showPrivacy
@@ -600,6 +602,13 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(8.dp))
+                    Button(
+                        onClick = onNavigateToSensorTest,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(stringResource(dev.vic41148.somn.feature.settings.R.string.sensor_test_entry))
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
                     HorizontalDivider()
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -723,7 +732,7 @@ fun SettingsScreen(
         }
 
         // Alarm
-        if (showCaptcha || showWakeVerify) item {
+        if (showCaptcha || showWakeVerify || showSmartWake) item {
             SettingCategory(title = "Alarm", forceExpand = searchQuery.isNotBlank()) {
 
         
@@ -833,6 +842,28 @@ fun SettingsScreen(
                         )
                     }
                 }
+
+            if (showSmartWake) {
+                SettingSection(title = stringResource(dev.vic41148.somn.feature.settings.R.string.smart_wake_section_title)) {
+                    SettingToggle(
+                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.smart_wake_enabled_title),
+                        checked = settings.smartWakeEnabled,
+                        onCheckedChange = { viewModel.updateSmartWakeEnabled(it) }
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(dev.vic41148.somn.feature.settings.R.string.smart_wake_enabled_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (settings.smartWakeEnabled) {
+                    SmartWakeSensitivitySection(
+                        threshold = settings.smartWakeMinMagnitude,
+                        onThresholdChange = { viewModel.updateSmartWakeMinMagnitude(it) }
+                    )
+                }
+            }
 
             }
         }
@@ -1035,6 +1066,28 @@ fun SettingsScreen(
                         title = stringResource(dev.vic41148.somn.feature.settings.R.string.health_connect_sync_title),
                         checked = settings.healthConnectEnabled,
                         onCheckedChange = { viewModel.updateHealthConnectEnabled(it) }
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    SettingToggle(
+                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.free_running_schedule_title),
+                        checked = settings.freeRunningSchedule,
+                        onCheckedChange = { viewModel.updateFreeRunningSchedule(it) }
+                    )
+                    Text(
+                        text = stringResource(dev.vic41148.somn.feature.settings.R.string.free_running_schedule_description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    SettingToggle(
+                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.caffeine_smoker_title),
+                        checked = settings.caffeineSmoker,
+                        onCheckedChange = { viewModel.updateCaffeineSmoker(it) }
+                    )
+                    SettingToggle(
+                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.hormonal_contraception_title),
+                        checked = settings.hormonalContraception,
+                        onCheckedChange = { viewModel.updateHormonalContraception(it) }
                     )
 
                     if (settings.healthConnectEnabled) {

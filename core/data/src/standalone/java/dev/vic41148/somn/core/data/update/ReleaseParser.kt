@@ -16,6 +16,10 @@ object ReleaseParser {
     private val CHECKSUM_LINE =
         Regex("""(?i)^\s*([a-f0-9]{64})\s+(\S+\.apk)\s*$""")
 
+    /** Nightly asset name: Somn-nightly-<yyyymmdd>-<code>-<sha7>[-<abi>].apk (code = commit minutes). */
+    private val NIGHTLY_ASSET_CODE =
+        Regex("""Somn-nightly-\d+-(\d+)-[0-9a-f]{7}(?:-[A-Za-z0-9_-]+)?\.apk$""")
+
     /** Longest ABIs first so `armeabi-v7a` / `x86_64` match before their prefixes. */
     private val ABI_PATTERNS: List<Pair<String, Regex>> = listOf(
         "arm64-v8a",
@@ -26,6 +30,12 @@ object ReleaseParser {
     ).map { abi ->
         abi to Regex("""(?i)(?:^|[-_.])${Regex.escape(abi)}(?:[-.]|\.apk$|$)""")
     }
+
+    private data class ApkCandidate(
+        val name: String,
+        val url: String,
+        val digest: String?
+    )
 
     /** One release object (the `/releases/latest` shape). */
     fun parseLatest(
@@ -57,11 +67,11 @@ object ReleaseParser {
         runCatching { Build.SUPPORTED_ABIS?.toList().orEmpty() }.getOrDefault(emptyList())
 
     private fun selectBestApk(
-        candidates: List<Pair<String, String>>,
+        candidates: List<ApkCandidate>,
         supportedAbis: List<String>
-    ): Pair<String, String>? {
+    ): ApkCandidate? {
         if (candidates.isEmpty()) return null
-        val byAbi = candidates.map { it to detectAssetAbi(it.first) }
+        val byAbi = candidates.map { it to detectAssetAbi(it.name) }
         for (abi in supportedAbis) {
             byAbi.firstOrNull { (_, assetAbi) -> assetAbi.equals(abi, ignoreCase = true) }
                 ?.let { return it.first }
@@ -74,7 +84,7 @@ object ReleaseParser {
     private fun parseRelease(json: JSONObject, supportedAbis: List<String>): ReleaseInfo {
         val tag = json.optString("tag_name", "").trim()
         val assets = json.optJSONArray("assets") ?: JSONArray()
-        val apkCandidates = ArrayList<Pair<String, String>>()
+        val apkCandidates = ArrayList<ApkCandidate>()
         var checksumAssetUrl: String? = null
         for (i in 0 until assets.length()) {
             val asset = assets.optJSONObject(i) ?: continue
@@ -84,7 +94,8 @@ object ReleaseParser {
                 name.endsWith(".apk", ignoreCase = true) &&
                     !name.contains("-store-", ignoreCase = true) &&
                     url.isNotBlank() -> {
-                    apkCandidates.add(name to url)
+                    val digest = asset.optString("digest", "").ifBlank { null }
+                    apkCandidates.add(ApkCandidate(name, url, digest))
                 }
                 (name.equals("checksums.txt", ignoreCase = true) ||
                     name.contains("sha256", ignoreCase = true)) && checksumAssetUrl == null -> {
@@ -93,20 +104,33 @@ object ReleaseParser {
             }
         }
         val selectedApk = selectBestApk(apkCandidates, supportedAbis)
-        val apkName = selectedApk?.first
-        val apkUrl = selectedApk?.second
-        val version = versionNameFromTag(tag)
+        val apkName = selectedApk?.name
+        val apkUrl = selectedApk?.url
 
-        // Checksum from the body is only a fallback for releases that skip the checksums.txt asset,
-        // a matching line naming the specific APK is preferred over the first bare hash.
+        // Nightly channel: the rolling `nightly` prerelease encodes its monotonic commit-minute
+        // versionCode in the asset name (Somn-nightly-<date>-<code>-<sha7>.apk).
+        val nightlyCode = if (tag == "nightly") {
+            apkName?.let { NIGHTLY_ASSET_CODE.find(it)?.groupValues?.get(1)?.toIntOrNull() }
+        } else {
+            null
+        }
+        val version = nightlyCode?.let { "nightly.$it" } ?: versionNameFromTag(tag)
+
+        // Checksum priority: named line in release body, then GitHub's asset SHA-256 digest
+        // (which rolling nightly releases rely on because they ship no checksums.txt).
         val body = json.optString("body", "")
         val checksumFromBody = extractChecksumFromBody(body, apkName)
+        val checksumFromDigest = selectedApk?.digest
+            ?.removePrefix("sha256:")
+            ?.takeIf { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F' } }
+            ?.lowercase()
 
         return ReleaseInfo(
             tag = tag,
             versionName = version,
+            versionCode = nightlyCode ?: 0,
             apkUrl = apkUrl,
-            checksumSha256 = checksumFromBody,
+            checksumSha256 = checksumFromBody ?: checksumFromDigest,
             checksumAssetUrl = checksumAssetUrl,
             notes = body,
             publishedAt = json.optString("published_at", "").ifBlank { null },

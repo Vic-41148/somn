@@ -74,6 +74,9 @@
     <string name="total_sleep">Всего сна</string>
     <string name="best_night">Лучшая ночь</string>
     <string name="share_pdf">Поделиться PDF</string>
+    <string name="clinician_pdf_action">Пакет для врача (PDF)</string>
+    <string name="evening_chart_title">Сон от вечера</string>
+    <string name="evening_chart_caption">Дни идут с 18:00 до 18:00, поэтому ночной сон никогда не разрезается в полночь. Диапазон следует выбранному выше.</string>
     <string name="now_playing">Сейчас играет</string>
     <string name="track_of">Дорожка %1$d из %2$d</string>
     <string name="close_player">Закрыть проигрыватель</string>
@@ -143,4 +146,21 @@
     <string name="edit_times_error_future">Время не может быть в будущем.</string>
     <string name="edit_times_error_short">Длительность сеанса должна быть не менее 1 минуты.</string>
     <string name="edit_times_error_long">Длительность сеанса не может превышать 36 часов.</string>
+    <string name="sleep_chart_title">График сна</string>
+    <string name="sleep_chart_about">О графиках сна</string>
+    <string name="sleep_chart_24h">24 ч</string>
+    <string name="sleep_chart_48h">48 ч</string>
+    <string name="sleep_chart_view_table">Показать таблицей</string>
+    <string name="sleep_chart_view_chart">Показать графиком</string>
+    <string name="sleep_chart_summary">График сна: блоков сна — %1$d</string>
+    <string name="raster_kind_natural">естественный</string>
+    <string name="raster_kind_alarm">с будильником</string>
+    <string name="raster_kind_alarm_edge">(край пробуждения)</string>
+    <string name="raster_kind_nap">дрёма</string>
+    <string name="raster_tau_line">Собственный период (tau): %1$s ч · регулярность по дрейфу ±%2$d мин</string>
+    <string name="raster_consistency_fixed">Регулярность (фиксированные часы): ±%1$d мин</string>
+    <string name="raster_table_line">%1$s %2$s–%3$s · %4$s</string>
+    <string name="raster_table_empty">%1$s — сон не записан</string>
+    <string name="about_sleep_charts_title">О графиках сна</string>
+    <string name="about_sleep_charts_body">График на 48 часов строит каждый день вместе со следующим, поэтому время отхода ко сну, которое каждый день сдвигается позже, читается как диагональ, а не обрывается в полночь. Эти источники описывают рабочий процесс SuperMemo Sleep Chart:</string>
 </resources>

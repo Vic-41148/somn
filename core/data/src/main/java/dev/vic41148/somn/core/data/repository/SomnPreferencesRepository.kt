@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -110,6 +111,10 @@ class SomnPreferencesRepository @Inject constructor(
         val OVERSLEEP_THRESHOLD_MINUTES = intPreferencesKey("oversleep_threshold_minutes")
         val WAKE_VERIFICATION_ENABLED = booleanPreferencesKey("wake_verification_enabled")
         val WAKE_VERIFICATION_WINDOW_SECONDS = intPreferencesKey("wake_verification_window_seconds")
+        /** 3.10: minimum movement magnitude (0.00..0.20 m/s^2) to trigger smart early wake. */
+        val SMART_WAKE_MIN_MAGNITUDE = floatPreferencesKey("smart_wake_min_magnitude")
+        /** 3.10: master switch for smart early wake; per-alarm windows still apply when on. */
+        val SMART_WAKE_ENABLED = booleanPreferencesKey("smart_wake_enabled")
         /** Material You dynamic color on Android 12+, on by default so the theme stays as it was. */
         val USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
         /** Pinned color scheme override. Absent = SYSTEM, follows the OS dark mode. */
@@ -174,6 +179,13 @@ class SomnPreferencesRepository @Inject constructor(
         val LAST_BACKUP_ERROR = stringPreferencesKey("last_backup_error")
         val CONSECUTIVE_BACKUP_FAILURES = intPreferencesKey("consecutive_backup_failures")
         val LAST_BACKUP_FAILURE_ALERT_MILLIS = longPreferencesKey("last_backup_failure_alert_millis")
+        /** 3.7: free-running schedule - consistency measured against the fitted drift line. */
+        val FREE_RUNNING_SCHEDULE = booleanPreferencesKey("free_running_schedule")
+        /** 4.8: open diary entry start (epoch millis), absent when no diary block is open. */
+        val DIARY_START_MILLIS = longPreferencesKey("diary_start_millis")
+        /** 4.12 D10: the only two caffeine-profile inputs (half-life 3.5h / 7.9h). */
+        val CAFFEINE_SMOKER = booleanPreferencesKey("caffeine_smoker")
+        val HORMONAL_CONTRACEPTION = booleanPreferencesKey("hormonal_contraception")
     }
 
     val trackingMode: Flow<dev.vic41148.somn.core.domain.model.TrackingMode> = context.dataStore.data
@@ -406,6 +418,25 @@ class SomnPreferencesRepository @Inject constructor(
 
     suspend fun updateShowHomeSmartAlarm(enabled: Boolean) {
         context.dataStore.edit { it[PreferencesKeys.SHOW_HOME_SMART_ALARM] = enabled }
+    }
+
+    /** 3.10: minimum movement magnitude (0.00..0.20 m/s^2) required to wake early. */
+    val smartWakeMinMagnitude: Flow<Float> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { (it[PreferencesKeys.SMART_WAKE_MIN_MAGNITUDE] ?: 0f).coerceIn(0f, 0.20f) }
+
+    suspend fun updateSmartWakeMinMagnitude(magnitude: Float) {
+        val clamped = magnitude.coerceIn(0f, 0.20f)
+        context.dataStore.edit { it[PreferencesKeys.SMART_WAKE_MIN_MAGNITUDE] = clamped }
+    }
+
+    /** 3.10: master switch for smart early wake, on by default. */
+    val smartWakeEnabled: Flow<Boolean> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { it[PreferencesKeys.SMART_WAKE_ENABLED] ?: true }
+
+    suspend fun updateSmartWakeEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.SMART_WAKE_ENABLED] = enabled }
     }
 
     /** R2: Rest Mode boundary, null when off. Set = now, clear = remove the key. */
@@ -815,6 +846,45 @@ class SomnPreferencesRepository @Inject constructor(
     val consecutiveBackupFailures: Flow<Int> = context.dataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
         .map { it[PreferencesKeys.CONSECUTIVE_BACKUP_FAILURES] ?: 0 }
+
+    /** 3.7: user declares a free-running (drifting, alarm-free) schedule. */
+    val freeRunningSchedule: Flow<Boolean> = observeBoolPreference(
+        PreferencesKeys.FREE_RUNNING_SCHEDULE, default = false
+    )
+
+    suspend fun updateFreeRunningSchedule(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.FREE_RUNNING_SCHEDULE] = enabled }
+    }
+
+    /** 4.8: open diary block start, null when idle. Survives process death by design. */
+    val diaryStartMillis: Flow<Long?> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { it[PreferencesKeys.DIARY_START_MILLIS] }
+
+    suspend fun setDiaryStartMillis(millis: Long?) {
+        context.dataStore.edit { prefs ->
+            if (millis == null) prefs.remove(PreferencesKeys.DIARY_START_MILLIS)
+            else prefs[PreferencesKeys.DIARY_START_MILLIS] = millis
+        }
+    }
+
+    /** 4.12 D10: smoker flag for the caffeine half-life model. */
+    val caffeineSmoker: Flow<Boolean> = observeBoolPreference(
+        PreferencesKeys.CAFFEINE_SMOKER, default = false
+    )
+
+    suspend fun updateCaffeineSmoker(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.CAFFEINE_SMOKER] = enabled }
+    }
+
+    /** 4.12 D10: hormonal contraception flag for the caffeine half-life model. */
+    val hormonalContraception: Flow<Boolean> = observeBoolPreference(
+        PreferencesKeys.HORMONAL_CONTRACEPTION, default = false
+    )
+
+    suspend fun updateHormonalContraception(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.HORMONAL_CONTRACEPTION] = enabled }
+    }
 
     /** One-shot read for BackupRepository's status transition; never throws on IO error. */
     suspend fun getBackupStatus(): BackupStatus {

@@ -1,0 +1,76 @@
+package dev.vic41148.somn.core.domain.usecase
+
+import dev.vic41148.somn.core.domain.model.SessionType
+import dev.vic41148.somn.core.domain.model.SleepSession
+
+/**
+ * 4.8 (#40, D13): builds a completed DIARY session from tapped timestamps plus
+ * the morning form. No sensors, no mic, no epochs - the user is the sensor.
+ *
+ * Duration math is honest about what was reported: asleep time is the tapped
+ * block minus reported latency and WASO. The score is a labelled duration-only
+ * sub-score (duration vs target, nudged by subjective quality); D13 keeps
+ * diary nights out of stage/score baselines while their duration still counts
+ * toward debt and readiness.
+ *
+ * Returns null for impossible entries (stop not after start, form consumes the
+ * whole block, quality outside 1..5) - the caller keeps the entry open.
+ */
+class DiarySessionUseCase {
+
+    fun build(
+        startMillis: Long,
+        stopMillis: Long,
+        latencyMinutes: Int,
+        awakenings: Int,
+        wasoMinutes: Int,
+        subjectiveQuality: Int,
+        targetMinutes: Int,
+        timezoneId: String
+    ): SleepSession? {
+        if (subjectiveQuality !in 1..5) return null
+        if (stopMillis <= startMillis) return null
+        val latency = latencyMinutes.coerceAtLeast(0)
+        val waso = wasoMinutes.coerceAtLeast(0)
+        val timeInBedMinutes = ((stopMillis - startMillis) / 60_000L).toInt()
+        val sleepMinutes = timeInBedMinutes - latency - waso
+        if (timeInBedMinutes <= 0 || sleepMinutes <= 0) return null
+
+        val safeTarget = targetMinutes.coerceAtLeast(1)
+        val durationRatio = (sleepMinutes.toFloat() / safeTarget).coerceAtMost(1.1f)
+        val score = (durationRatio * 70f + subjectiveQuality * 6f)
+            .toInt().coerceIn(5, 95)
+
+        return SleepSession(
+            startTimeMillis = startMillis + latency * 60_000L,
+            endTimeMillis = stopMillis,
+            sleepDurationMinutes = sleepMinutes,
+            timeInBedMinutes = timeInBedMinutes,
+            sleepEfficiency = (sleepMinutes * 100f / timeInBedMinutes).coerceIn(0f, 100f),
+            sleepOnsetMinutes = latency,
+            wakeEvents = awakenings.coerceAtLeast(0),
+            sleepScore = score,
+            moodRating = subjectiveQuality,
+            notes = "",
+            isCompleted = true,
+            timezoneId = timezoneId,
+            isHomeSleep = true,
+            alarmUsed = false,
+            sessionType = SessionType.DIARY
+        )
+    }
+}
+
+/**
+ * D13 primary-night rule: diary nights are main overnight sleep blocks (unlike
+ * naps/commute/shift sessions) for streaks, debt, readiness, and bedtime timing.
+ */
+fun SleepSession.countsAsPrimaryNight(): Boolean =
+    sessionType == SessionType.MAIN_SLEEP || sessionType == SessionType.DIARY
+
+/**
+ * D13 baseline rule: diary nights feed duration totals (debt, readiness,
+ * streaks) but never stage percentages, scores, or sensor-derived baselines.
+ */
+fun SleepSession.countsTowardStageBaselines(): Boolean =
+    sessionType != SessionType.DIARY

@@ -12,5 +12,8 @@ enum class SessionType(val displayName: String) {
     MAIN_SLEEP("Main Sleep"),
     NAP("Nap"),
     COMMUTE("Commute"),
-    SHIFT("Shift Work")
+    SHIFT("Shift Work"),
+
+    /** 4.8: user-tapped diary block with a morning form - no epochs, no audio. */
+    DIARY("Diary")
 }

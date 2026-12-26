@@ -37,8 +37,11 @@ class ChronotypeAssessmentUseCase {
         val questionnaireBased = profile.chronotype
         val questionnaireScore = profile.chronotypeMeqScore
 
-        // Filter to alarm-free completed sessions only
-        val alarmFreeSessions = sessions.filter { it.isCompleted && !it.alarmUsed }
+        // Filter to alarm-free completed sessions only; diary nights (4.8/D13) are
+        // self-reported blocks, not sensor baselines, so they never qualify.
+        val alarmFreeSessions = sessions.filter {
+            it.isCompleted && !it.alarmUsed && it.countsTowardStageBaselines()
+        }
         val nightCount = alarmFreeSessions.size
 
         // Need at least MIN_ALARM_FREE_NIGHTS for a data-driven result

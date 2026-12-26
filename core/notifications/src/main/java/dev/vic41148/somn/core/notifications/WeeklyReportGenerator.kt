@@ -7,6 +7,7 @@ import androidx.work.WorkerParameters
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dev.vic41148.somn.core.data.repository.SleepRepository
+import dev.vic41148.somn.core.domain.usecase.countsTowardStageBaselines
 
 /**
  * WorkManager worker that generates a weekly sleep summary notification
@@ -41,7 +42,8 @@ class WeeklyReportGenerator @AssistedInject constructor(
                 return Result.success()
             }
 
-            val avgScore = sessions.map { it.sleepScore }.average()
+            val scored = sessions.filter { it.countsTowardStageBaselines() }
+            val avgScore = if (scored.isNotEmpty()) scored.map { it.sleepScore }.average() else 0.0
             val avgDuration = sessions.map { it.sleepDurationMinutes }.average()
             val avgEfficiency = sessions.map { it.sleepEfficiency }.average()
             val totalNights = sessions.size

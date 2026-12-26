@@ -161,6 +161,31 @@ fun DailyLogScreen(
             iconColor = MaterialTheme.colorScheme.tertiary
         ) {
             CaffeineLogForm(timeFormatter = timeFormatter) { entry -> viewModel.logEntry(entry) }
+            // 4.12 F15: tonight's caffeine curve at the typical bedtime.
+            val caffeineOutlook by viewModel.caffeineOutlook.collectAsState()
+            caffeineOutlook?.let { outlook ->
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(
+                        R.string.caffeine_pk_summary,
+                        kotlin.math.round(outlook.percentOfPeakAtBedtime).toInt()
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                outlook.belowQuarterAtMillis?.let { belowMillis ->
+                    val belowTime = remember(belowMillis, timeFormatter) {
+                        java.time.Instant.ofEpochMilli(belowMillis)
+                            .atZone(java.time.ZoneId.systemDefault())
+                            .toLocalTime().format(timeFormatter)
+                    }
+                    Text(
+                        text = stringResource(R.string.caffeine_pk_below_quarter, belowTime),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(12.dp))

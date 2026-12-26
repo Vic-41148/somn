@@ -56,6 +56,10 @@ class AnalyticsViewModel @Inject constructor(
     val restModeSince: StateFlow<Long?> = preferencesRepository.restModeSince
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
+    /** 3.7: drift-aware consistency (free-running) vs fixed-clock scoring. */
+    val freeRunningSchedule: StateFlow<Boolean> = preferencesRepository.freeRunningSchedule
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
     /** Report range in days (null = all history). Defaults to 30 so the header reads as "recent". */
     private val _rangeDays = MutableStateFlow<Int?>(30)
     val rangeDays: StateFlow<Int?> = _rangeDays.asStateFlow()

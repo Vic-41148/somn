@@ -15,6 +15,7 @@ import dev.vic41148.somn.core.domain.model.TimeFormatPreference
 import dev.vic41148.somn.core.domain.model.TrackingMode
 import dev.vic41148.somn.core.domain.model.UserProfile
 import dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase
+import dev.vic41148.somn.core.domain.usecase.ExportClinicianPacketUseCase
 import dev.vic41148.somn.core.domain.usecase.ExportCsvUseCase
 import dev.vic41148.somn.core.domain.usecase.ExportJsonUseCase
 import dev.vic41148.somn.core.domain.usecase.FilterDuplicateSessionsUseCase
@@ -371,6 +372,21 @@ class SettingsViewModel @Inject constructor(
         collectInto(preferencesRepository.consecutiveBackupFailures) { state, failures ->
             state.copy(consecutiveBackupFailures = failures)
         }
+        collectInto(preferencesRepository.freeRunningSchedule) { state, enabled ->
+            state.copy(freeRunningSchedule = enabled)
+        }
+        collectInto(preferencesRepository.caffeineSmoker) { state, enabled ->
+            state.copy(caffeineSmoker = enabled)
+        }
+        collectInto(preferencesRepository.hormonalContraception) { state, enabled ->
+            state.copy(hormonalContraception = enabled)
+        }
+        collectInto(preferencesRepository.smartWakeMinMagnitude) { state, mag ->
+            state.copy(smartWakeMinMagnitude = mag)
+        }
+        collectInto(preferencesRepository.smartWakeEnabled) { state, enabled ->
+            state.copy(smartWakeEnabled = enabled)
+        }
     }
 
     /**
@@ -409,6 +425,10 @@ class SettingsViewModel @Inject constructor(
         val oversleepThresholdMinutes: Int = 60,
         val wakeVerificationEnabled: Boolean = true,
         val wakeVerificationWindowSeconds: Int = 15,
+        /** 3.10: minimum movement magnitude (0.00..0.20 m/s^2) to trigger smart early wake. */
+        val smartWakeMinMagnitude: Float = 0f,
+        /** 3.10: master switch for smart early wake; per-alarm windows still apply when on. */
+        val smartWakeEnabled: Boolean = true,
         /** Dock bubble pops on touch instead of only after a press-and-hold. */
         val dockBubbleOnPress: Boolean = true,
         /** THEME-01: whether Material You tints the app from the wallpaper on Android 12+. */
@@ -477,6 +497,11 @@ class SettingsViewModel @Inject constructor(
         val healthConnectStatus: HealthConnectStatus = HealthConnectStatus.UNAVAILABLE,
         /** 3.4: optional vitals/activity grant held separately from required sleep. */
         val healthConnectOptionalGranted: Boolean = false,
+        /** 3.7: drift-aware consistency instead of fixed-clock scoring. */
+        val freeRunningSchedule: Boolean = false,
+        /** 4.12 D10: caffeine half-life profile inputs (the only two). */
+        val caffeineSmoker: Boolean = false,
+        val hormonalContraception: Boolean = false,
         /** HEALTH-04: completed sessions never written to Health Connect, unsynced or silently dedup-skipped. Only meaningful once healthConnectEnabled is true. */
         val healthConnectUnsyncedCount: Int = 0,
         /** Task 14 (AUDIO-01), off by default. Experimental YAMNet audio classification, gated so it can be A/B'd against the existing ZCR heuristic. Not accuracy-validated (AUDIO-02) or battery-soak-tested (AUDIO-03). */
@@ -670,6 +695,14 @@ class SettingsViewModel @Inject constructor(
 
     fun updateWakeVerificationWindowSeconds(seconds: Int) {
         viewModelScope.launch { preferencesRepository.updateWakeVerificationWindowSeconds(seconds) }
+    }
+
+    fun updateSmartWakeMinMagnitude(magnitude: Float) {
+        viewModelScope.launch { preferencesRepository.updateSmartWakeMinMagnitude(magnitude) }
+    }
+
+    fun updateSmartWakeEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateSmartWakeEnabled(enabled) }
     }
 
     fun updateDockBubbleOnPress(enabled: Boolean) {
@@ -1179,6 +1212,32 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    /**
+     * 4.9: clinician packet ZIP (sessions/epochs/audio_events/quality CSVs) to a
+     * user-picked file. Epochs and audio rows load per session on IO; the CSV
+     * shape itself is the pure ExportClinicianPacketUseCase, unit-tested.
+     */
+    fun exportClinicianZipTo(context: Context, uri: android.net.Uri) {
+        viewModelScope.launch {
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val sessions = sleepRepository.getAllCompletedSessions()
+                    val epochsBySessionId = sessions.associate { it.id to sleepRepository.getEpochs(it.id) }
+                    val audioBySessionId = sessions.associate { it.id to sleepRepository.getAudioEvents(it.id) }
+                    val bytes = ExportClinicianPacketUseCase()
+                        .build(sessions, epochsBySessionId, audioBySessionId)
+                        .toZipBytes()
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                        out.write(bytes)
+                    } ?: error("Could not open the destination")
+                }
+                _exportStatus.value = context.getString(R.string.clinician_zip_saved)
+            } catch (e: Exception) {
+                _exportStatus.value = context.getString(R.string.clinician_zip_failed, e.message ?: "")
+            }
+        }
+    }
+
     /** One-way cleanup of the pre-SAF share flow's cache files. */
     private fun deleteLegacyCacheExports(context: Context) {
         File(context.cacheDir, "sleep_data_export.csv").delete()
@@ -1396,6 +1455,18 @@ class SettingsViewModel @Inject constructor(
 
     fun updateHealthConnectEnabled(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.updateHealthConnectEnabled(enabled) }
+    }
+
+    fun updateFreeRunningSchedule(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateFreeRunningSchedule(enabled) }
+    }
+
+    fun updateCaffeineSmoker(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateCaffeineSmoker(enabled) }
+    }
+
+    fun updateHormonalContraception(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateHormonalContraception(enabled) }
     }
 
     // ── YAMNet audio classification (Task 14, AUDIO-01) ─────────────

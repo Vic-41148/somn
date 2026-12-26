@@ -45,6 +45,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +66,7 @@ import dev.vic41148.somn.core.domain.model.SleepSession
 import dev.vic41148.somn.core.domain.usecase.ReadinessResult
 import dev.vic41148.somn.core.domain.usecase.assessReadiness
 import dev.vic41148.somn.core.domain.usecase.buildOutlook
+import dev.vic41148.somn.core.domain.usecase.TonightNeedUseCase
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import android.text.format.DateFormat
@@ -179,7 +181,8 @@ fun HomeScreen(
     val cycleCoaching by viewModel.cycleCoaching.collectAsState()
     val cycleCoachingText = cycleCoaching?.localized()
     val lutealExtra by viewModel.lutealExtraMinutes.collectAsState()
-    val outlook = remember(locale, currentDateKey, readiness, sleepDebt, correlationReport, recoveryPlan, restMode, cycleCoachingText, lutealExtra, readinessActivity) {
+    val chronotypeMidpointMinutes by viewModel.chronotypeMidpointMinutes.collectAsState()
+    val outlook = remember(locale, currentDateKey, readiness, sleepDebt, correlationReport, recoveryPlan, restMode, cycleCoachingText, lutealExtra, readinessActivity, lastSession, chronotypeMidpointMinutes) {
         val topInsight = correlationReport?.availableCorrelations
             ?.maxByOrNull { kotlin.math.abs(it.correlation) }?.insightFor(locale)
         val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
@@ -193,9 +196,23 @@ fun HomeScreen(
             restMode = restMode,
             cycleCoaching = cycleCoachingText,
             activity = readinessActivity,
+            grogginessMinutes = dev.vic41148.somn.core.domain.usecase.inertiaWindowMinutes(lastSession),
+            chronotypeMidpointMinutes = chronotypeMidpointMinutes,
             locale = locale
         )
     }
+    // 4.12 F14: tonight's target estimate (personal need + debt plan - today's
+    // naps - oversleep risk), labelled as an estimate wherever it shows.
+    val targetSleepMinutes by viewModel.targetSleepMinutes.collectAsState()
+    val tonightNeedUseCase = remember { TonightNeedUseCase() }
+    val tonightNeed = remember(recentSessions, recoveryPlan, targetSleepMinutes) {
+        tonightNeedUseCase.tonightNeed(
+            sessions = recentSessions,
+            personalNeedMinutes = targetSleepMinutes,
+            debtPlanExtraMinutes = recoveryPlan?.additionalMinutesPerNight ?: 0
+        )
+    }
+
     // 7-day rollup for the rings, the same math the History header uses, so the numbers agree.
     val weekSummary = remember(recentSessions) {
         val cutoff = System.currentTimeMillis() - 7 * 24 * 60 * 60 * 1000L
@@ -467,6 +484,39 @@ fun HomeScreen(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.fillMaxWidth()
                 )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(
+                        R.string.tonight_need_estimate,
+                        trackingDuration(tonightNeed.targetMinutes)
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                // 4.12 F15: caffeine curve at tonight's typical bedtime.
+                val caffeineOutlook by habitViewModel.caffeineOutlook.collectAsState()
+                caffeineOutlook?.let { outlook ->
+                    val belowText = outlook.belowQuarterAtMillis?.let { belowMillis ->
+                        val belowTime = remember(belowMillis, locale, use24h) {
+                            java.time.format.DateTimeFormatter
+                                .ofPattern(if (use24h) "HH:mm" else "h:mm a", locale)
+                                .format(
+                                    java.time.Instant.ofEpochMilli(belowMillis)
+                                        .atZone(java.time.ZoneId.systemDefault())
+                                )
+                        }
+                        stringResource(R.string.caffeine_outlook_below, belowTime)
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(
+                            R.string.caffeine_outlook_line,
+                            kotlin.math.round(outlook.percentOfPeakAtBedtime).toInt()
+                        ) + (belowText?.let { " · $it" } ?: ""),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
 
@@ -592,6 +642,58 @@ fun HomeScreen(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
                 )
+            }
+        }
+
+        // Diary mode (4.8): tapped block + morning form, no sensors. Shown only
+        // while sensor tracking is idle so a night is never logged twice.
+        if (trackingState == TrackingState.IDLE) {
+            val diaryStart by viewModel.diaryStartMillis.collectAsState()
+            val diaryPendingStop by viewModel.diaryPendingStopMillis.collectAsState()
+            Spacer(modifier = Modifier.height(16.dp))
+            SleepCard(title = stringResource(R.string.diary_title)) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    when {
+                        diaryPendingStop != null -> DiaryMorningForm(
+                            onSave = { latency, awakenings, waso, quality, onResult ->
+                                viewModel.saveDiaryEntry(
+                                    latency, awakenings, waso, quality, onResult
+                                )
+                            },
+                            onCancel = { viewModel.cancelDiaryEntry() }
+                        )
+                        diaryStart != null -> {
+                            val startText = remember(diaryStart, locale, use24h) {
+                                java.time.format.DateTimeFormatter
+                                    .ofPattern(if (use24h) "HH:mm" else "h:mm a", locale)
+                                    .format(
+                                        java.time.Instant.ofEpochMilli(diaryStart!!)
+                                            .atZone(java.time.ZoneId.systemDefault())
+                                    )
+                            }
+                            Text(
+                                text = stringResource(R.string.diary_in_progress, startText),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(onClick = { viewModel.stopDiaryEntry() }) {
+                                Text(stringResource(R.string.diary_stop))
+                            }
+                        }
+                        else -> {
+                            Text(
+                                text = stringResource(R.string.diary_description),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(onClick = { viewModel.startDiaryEntry() }) {
+                                Text(stringResource(R.string.diary_start))
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -799,6 +901,104 @@ private fun scoreTone(score: Int): String = when {
  * mix via the score tier), the x/7 consistency ring beside them. Bars with a session
  * jump straight to that Morning Review.
  */
+/** 4.8 morning form: latency, awakenings, WASO, and subjective quality for a stopped diary block. */
+@Composable
+private fun DiaryMorningForm(
+    onSave: (latencyMinutes: Int, awakenings: Int, wasoMinutes: Int, quality: Int, onResult: (Boolean) -> Unit) -> Unit,
+    onCancel: () -> Unit
+) {
+    var latency by rememberSaveable { mutableStateOf(15f) }
+    var awakenings by rememberSaveable { mutableStateOf(1) }
+    var waso by rememberSaveable { mutableStateOf(10f) }
+    var quality by rememberSaveable { mutableStateOf(3) }
+    var showError by remember { mutableStateOf(false) }
+    val moodLabels = listOf(
+        stringResource(R.string.mood_exhausted),
+        stringResource(R.string.mood_tired),
+        stringResource(R.string.mood_okay),
+        stringResource(R.string.mood_good),
+        stringResource(R.string.mood_great)
+    )
+
+    Column {
+        Text(
+            text = stringResource(R.string.diary_form_title),
+            style = MaterialTheme.typography.titleSmall
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.diary_latency, latency.toInt()),
+            style = MaterialTheme.typography.bodyMedium
+        )
+        Slider(
+            value = latency,
+            onValueChange = { latency = it },
+            valueRange = 0f..120f,
+            steps = 23
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.diary_awakenings, awakenings),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedButton(onClick = { awakenings = (awakenings - 1).coerceAtLeast(0) }) {
+                Text(stringResource(R.string.diary_minus))
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            OutlinedButton(onClick = { awakenings = (awakenings + 1).coerceAtMost(30) }) {
+                Text(stringResource(R.string.diary_plus))
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.diary_waso, waso.toInt()),
+            style = MaterialTheme.typography.bodyMedium
+        )
+        Slider(
+            value = waso,
+            onValueChange = { waso = it },
+            valueRange = 0f..180f,
+            steps = 35
+        )
+        Text(
+            text = stringResource(R.string.diary_quality),
+            style = MaterialTheme.typography.bodyMedium
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            moodLabels.forEachIndexed { index, label ->
+                FilterChip(
+                    selected = quality == index + 1,
+                    onClick = { quality = index + 1 },
+                    label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                )
+            }
+        }
+        if (showError) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.diary_form_invalid),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onCancel) {
+                Text(stringResource(R.string.diary_cancel))
+            }
+            Button(onClick = {
+                onSave(latency.toInt(), awakenings, waso.toInt(), quality) { ok ->
+                    if (!ok) showError = true
+                }
+            }) {
+                Text(stringResource(R.string.diary_save))
+            }
+        }
+    }
+}
+
 @Composable
 private fun WeeklyRhythmCard(
     days: List<Pair<java.time.LocalDate, SleepSession?>>,

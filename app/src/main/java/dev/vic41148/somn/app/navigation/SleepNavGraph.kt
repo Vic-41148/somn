@@ -73,6 +73,7 @@ import dev.vic41148.somn.feature.settings.ui.SettingsScreen
 import dev.vic41148.somn.feature.tracking.service.SleepTrackingService
 import dev.vic41148.somn.feature.tracking.ui.HomeScreen
 import dev.vic41148.somn.feature.tracking.ui.MorningReviewScreen
+import dev.vic41148.somn.feature.tracking.ui.SensorTestScreen
 import dev.vic41148.somn.feature.tracking.ui.TrackingScreen
 import dev.vic41148.somn.feature.winddown.ui.ADHDCooldownScreen
 import dev.vic41148.somn.feature.winddown.ui.BreathingExerciseScreen
@@ -136,6 +137,7 @@ private val hideNavRoutes = setOf(
     "alarm_history",
     "data_export",
     "licenses",
+    "sensor_test",
     "updates"
 )
 
@@ -365,8 +367,13 @@ fun SleepNavGraph(
                     onNavigateToCognitiveWindDown = { navController.navigate("cognitive_winddown") },
                     onNavigateToADHDCooldown = { navController.navigate("adhd_cooldown") },
                     onNavigateToMenoSurvey = { navController.navigate("meno_survey") },
-                    onNavigateToLicenses = { navController.navigate("licenses") }
+                    onNavigateToLicenses = { navController.navigate("licenses") },
+                    onNavigateToSensorTest = { navController.navigate("sensor_test") }
                 )
+            }
+
+            composable("sensor_test") {
+                SensorTestScreen(onBack = { navController.popBackStack() })
             }
 
             // ---- Tracking ----

@@ -47,6 +47,11 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
     private val liftEventChannel = Channel<LiftEvent>(Channel.BUFFERED)
     val liftEvents: Flow<LiftEvent> = liftEventChannel.receiveAsFlow()
 
+    // 3.9: raw per-sample deviation for the foreground sensor-test trace. The epoch
+    // flow stays the tracking source of truth; this is an advisory tap only.
+    private val magnitudeChannel = Channel<Float>(Channel.BUFFERED)
+    val magnitudeFlow: Flow<Float> = magnitudeChannel.receiveAsFlow()
+
     // registerListener() with no Handler dispatches onSensorChanged on the calling thread's
     // Looper - for a foreground service that is the main thread, so a whole night of 10Hz
     // accelerometer callbacks would otherwise contend with the UI thread whenever the app is
@@ -106,6 +111,7 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
         val magnitude = sqrt(x * x + y * y + z * z)
         val absMagnitude = gravityBaseline.sample(magnitude, event.timestamp)
         samples.add(absMagnitude)
+        magnitudeChannel.trySend(absMagnitude)
 
         // Phone-lifted detection: significant Z-axis change from resting position
         val zDelta = abs(z - lastZ)
@@ -117,7 +123,8 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
             liftEventChannel.trySend(
                 LiftEvent(
                     timestampMillis = System.currentTimeMillis(),
-                    type = LiftEventType.PHONE_LIFTED
+                    type = LiftEventType.PHONE_LIFTED,
+                    movementMagnitude = absMagnitude
                 )
             )
         } else if (zDelta < 1.0f && liftDetected) {
@@ -137,7 +144,8 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
             liftEventChannel.trySend(
                 LiftEvent(
                     timestampMillis = System.currentTimeMillis(),
-                    type = LiftEventType.SIGNIFICANT_MOTION
+                    type = LiftEventType.SIGNIFICANT_MOTION,
+                    movementMagnitude = absMagnitude
                 )
             )
         }
@@ -194,7 +202,9 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
 
     data class LiftEvent(
         val timestampMillis: Long,
-        val type: LiftEventType
+        val type: LiftEventType,
+        /** Baseline-relative deviation of the triggering sample (m/s^2); 0 for non-spike events. */
+        val movementMagnitude: Float = 0f
     )
 
     enum class LiftEventType {

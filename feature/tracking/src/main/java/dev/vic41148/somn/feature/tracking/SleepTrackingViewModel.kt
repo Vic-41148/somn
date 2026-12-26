@@ -19,6 +19,7 @@ import dev.vic41148.somn.core.domain.model.TrackingMode
 import dev.vic41148.somn.core.domain.usecase.ActivityDeviation
 import dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase
 import dev.vic41148.somn.core.domain.usecase.ClassifySleepStageUseCase
+import dev.vic41148.somn.core.domain.usecase.DiarySessionUseCase
 import dev.vic41148.somn.core.domain.usecase.LUTEAL_EXTRA_MINUTES
 import dev.vic41148.somn.core.domain.usecase.PostpartumFragmentationUseCase
 import dev.vic41148.somn.core.domain.usecase.VitalsDeviation
@@ -78,6 +79,11 @@ class SleepTrackingViewModel @Inject constructor(
     val trackingMode: StateFlow<TrackingMode> = preferencesRepository.trackingMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TrackingMode.ACCELEROMETER)
 
+    /** 4.12 F14: personal sleep target in minutes (profile goal, 8h fallback). */
+    val targetSleepMinutes: StateFlow<Int> = userProfileRepository.observeProfile()
+        .map { ((it?.targetSleepHours ?: 8.0f) * 60).toInt() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 480)
+
     private val _lastSession = MutableStateFlow<SleepSession?>(null)
     val lastSession: StateFlow<SleepSession?> = _lastSession.asStateFlow()
 
@@ -105,6 +111,22 @@ class SleepTrackingViewModel @Inject constructor(
     /** Completed sessions for the Home "This week" rings, the same source History summarizes. */
     val recentSessions: StateFlow<List<SleepSession>> = sleepRepository.observeCompletedSessions()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /**
+     * 4.12 Coach v2: data-driven chronotype midpoint (minutes-of-day) for the
+     * focus-window sentence. Null until enough alarm-free nights exist.
+     */
+    val chronotypeMidpointMinutes: StateFlow<Int?> =
+        kotlinx.coroutines.flow.combine(
+            userProfileRepository.observeProfile(),
+            recentSessions
+        ) { profile, sessions ->
+            profile?.let {
+                dev.vic41148.somn.core.domain.usecase.ChronotypeAssessmentUseCase()
+                    .assess(it, sessions)
+                    .dataDrivenMidpoint
+            }?.let { it.hour * 60 + it.minute }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     /** R1: Settings gate for the Morning Ready verdict + Today outlook cards. */
     val showReadinessCard: StateFlow<Boolean> = preferencesRepository.showReadinessCard
@@ -571,6 +593,82 @@ class SleepTrackingViewModel @Inject constructor(
                 sleepRepository.updateNotes(sessionId, notes)
             }
             onSaved?.invoke()
+        }
+    }
+
+    // ── Diary mode (4.8) ─────────────────────────────────────────────
+    // Timestamps only, in DataStore: no service, no sensors, no mic. The open
+    // block survives process death; the morning form turns it into a session.
+
+    /**
+     * Open diary block start from DataStore, null when idle. Eagerly shared:
+     * saveDiaryEntry reads the value itself, so it must stay current even when
+     * no screen is collecting (WhileSubscribed would freeze it stale).
+     */
+    val diaryStartMillis: StateFlow<Long?> = preferencesRepository.diaryStartMillis
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private val _diaryPendingStopMillis = MutableStateFlow<Long?>(null)
+    val diaryPendingStopMillis: StateFlow<Long?> = _diaryPendingStopMillis.asStateFlow()
+
+    private val diarySessionUseCase = DiarySessionUseCase()
+
+    fun startDiaryEntry(nowMillis: Long = System.currentTimeMillis()) {
+        // One log at a time: a diary block during sensor tracking would double-count the night.
+        if (SleepTrackingService.trackingState.value != TrackingState.IDLE) return
+        if (diaryStartMillis.value != null) return
+        viewModelScope.launch {
+            preferencesRepository.setDiaryStartMillis(nowMillis)
+        }
+    }
+
+    fun stopDiaryEntry(nowMillis: Long = System.currentTimeMillis()) {
+        if (diaryStartMillis.value == null) return
+        _diaryPendingStopMillis.value = nowMillis
+    }
+
+    fun cancelDiaryEntry() {
+        _diaryPendingStopMillis.value = null
+        viewModelScope.launch { preferencesRepository.setDiaryStartMillis(null) }
+    }
+
+    /**
+     * Morning-form save. [onResult] reports whether a session was stored;
+     * invalid forms keep the entry open with its timestamps intact.
+     */
+    fun saveDiaryEntry(
+        latencyMinutes: Int,
+        awakenings: Int,
+        wasoMinutes: Int,
+        subjectiveQuality: Int,
+        onResult: (Boolean) -> Unit
+    ) {
+        val start = diaryStartMillis.value
+        val stop = _diaryPendingStopMillis.value
+        if (start == null || stop == null) {
+            onResult(false)
+            return
+        }
+        viewModelScope.launch {
+            val targetMinutes = ((userProfileRepository.getProfile()?.targetSleepHours ?: 8.0f) * 60).toInt()
+            val session = diarySessionUseCase.build(
+                startMillis = start,
+                stopMillis = stop,
+                latencyMinutes = latencyMinutes,
+                awakenings = awakenings,
+                wasoMinutes = wasoMinutes,
+                subjectiveQuality = subjectiveQuality,
+                targetMinutes = targetMinutes,
+                timezoneId = java.time.ZoneId.systemDefault().id
+            )
+            if (session == null) {
+                onResult(false)
+                return@launch
+            }
+            sleepRepository.insertManualSession(session)
+            preferencesRepository.setDiaryStartMillis(null)
+            _diaryPendingStopMillis.value = null
+            onResult(true)
         }
     }
 

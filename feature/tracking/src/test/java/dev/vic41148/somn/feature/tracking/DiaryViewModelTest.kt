@@ -1,0 +1,176 @@
+package dev.vic41148.somn.feature.tracking
+
+import android.content.Context
+import android.os.Looper
+import androidx.room.Room
+import com.google.common.truth.Truth.assertThat
+import dev.vic41148.somn.core.data.backup.EncryptionUtils
+import dev.vic41148.somn.core.data.database.SleepDatabase
+import dev.vic41148.somn.core.data.repository.AlarmRepository
+import dev.vic41148.somn.core.data.repository.HealthConnectGatewayImpl
+import dev.vic41148.somn.core.data.repository.HealthConnectRepository
+import dev.vic41148.somn.core.data.repository.HealthConnectSync
+import dev.vic41148.somn.core.data.repository.SleepRepository
+import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
+import dev.vic41148.somn.core.data.repository.UserProfileRepository
+import dev.vic41148.somn.core.domain.model.SessionType
+import dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase
+import dev.vic41148.somn.core.domain.usecase.ClassifySleepStageUseCase
+import dev.vic41148.somn.core.domain.usecase.PostpartumFragmentationUseCase
+import dev.vic41148.somn.core.health.HealthConnectManager
+import dev.vic41148.somn.core.notifications.DeepSleepAlertNotifier
+import dev.vic41148.somn.core.notifications.HormonalPhaseNotifier
+import dev.vic41148.somn.core.notifications.NotificationEngine
+import dev.vic41148.somn.core.notifications.PPDRiskNotifier
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
+
+/**
+ * 4.8 (#40): diary start/stop timestamps live in DataStore (no service, no
+ * sensors), so a started diary entry survives ViewModel/process recreation
+ * until the morning form saves it as a completed DIARY session.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@LooperMode(LooperMode.Mode.PAUSED)
+class DiaryViewModelTest {
+
+    private lateinit var context: Context
+    private lateinit var database: SleepDatabase
+    private lateinit var sleepRepository: SleepRepository
+    private lateinit var preferences: SomnPreferencesRepository
+    private lateinit var userProfileRepository: UserProfileRepository
+
+    @Before
+    fun setUp() {
+        context = RuntimeEnvironment.getApplication()
+        database = Room.inMemoryDatabaseBuilder(context, SleepDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        preferences = SomnPreferencesRepository(context, EncryptionUtils())
+        sleepRepository = SleepRepository(
+            database = database,
+            sessionDao = database.sleepSessionDao(),
+            epochDao = database.sleepEpochDao(),
+            audioEventDao = database.audioEventDao(),
+            externalVitalsDao = database.externalVitalsDao()
+        )
+        userProfileRepository = UserProfileRepository(database.userProfileDao())
+        runBlocking { preferences.clearAll() }
+    }
+
+    @After
+    fun tearDown() {
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        database.close()
+    }
+
+    private fun newViewModel(): SleepTrackingViewModel {
+        val hcManager = HealthConnectManager(context)
+        val hcRepo = HealthConnectRepository(hcManager, sleepRepository)
+        val hcSync = HealthConnectSync(
+            HealthConnectGatewayImpl(hcManager, hcRepo),
+            sleepRepository,
+            preferences
+        )
+        val engine = NotificationEngine(context)
+        return SleepTrackingViewModel(
+            appContext = context,
+            sleepRepository = sleepRepository,
+            userProfileRepository = userProfileRepository,
+            preferencesRepository = preferences,
+            healthConnectRepository = hcRepo,
+            healthConnectSync = hcSync,
+            alarmRepository = AlarmRepository(database.alarmDao()),
+            calculateScore = CalculateSleepScoreUseCase(),
+            classifyStage = ClassifySleepStageUseCase(),
+            fragmentationUseCase = PostpartumFragmentationUseCase(),
+            deepSleepAlertNotifier = DeepSleepAlertNotifier(engine),
+            hormonalPhaseNotifier = HormonalPhaseNotifier(engine),
+            ppdRiskNotifier = PPDRiskNotifier(engine)
+        )
+    }
+
+    private fun pumpUntil(timeoutMs: Long, condition: () -> Boolean): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            if (condition()) return true
+            Thread.sleep(25)
+        }
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        return condition()
+    }
+
+    @Test
+    fun diaryStartSurvivesViewModelRecreationUntilSaved() {
+        val startMillis = 1_767_841_200_000L
+        val viewModel = newViewModel()
+
+        viewModel.startDiaryEntry(startMillis)
+        assertThat(pumpUntil(5_000) { viewModel.diaryStartMillis.value == startMillis }).isTrue()
+
+        // A fresh ViewModel (process death equivalent) still sees the open entry.
+        val recreated = newViewModel()
+        assertThat(
+            pumpUntil(5_000) { recreated.diaryStartMillis.value == startMillis }
+        ).isTrue()
+
+        val stopMillis = startMillis + 8 * 60 * 60 * 1000L
+        recreated.stopDiaryEntry(stopMillis)
+        assertThat(recreated.diaryPendingStopMillis.value).isEqualTo(stopMillis)
+
+        var saved: Boolean? = null
+        recreated.saveDiaryEntry(
+            latencyMinutes = 15,
+            awakenings = 2,
+            wasoMinutes = 20,
+            subjectiveQuality = 4
+        ) { saved = it }
+        assertThat(pumpUntil(5_000) { saved != null }).isTrue()
+        assertThat(saved).isTrue()
+
+        runBlocking {
+            val sessions = sleepRepository.getAllCompletedSessions()
+            assertThat(sessions).hasSize(1)
+            assertThat(sessions.single().sessionType).isEqualTo(SessionType.DIARY)
+            assertThat(sessions.single().sleepDurationMinutes).isEqualTo(445)
+            assertThat(preferences.diaryStartMillis.first()).isNull()
+        }
+        Unit
+    }
+
+    @Test
+    fun invalidMorningFormKeepsEntryOpen() {
+        val startMillis = 1_767_841_200_000L
+        val viewModel = newViewModel()
+        viewModel.startDiaryEntry(startMillis)
+        pumpUntil(5_000) { viewModel.diaryStartMillis.value == startMillis }
+        viewModel.stopDiaryEntry(startMillis + 30 * 60_000L)
+
+        var saved: Boolean? = null
+        viewModel.saveDiaryEntry(
+            latencyMinutes = 25,
+            awakenings = 0,
+            wasoMinutes = 10,
+            subjectiveQuality = 3
+        ) { saved = it }
+        pumpUntil(5_000) { saved != null }
+
+        assertThat(saved).isFalse()
+        runBlocking {
+            assertThat(sleepRepository.getAllCompletedSessions()).isEmpty()
+            assertThat(preferences.diaryStartMillis.first()).isEqualTo(startMillis)
+        }
+        Unit
+    }
+}

@@ -43,7 +43,6 @@ fun summarizeSessions(
     if (completed.isEmpty()) return null
     val zone = ZoneId.systemDefault()
     fun dayOf(millis: Long) = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
-    val byTime = completed.sortedBy { it.startTimeMillis }
     val frozenDays = if (excludeSinceMillis == null) emptySet()
     else generateSequence(dayOf(excludeSinceMillis)) { it.plusDays(1) }
         .takeWhile { !it.isAfter(today) }.toSet()
@@ -53,15 +52,24 @@ fun summarizeSessions(
         spentDates = spentDates,
         frozenDays = frozenDays
     )
+    // D13 (4.8): diary nights count as logged nights and duration, but their
+    // duration-only sub-score and zero stage rows must not drag score/stage
+    // averages - those stay over sensor-tracked nights only.
+    val scored = completed.filter { it.countsTowardStageBaselines() }
+    val scoredByTime = scored.sortedBy { it.startTimeMillis }
     return ReportSummary(
         nights = completed.size,
-        avgScore = completed.map { it.sleepScore }.average().toInt(),
+        avgScore = scored.map { it.sleepScore }.average().toInt().let { if (scored.isEmpty()) 0 else it },
         avgDurationMinutes = completed.map { it.sleepDurationMinutes }.average().toInt(),
         avgEfficiencyPercent = (completed.map { it.sleepEfficiency }.average()).toInt(),
-        avgDeepPercent = completed.map { it.deepSleepPercent }.average().toInt(),
-        avgRemPercent = completed.map { it.remSleepPercent }.average().toInt(),
-        bestScore = completed.maxOf { it.sleepScore },
-        scoreDelta = byTime.last().sleepScore - byTime.first().sleepScore,
+        avgDeepPercent = if (scored.isEmpty()) 0 else scored.map { it.deepSleepPercent }.average().toInt(),
+        avgRemPercent = if (scored.isEmpty()) 0 else scored.map { it.remSleepPercent }.average().toInt(),
+        bestScore = scored.maxOfOrNull { it.sleepScore } ?: 0,
+        scoreDelta = if (scoredByTime.isEmpty()) {
+            0
+        } else {
+            scoredByTime.last().sleepScore - scoredByTime.first().sleepScore
+        },
         streakNights = consistency.streak,
         graceUsed = consistency.graceUsed,
         bankedNights = consistency.bankedNights,

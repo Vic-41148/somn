@@ -105,6 +105,93 @@ class OutlookEngineTest {
         assertThat(s).contains("was quiet")
     }
 
+    // ---- Coach template v2 (4.12 F21): labelled grogginess + focus windows ----
+
+    @Test
+    fun `grogginess window sentence is labelled with minutes`() {
+        val s = buildOutlook(
+            readiness(ReadinessZone.READY), debt(), null, isMorning = true,
+            grogginessMinutes = 45
+        )
+        assertThat(s).contains("Grogginess window")
+        assertThat(s).contains("45 minutes")
+    }
+
+    @Test
+    fun `focus window derives from chronotype midpoint`() {
+        val s = buildOutlook(
+            readiness(ReadinessZone.READY), debt(), null, isMorning = true,
+            chronotypeMidpointMinutes = 210 // 03:30 sleep midpoint -> focus 09:30-11:30
+        )
+        assertThat(s).contains("Focus window")
+        assertThat(s).contains("09:30")
+        assertThat(s).contains("11:30")
+    }
+
+    @Test
+    fun `focus window wraps past midnight`() {
+        val s = buildOutlook(
+            readiness(ReadinessZone.READY), debt(), null, isMorning = true,
+            chronotypeMidpointMinutes = 19 * 60 // 19:00 sleep midpoint -> 01:00-03:00
+        )
+        assertThat(s).contains("01:00")
+        assertThat(s).contains("03:00")
+    }
+
+    @Test
+    fun `coach windows absent by default`() {
+        val s = buildOutlook(readiness(ReadinessZone.READY), debt(), null, isMorning = true)
+        assertThat(s).doesNotContain("Grogginess window")
+        assertThat(s).doesNotContain("Focus window")
+    }
+
+    @Test
+    fun `coach windows render in russian`() {
+        val s = buildOutlook(
+            readiness(ReadinessZone.READY), debt(), null, isMorning = true,
+            grogginessMinutes = 30,
+            chronotypeMidpointMinutes = 240,
+            locale = java.util.Locale("ru")
+        )
+        assertThat(s).contains("Окно вялости")
+        assertThat(s).contains("концентрации")
+    }
+
+    @Test
+    fun `evening copy ignores coach windows`() {
+        val s = buildOutlook(
+            readiness(ReadinessZone.STEADY), debt(), null, null,
+            isMorning = false, grogginessMinutes = 30, chronotypeMidpointMinutes = 90
+        )
+        assertThat(s).doesNotContain("Grogginess")
+        assertThat(s).doesNotContain("Focus window")
+    }
+
+    @Test
+    fun `inertia window tiers by last night score`() {
+        fun session(score: Int, type: dev.vic41148.somn.core.domain.model.SessionType =
+            dev.vic41148.somn.core.domain.model.SessionType.MAIN_SLEEP) =
+            dev.vic41148.somn.core.domain.model.SleepSession(
+                startTimeMillis = 1_767_841_200_000L,
+                endTimeMillis = 1_767_870_000_000L,
+                sleepDurationMinutes = 480,
+                sleepScore = score,
+                isCompleted = true,
+                sessionType = type
+            )
+
+        assertThat(inertiaWindowMinutes(session(40))).isEqualTo(60)
+        assertThat(inertiaWindowMinutes(session(60))).isEqualTo(45)
+        assertThat(inertiaWindowMinutes(session(90))).isEqualTo(30)
+        // Diary scores are duration sub-scores (D13): no inertia claim from them.
+        assertThat(
+            inertiaWindowMinutes(
+                session(40, dev.vic41148.somn.core.domain.model.SessionType.DIARY)
+            )
+        ).isNull()
+        assertThat(inertiaWindowMinutes(null)).isNull()
+    }
+
     @Test
     fun `evening copy ignores activity`() {
         val activity = ActivityDeviation(priorDaySteps = 12_000)

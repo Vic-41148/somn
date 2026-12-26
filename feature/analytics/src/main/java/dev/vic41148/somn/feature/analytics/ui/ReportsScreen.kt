@@ -38,6 +38,7 @@ import androidx.core.content.FileProvider
 import dev.vic41148.somn.core.domain.usecase.ReportWindow
 import dev.vic41148.somn.core.domain.usecase.buildPeriodReport
 import dev.vic41148.somn.core.domain.usecase.formatDurationShort
+import dev.vic41148.somn.core.domain.usecase.toClinicianPdfModel
 import dev.vic41148.somn.core.domain.usecase.toReportPdfModel
 import dev.vic41148.somn.core.ui.components.MetricChip
 import dev.vic41148.somn.core.ui.components.PillRow
@@ -176,6 +177,7 @@ fun ReportsScreen(
                     )
                     }
                 }
+                var pdfKind by remember { mutableStateOf("period") }
                 val savePdfLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
                     contract = androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/pdf")
                 ) { uri ->
@@ -185,13 +187,27 @@ fun ReportsScreen(
                     }
                     scope.launch {
                         runCatching {
-                            val model = toReportPdfModel(
-                                report,
-                                viewModel.tagNamesFor(report.sessionIds),
-                                includeScores = showScores,
-                                locale = appLocale
-                            )
-                            val trend = ReportPdfRenderer.scoreTrendForExport(showScores, report.scoreTrend)
+                            // 4.9: clinician packet = 30-night table + methods page,
+                            // rendered by the same on-device PdfDocument path.
+                            val model = if (pdfKind == "clinician") {
+                                toClinicianPdfModel(
+                                    sessions,
+                                    includeScores = showScores,
+                                    locale = appLocale
+                                )
+                            } else {
+                                toReportPdfModel(
+                                    report,
+                                    viewModel.tagNamesFor(report.sessionIds),
+                                    includeScores = showScores,
+                                    locale = appLocale
+                                )
+                            }
+                            val trend = if (pdfKind == "clinician") {
+                                emptyList()
+                            } else {
+                                ReportPdfRenderer.scoreTrendForExport(showScores, report.scoreTrend)
+                            }
                             withContext(Dispatchers.IO) {
                                 context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
                                     ReportPdfRenderer.renderToStream(model, trend, out)
@@ -214,6 +230,7 @@ fun ReportsScreen(
                         onClick = {
                             generating = true
                             status = null
+                            pdfKind = "period"
                             savePdfLauncher.launch("somn-${window.name.lowercase()}-report.pdf")
                         },
                         enabled = !generating,
@@ -261,6 +278,16 @@ fun ReportsScreen(
                         modifier = Modifier.weight(1f)
                     ) { Text(stringResource(R.string.share_pdf)) }
                 }
+                OutlinedButton(
+                    onClick = {
+                        generating = true
+                        status = null
+                        pdfKind = "clinician"
+                        savePdfLauncher.launch("somn-clinician-packet.pdf")
+                    },
+                    enabled = !generating,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(stringResource(R.string.clinician_pdf_action)) }
             }
             status?.let {
                 Text(it.localized(), style = MaterialTheme.typography.bodyMedium)
