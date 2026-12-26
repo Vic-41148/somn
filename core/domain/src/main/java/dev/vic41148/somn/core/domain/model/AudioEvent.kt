@@ -12,5 +12,15 @@ data class AudioEvent(
     val type: AudioEventType,
     val intensityDecibels: Int,
     val clipPath: String? = null,
-    val syncedToNas: Boolean = false
+    val syncedToNas: Boolean = false,
+    /** v16 (4.3): YAMNet top class score in 0..1, null when heuristic fallback ran. */
+    val confidence: Float? = null,
+    /** v16 (4.3): max probability across snore-family YAMNet classes in 0..1. */
+    val snoreProbability: Float? = null,
+    /** v16 (4.3): raw AudioSet class label from YAMNet. */
+    val rawLabel: String? = null,
+    /** v16 (4.3): optional user correction label. */
+    val userLabel: String? = null,
+    /** v16 (4.4): true when excluded from stats (awake/external audio/device noise); row is retained. */
+    val excludedFromStats: Boolean = false
 )

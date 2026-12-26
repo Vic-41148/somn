@@ -377,7 +377,10 @@ class SleepRepository @Inject constructor(
         sessionType = try { SessionType.valueOf(sessionType) } catch (e: Exception) { SessionType.MAIN_SLEEP },
         isOversleep = isOversleep,
         healthConnectRecordId = healthConnectRecordId,
-        editedAtMillis = editedAtMillis
+        editedAtMillis = editedAtMillis,
+        healthConnectClientRecordId = healthConnectClientRecordId,
+        healthConnectVersion = healthConnectVersion,
+        hcSyncState = dev.vic41148.somn.core.domain.model.HcSyncState.valueOfSafe(hcSyncState)
     )
 
     private fun SleepSession.toEntity() = SleepSessionEntity(
@@ -405,7 +408,10 @@ class SleepRepository @Inject constructor(
         sessionType = sessionType.name,
         isOversleep = isOversleep,
         healthConnectRecordId = healthConnectRecordId,
-        editedAtMillis = editedAtMillis
+        editedAtMillis = editedAtMillis,
+        healthConnectClientRecordId = healthConnectClientRecordId,
+        healthConnectVersion = healthConnectVersion,
+        hcSyncState = hcSyncState?.name
     )
 
     private fun SleepEpochEntity.toDomain() = SleepEpoch(
@@ -414,7 +420,11 @@ class SleepRepository @Inject constructor(
         timestampMillis = timestampMillis,
         stage = try { SleepStage.valueOf(stage) } catch (e: Exception) { SleepStage.UNKNOWN },
         movementMagnitude = movementMagnitude,
-        movementVariability = movementVariability
+        movementVariability = movementVariability,
+        vecRms = vecRms,
+        deltaThetaMaxDeg = deltaThetaMaxDeg,
+        audioMarginDb = audioMarginDb,
+        featureVersion = featureVersion
     )
 
     private fun SleepEpoch.toEntity() = SleepEpochEntity(
@@ -423,7 +433,11 @@ class SleepRepository @Inject constructor(
         timestampMillis = timestampMillis,
         stage = stage.name,
         movementMagnitude = movementMagnitude,
-        movementVariability = movementVariability
+        movementVariability = movementVariability,
+        vecRms = vecRms,
+        deltaThetaMaxDeg = deltaThetaMaxDeg,
+        audioMarginDb = audioMarginDb,
+        featureVersion = featureVersion
     )
 
     private fun AudioEventEntity.toDomain() = AudioEvent(
@@ -434,7 +448,12 @@ class SleepRepository @Inject constructor(
         type = try { AudioEventType.valueOf(type) } catch (e: Exception) { AudioEventType.ANOMALY },
         intensityDecibels = intensityDecibels,
         clipPath = clipPath,
-        syncedToNas = syncedToNas
+        syncedToNas = syncedToNas,
+        confidence = confidence,
+        snoreProbability = snoreProbability,
+        rawLabel = rawLabel,
+        userLabel = userLabel,
+        excludedFromStats = excludedFromStats
     )
 
     private fun AudioEvent.toEntity() = AudioEventEntity(
@@ -445,7 +464,12 @@ class SleepRepository @Inject constructor(
         type = type.name,
         intensityDecibels = intensityDecibels,
         clipPath = clipPath,
-        syncedToNas = syncedToNas
+        syncedToNas = syncedToNas,
+        confidence = confidence,
+        snoreProbability = snoreProbability,
+        rawLabel = rawLabel,
+        userLabel = userLabel,
+        excludedFromStats = excludedFromStats
     )
 
     private fun ExternalVitalsEntity.toDomain() = ExternalVitalsSnapshot(
