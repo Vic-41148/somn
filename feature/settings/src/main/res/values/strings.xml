@@ -154,4 +154,7 @@
     <string name="placement_under_pillow">Under pillow</string>
     <string name="placement_nightstand">Nightstand</string>
     <string name="placement_nightstand_hint">A phone on a nightstand receives almost no bed motion. Use Sensor test to check room audio levels instead.</string>
+    <string name="mic_sensitivity_title">Microphone sensitivity</string>
+    <string name="mic_sensitivity_body">Higher values catch quieter sounds; lower values ignore more room noise. Applies to new nights.</string>
+    <string name="mic_sensitivity_value">%1$s dB</string>
 </resources>

@@ -188,6 +188,8 @@ class SomnPreferencesRepository @Inject constructor(
         val HORMONAL_CONTRACEPTION = booleanPreferencesKey("hormonal_contraception")
         /** 3.1: phone placement preset scaling accelerometer thresholds for damped beds. */
         val PHONE_PLACEMENT = stringPreferencesKey("phone_placement")
+        /** 3.5 (#41): user mic sensitivity offset in dB (-12..+12, UI slider -6..+6). */
+        val MIC_SENSITIVITY_OFFSET_DB = floatPreferencesKey("mic_sensitivity_offset_db")
     }
 
     val trackingMode: Flow<dev.vic41148.somn.core.domain.model.TrackingMode> = context.dataStore.data
@@ -452,6 +454,16 @@ class SomnPreferencesRepository @Inject constructor(
 
     suspend fun updatePhonePlacement(placement: dev.vic41148.somn.core.domain.model.PhonePlacement) {
         context.dataStore.edit { it[PreferencesKeys.PHONE_PLACEMENT] = placement.name }
+    }
+
+    /** 3.5 (#41): mic sensitivity offset in dB (-12..+12, default 0). */
+    val micSensitivityOffsetDb: Flow<Float> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { (it[PreferencesKeys.MIC_SENSITIVITY_OFFSET_DB] ?: 0f).coerceIn(-12f, 12f) }
+
+    suspend fun updateMicSensitivityOffsetDb(offsetDb: Float) {
+        val clamped = offsetDb.coerceIn(-12f, 12f)
+        context.dataStore.edit { it[PreferencesKeys.MIC_SENSITIVITY_OFFSET_DB] = clamped }
     }
 
     /** R2: Rest Mode boundary, null when off. Set = now, clear = remove the key. */

@@ -390,6 +390,9 @@ class SettingsViewModel @Inject constructor(
         collectInto(preferencesRepository.phonePlacement) { state, placement ->
             state.copy(phonePlacement = placement)
         }
+        collectInto(preferencesRepository.micSensitivityOffsetDb) { state, offset ->
+            state.copy(micSensitivityOffsetDb = offset)
+        }
     }
 
     /**
@@ -435,6 +438,8 @@ class SettingsViewModel @Inject constructor(
         /** 3.1: phone placement preset scaling adaptive staging thresholds. */
         val phonePlacement: dev.vic41148.somn.core.domain.model.PhonePlacement =
             dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS,
+        /** 3.5 (#41): mic sensitivity offset in dB (-6..+6 slider, default 0). */
+        val micSensitivityOffsetDb: Float = 0f,
         /** Dock bubble pops on touch instead of only after a press-and-hold. */
         val dockBubbleOnPress: Boolean = true,
         /** THEME-01: whether Material You tints the app from the wallpaper on Android 12+. */
@@ -713,6 +718,10 @@ class SettingsViewModel @Inject constructor(
 
     fun updatePhonePlacement(placement: dev.vic41148.somn.core.domain.model.PhonePlacement) {
         viewModelScope.launch { preferencesRepository.updatePhonePlacement(placement) }
+    }
+
+    fun updateMicSensitivityOffsetDb(offsetDb: Float) {
+        viewModelScope.launch { preferencesRepository.updateMicSensitivityOffsetDb(offsetDb) }
     }
 
     fun updateDockBubbleOnPress(enabled: Boolean) {

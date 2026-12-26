@@ -497,18 +497,24 @@ class SleepTrackingService : Service() {
                     } else {
                         null
                     }
+                    val micSensitivityOffset = runCatching {
+                        preferencesRepository.micSensitivityOffsetDb.first()
+                    }.getOrDefault(0f)
                     audioEventClassifier = if (yamnetModelFile != null) {
                         val classifier = YamnetAudioClassifier(yamnetModelFile)
                         synchronized(yamnetLock) {
                             yamnetClassifier = classifier
                         }
-                        AudioEventClassifier(yamnetClassify = { pcm ->
-                            synchronized(yamnetLock) {
-                                yamnetClassifier?.classify(pcm)
-                            }
-                        })
+                        AudioEventClassifier(
+                            yamnetClassify = { pcm ->
+                                synchronized(yamnetLock) {
+                                    yamnetClassifier?.classify(pcm)
+                                }
+                            },
+                            sensitivityOffsetDb = micSensitivityOffset
+                        )
                     } else {
-                        AudioEventClassifier()
+                        AudioEventClassifier(sensitivityOffsetDb = micSensitivityOffset)
                     }
 
                     audioCollector.start()

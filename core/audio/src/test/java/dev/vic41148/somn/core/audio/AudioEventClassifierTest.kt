@@ -107,4 +107,60 @@ class AudioEventClassifierTest {
         val types = feedBuffers(c, 6) { i -> if (i < 2) snoreBuffer else quietBuffer() }
         assertEquals(listOf(AudioEventType.SNORE), types)
     }
+
+    private fun toneWithAmp(freqHz: Double, amp: Double): ShortArray = ShortArray(sampleRate) { i ->
+        (sin(2 * PI * freqHz * i / sampleRate) * amp * Short.MAX_VALUE).toInt().toShort()
+    }
+
+    @Test
+    fun `steady fan noise produces zero false events after adaptive floor warms up`() {
+        val c = AudioEventClassifier()
+        // ~55 dB steady fan (RMS ≈ 560 => amp ≈ 0.024).
+        val fan = toneWithAmp(120.0, 0.024)
+        var eventsAfterWarmup = 0
+        for (sec in 0 until 60) {
+            val res = c.processBuffer(fan, sessionId = 1, timestampMillis = sec * 1000L)
+            if (sec >= 20 && res != null) eventsAfterWarmup++
+        }
+        assertEquals("expected zero events over steady fan after warm-up", 0, eventsAfterWarmup)
+    }
+
+    @Test
+    fun `snore burst rising fifteen dB above steady fan still detects as SNORE`() {
+        val c = AudioEventClassifier()
+        val fan = toneWithAmp(120.0, 0.024) // ~55 dB
+        val snoreOnFan = toneWithAmp(150.0, 0.16) // ~71 dB (+16 dB over fan)
+        val emitted = mutableListOf<AudioEventType>()
+        for (sec in 0 until 30) {
+            val buf = if (sec in 20..22) snoreOnFan else fan
+            c.processBuffer(buf, sessionId = 1, timestampMillis = sec * 1000L)?.let {
+                if (sec >= 20) emitted += it.first.type
+            }
+        }
+        assertEquals(listOf(AudioEventType.SNORE), emitted)
+    }
+
+    @Test
+    fun `mic sensitivity offset shifts adaptive detection threshold`() {
+        val fan = toneWithAmp(120.0, 0.024) // ~55 dB
+        val mildBurst = toneWithAmp(150.0, 0.08) // ~65 dB (+10 dB over fan)
+
+        val sensitive = AudioEventClassifier(sensitivityOffsetDb = 6f)
+        val strict = AudioEventClassifier(sensitivityOffsetDb = -6f)
+        val sensitiveEvents = mutableListOf<AudioEventType>()
+        val strictEvents = mutableListOf<AudioEventType>()
+
+        for (sec in 0 until 30) {
+            val buf = if (sec in 20..21) mildBurst else fan
+            sensitive.processBuffer(buf, sessionId = 1, timestampMillis = sec * 1000L)?.let {
+                if (sec >= 20) sensitiveEvents += it.first.type
+            }
+            strict.processBuffer(buf, sessionId = 1, timestampMillis = sec * 1000L)?.let {
+                if (sec >= 20) strictEvents += it.first.type
+            }
+        }
+
+        assertEquals(1, sensitiveEvents.size)
+        assertEquals(0, strictEvents.size)
+    }
 }

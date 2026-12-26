@@ -626,6 +626,28 @@ fun SettingsScreen(
                         checked = settings.snoreNudgeEnabled,
                         onCheckedChange = { viewModel.updateSnoreNudgeEnabled(it) }
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(dev.vic41148.somn.feature.settings.R.string.mic_sensitivity_title),
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = stringResource(dev.vic41148.somn.feature.settings.R.string.mic_sensitivity_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val offsetInt = settings.micSensitivityOffsetDb.toInt().coerceIn(-6, 6)
+                    SliderWithValueLabel(
+                        value = offsetInt.toFloat(),
+                        onValueChange = { viewModel.updateMicSensitivityOffsetDb(it.toInt().toFloat()) },
+                        valueRange = -6f..6f,
+                        steps = 11,
+                        valueLabel = stringResource(
+                            dev.vic41148.somn.feature.settings.R.string.mic_sensitivity_value,
+                            if (offsetInt > 0) "+$offsetInt" else "$offsetInt"
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
 
 

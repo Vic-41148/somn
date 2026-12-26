@@ -152,4 +152,7 @@
     <string name="placement_under_pillow">Под подушкой</string>
     <string name="placement_nightstand">Тумбочка</string>
     <string name="placement_nightstand_hint">На тумбочке телефон почти не ощущает движений кровати. Используйте проверку датчиков, чтобы оценить уровень звука.</string>
+    <string name="mic_sensitivity_title">Чувствительность микрофона</string>
+    <string name="mic_sensitivity_body">Более высокие значения ловят более тихие звуки; более низкие игнорируют больше фонового шума. Применяется к новым ночам.</string>
+    <string name="mic_sensitivity_value">%1$s дБ</string>
 </resources>
