@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "audioFixtures": [
+    { "name": "quiet.wav", "split": "acceptance", "expectedEvents": [] },
+    { "name": "snore.wav", "split": "tuning", "expectedEvents": [
+      { "type": "SNORE", "startMs": 0, "durationSec": 3 }
+    ] },
+    { "name": "talk.wav", "split": "tuning", "expectedEvents": [
+      { "type": "TALK", "startMs": 0, "durationSec": 2 }
+    ] },
+    { "name": "cough.wav", "split": "acceptance", "expectedEvents": [
+      { "type": "COUGH", "startMs": 500, "durationSec": 1 }
+    ] },
+    { "name": "fan.wav", "split": "tuning", "expectedEvents": [
+      { "type": "TALK", "startMs": 0, "durationSec": 3 }
+    ] },
+    { "name": "bump.wav", "split": "tuning", "expectedEvents": [
+      { "type": "COUGH", "startMs": 500, "durationSec": 1 }
+    ] }
+  ],
+  "epochFixtures": [
+    { "name": "still-night.csv", "split": "tuning",
+      "expectedStages": ["DEEP", "DEEP", "REM", "LIGHT", "LIGHT", "AWAKE", "REM", "DEEP"] }
+  ]
+}
