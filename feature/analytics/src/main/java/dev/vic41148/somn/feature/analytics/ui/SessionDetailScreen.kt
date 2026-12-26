@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -148,6 +149,11 @@ fun SessionDetailScreen(
         pendingClipExport = null
         if (uri != null && event != null) viewModel.exportClipTo(context, event, uri)
     }
+    val epochsCsvLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) viewModel.exportEpochsCsvTo(context, epochs, sessionZone, uri)
+    }
     val visibleEvents = remember(audioEvents, eventFilter) {
         if (eventFilter == null) audioEvents
         else audioEvents.filter { it.type == eventFilter }
@@ -205,6 +211,15 @@ fun SessionDetailScreen(
                 Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(stringResource(R.string.edit_times))
+            }
+
+            TextButton(
+                onClick = { epochsCsvLauncher.launch("somn_epochs_${session.id}.csv") },
+                enabled = epochs.isNotEmpty()
+            ) {
+                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(stringResource(R.string.export_night_csv))
             }
 
             Spacer(modifier = Modifier.height(16.dp))

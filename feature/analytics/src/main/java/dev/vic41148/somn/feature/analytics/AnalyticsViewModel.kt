@@ -335,6 +335,27 @@ class AnalyticsViewModel @Inject constructor(
      */
     fun playableClip(path: String): java.io.File = audioClipStore.playableCopy(path)
 
+    private val exportEpochsCsv = dev.vic41148.somn.core.domain.usecase.ExportSessionEpochsCsvUseCase()
+
+    /** #204 Step 1: one night of epochs as CSV, written to the SAF file the user picked. */
+    fun exportEpochsCsvTo(
+        context: android.content.Context,
+        epochs: List<dev.vic41148.somn.core.domain.model.SleepEpoch>,
+        zone: java.time.ZoneId,
+        uri: android.net.Uri
+    ) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val csv = exportEpochsCsv(epochs, zone)
+                context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                    out.write(csv.toByteArray(Charsets.UTF_8))
+                } ?: error("Could not open the destination")
+            }.onFailure { e ->
+                android.util.Log.e("AnalyticsViewModel", "Epoch CSV export failed", e)
+            }
+        }
+    }
+
     /** Single-clip share: decrypts the sealed clip straight into the SAF file. */
     fun exportClipTo(
         context: android.content.Context,
