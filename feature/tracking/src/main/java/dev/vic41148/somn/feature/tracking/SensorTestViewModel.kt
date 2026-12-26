@@ -48,7 +48,8 @@ class SensorTestViewModel @Inject constructor(
         /** Classifier loud threshold; the mic bar draws its line here. */
         const val MIC_LOUD_THRESHOLD_DB = 45f
 
-        const val SONAR_PROBE_SECONDS = 60
+        /** 60s SonarCollector calibration + 30s first epoch + 5s margin. */
+        const val SONAR_PROBE_SECONDS = 95
     }
 
     private val _state = MutableStateFlow(UiState())
@@ -58,10 +59,13 @@ class SensorTestViewModel @Inject constructor(
     private var micJob: Job? = null
     private var sonarJob: Job? = null
     private var countdownJob: Job? = null
+    private var micGranted: Boolean = false
+    private var probingSonar: Boolean = false
 
-    fun start() {
+    fun start(micGranted: Boolean = true) {
+        this.micGranted = micGranted
         if (_state.value.running) return
-        sources.start()
+        sources.start(micGranted = micGranted)
         _state.update { it.copy(running = true) }
         accelJob = viewModelScope.launch {
             sources.accelMagnitude.collect { sample ->
@@ -81,21 +85,50 @@ class SensorTestViewModel @Inject constructor(
         }
         sonarJob = viewModelScope.launch {
             sources.sonarSnapshot.collect { snapshot ->
+                var settled = false
                 _state.update { current ->
+                    val nextVerdict = sonarVerdictFor(current.sonarVerdict, snapshot)
+                    if (probingSonar && (
+                            nextVerdict == SonarVerdict.VIABLE ||
+                            nextVerdict == SonarVerdict.USE_ACCELEROMETER
+                        )
+                    ) {
+                        settled = true
+                    }
                     current.copy(
                         sonarState = snapshot.state,
                         sonarBaseline = snapshot.baselineAmplitude,
                         sonarSnr = snapshot.lastSnr,
-                        sonarVerdict = sonarVerdictFor(
-                            current.sonarVerdict, snapshot
-                        )
+                        sonarVerdict = nextVerdict,
+                        sonarProbeSecondsLeft = if (settled) null else current.sonarProbeSecondsLeft
                     )
+                }
+                if (settled) {
+                    probingSonar = false
+                    countdownJob?.cancel()
+                    countdownJob = null
+                    sources.stopSonarProbe(resumeMic = this@SensorTestViewModel.micGranted)
                 }
             }
         }
     }
 
+    fun onMicPermissionChanged(granted: Boolean) {
+        micGranted = granted
+        if (!_state.value.running) return
+        if (granted) {
+            if (!probingSonar) {
+                sources.startMic()
+            }
+        } else {
+            sources.stopMic()
+            _state.update { it.copy(micLevelDb = null) }
+        }
+    }
+
     fun startSonarProbe() {
+        if (!micGranted) return
+        probingSonar = true
         sources.startSonarProbe()
         countdownJob?.cancel()
         _state.update {
@@ -119,10 +152,12 @@ class SensorTestViewModel @Inject constructor(
                     }
                 }
             }
+            var timedOut = false
             _state.update { current ->
                 if (current.sonarVerdict == SonarVerdict.PROBING) {
-                    // Calibration finished without a usable verdict: no tone heard
-                    // back means sonar will not work in this room tonight.
+                    timedOut = true
+                    // Calibration + first epoch window finished without a usable verdict:
+                    // no tone heard back means sonar will not work in this room tonight.
                     current.copy(
                         sonarProbeSecondsLeft = null,
                         sonarVerdict = SonarVerdict.USE_ACCELEROMETER
@@ -131,10 +166,15 @@ class SensorTestViewModel @Inject constructor(
                     current.copy(sonarProbeSecondsLeft = null)
                 }
             }
+            if (timedOut) {
+                probingSonar = false
+                sources.stopSonarProbe(resumeMic = micGranted)
+            }
         }
     }
 
     fun stop() {
+        probingSonar = false
         accelJob?.cancel()
         micJob?.cancel()
         sonarJob?.cancel()
@@ -144,7 +184,7 @@ class SensorTestViewModel @Inject constructor(
         sonarJob = null
         countdownJob = null
         sources.stop()
-        sources.stopSonarProbe()
+        sources.stopSonarProbe(resumeMic = false)
         _state.update { it.copy(running = false, sonarProbeSecondsLeft = null) }
     }
 

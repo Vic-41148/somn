@@ -74,8 +74,8 @@
     <string name="sensor_test_mic_level">%1$.0f дБ</string>
     <string name="sensor_test_mic_below">Ниже порога отслеживания</string>
     <string name="sensor_test_mic_above">Выше порога отслеживания</string>
-    <string name="sensor_test_sonar_title">Проверка пригодности сонара (60 секунд)</string>
-    <string name="sensor_test_sonar_body">Сонар излучает тон 19 кГц и слушает его эхо. Проверка калибруется минуту, затем оценивает силу эха: подходящая комната может использовать бесконтактное отслеживание, иначе надёжнее режим акселерометра.</string>
+    <string name="sensor_test_sonar_title">Проверка пригодности сонара (90 секунд)</string>
+    <string name="sensor_test_sonar_body">Сонар излучает тон 19 кГц и слушает его эхо. Проверка калибруется минуту, затем измеряет первый 30-секундный интервал: подходящая комната может использовать бесконтактное отслеживание, иначе надёжнее режим акселерометра.</string>
     <string name="sensor_test_sonar_idle">Ещё не запускалась</string>
     <string name="sensor_test_sonar_state_calibrating">Калибровка…</string>
     <string name="sensor_test_sonar_calibrating">Калибровка… осталось %1$d с</string>
@@ -83,6 +83,6 @@
     <string name="sensor_test_sonar_snr">SNR: %1$s</string>
     <string name="sensor_test_sonar_verdict_viable">Сонар выглядит пригодным для отслеживания в этой комнате</string>
     <string name="sensor_test_sonar_verdict_accel">Используйте отслеживание акселерометром</string>
-    <string name="sensor_test_sonar_start">Запустить проверку сонара (60 секунд)</string>
+    <string name="sensor_test_sonar_start">Запустить проверку сонара (90 секунд)</string>
     <string name="sensor_test_advisory">Только подсказка: эта проверка не запускает службу отслеживания и ничего не сохраняет. Размещение, найденное здесь, — то, что сегодня ночью будет измерять на самом деле.</string>
 </resources>

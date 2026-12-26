@@ -7,6 +7,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -46,24 +47,41 @@ class SensorTestViewModelTest {
             MutableSharedFlow<SonarCollector.SonarCalibrationState>(extraBufferCapacity = 64)
 
         var started = false
+        var startedWithMic = false
+        var micRunning = false
         var stopped = false
         var sonarStarted = false
         var sonarStopped = false
+        var lastResumeMic: Boolean? = null
 
-        override fun start() {
+        override fun start(micGranted: Boolean) {
             started = true
+            startedWithMic = micGranted
+            if (micGranted) micRunning = true
+        }
+
+        override fun startMic() {
+            micRunning = true
+        }
+
+        override fun stopMic() {
+            micRunning = false
         }
 
         override fun stop() {
             stopped = true
+            micRunning = false
         }
 
         override fun startSonarProbe() {
+            micRunning = false
             sonarStarted = true
         }
 
-        override fun stopSonarProbe() {
+        override fun stopSonarProbe(resumeMic: Boolean) {
             sonarStopped = true
+            lastResumeMic = resumeMic
+            if (resumeMic) micRunning = true
         }
     }
 
@@ -72,7 +90,7 @@ class SensorTestViewModelTest {
         val sources = FakeSources()
         val viewModel = SensorTestViewModel(sources)
 
-        viewModel.start()
+        viewModel.start(micGranted = true)
         advanceUntilIdle()
         assertThat(sources.started).isTrue()
 
@@ -89,28 +107,38 @@ class SensorTestViewModelTest {
     }
 
     @Test
-    fun micSamplesUpdateLevel() = runTest(dispatcher) {
+    fun micStartsOnlyAfterPermissionGranted() = runTest(dispatcher) {
         val sources = FakeSources()
         val viewModel = SensorTestViewModel(sources)
 
-        viewModel.start()
+        viewModel.start(micGranted = false)
         advanceUntilIdle()
+        assertThat(sources.startedWithMic).isFalse()
+        assertThat(sources.micRunning).isFalse()
+
+        // Sonar probe stays blocked without mic permission.
+        viewModel.startSonarProbe()
+        assertThat(sources.sonarStarted).isFalse()
+
+        viewModel.onMicPermissionChanged(true)
+        assertThat(sources.micRunning).isTrue()
+
         sources.micDecibels.emit(52f)
         advanceUntilIdle()
-
         assertThat(viewModel.state.value.micLevelDb).isEqualTo(52f)
         Unit
     }
 
     @Test
-    fun sonarReadyWithHealthySnrVerdictsViable() = runTest(dispatcher) {
+    fun sonarReadyWithHealthySnrVerdictsViableAndResumesMic() = runTest(dispatcher) {
         val sources = FakeSources()
         val viewModel = SensorTestViewModel(sources)
 
-        viewModel.start()
+        viewModel.start(micGranted = true)
         advanceUntilIdle()
         viewModel.startSonarProbe()
         assertThat(sources.sonarStarted).isTrue()
+        assertThat(sources.micRunning).isFalse()
         sources.sonarSnapshot.emit(
             SonarCollector.SonarCalibrationSnapshot(
                 state = SonarCollector.SonarCalibrationState.READY,
@@ -123,6 +151,46 @@ class SensorTestViewModelTest {
         assertThat(viewModel.state.value.sonarVerdict)
             .isEqualTo(SensorTestViewModel.SonarVerdict.VIABLE)
         assertThat(viewModel.state.value.sonarBaseline).isEqualTo(0.8f)
+        assertThat(viewModel.state.value.sonarProbeSecondsLeft).isNull()
+        assertThat(sources.sonarStopped).isTrue()
+        assertThat(sources.lastResumeMic).isTrue()
+        assertThat(sources.micRunning).isTrue()
+        Unit
+    }
+
+    @Test
+    fun sonarProbeWaitsPastSixtySecondsForFirstEpochSnr() = runTest(dispatcher) {
+        val sources = FakeSources()
+        val viewModel = SensorTestViewModel(sources)
+
+        viewModel.start(micGranted = true)
+        viewModel.startSonarProbe()
+        // At t=60s calibration completes with baseline > 0 and lastSnr = null.
+        advanceTimeBy(60_000L)
+        sources.sonarSnapshot.emit(
+            SonarCollector.SonarCalibrationSnapshot(
+                state = SonarCollector.SonarCalibrationState.READY,
+                baselineAmplitude = 0.7f,
+                lastSnr = null
+            )
+        )
+        advanceTimeBy(10_000L)
+        // Must still be probing at t=70s (first 30s epoch arrives around t=90s).
+        assertThat(viewModel.state.value.sonarVerdict)
+            .isEqualTo(SensorTestViewModel.SonarVerdict.PROBING)
+
+        // First epoch arrives at t=90s with healthy SNR -> VIABLE.
+        advanceTimeBy(20_000L)
+        sources.sonarSnapshot.emit(
+            SonarCollector.SonarCalibrationSnapshot(
+                state = SonarCollector.SonarCalibrationState.READY,
+                baselineAmplitude = 0.7f,
+                lastSnr = 0.85f
+            )
+        )
+        advanceUntilIdle()
+        assertThat(viewModel.state.value.sonarVerdict)
+            .isEqualTo(SensorTestViewModel.SonarVerdict.VIABLE)
         Unit
     }
 
@@ -131,7 +199,7 @@ class SensorTestViewModelTest {
         val sources = FakeSources()
         val viewModel = SensorTestViewModel(sources)
 
-        viewModel.start()
+        viewModel.start(micGranted = true)
         advanceUntilIdle()
         viewModel.startSonarProbe()
         sources.sonarSnapshot.emit(
@@ -153,13 +221,14 @@ class SensorTestViewModelTest {
         val sources = FakeSources()
         val viewModel = SensorTestViewModel(sources)
 
-        viewModel.start()
+        viewModel.start(micGranted = true)
         viewModel.startSonarProbe()
         viewModel.stop()
         advanceUntilIdle()
 
         assertThat(sources.stopped).isTrue()
         assertThat(sources.sonarStopped).isTrue()
+        assertThat(sources.lastResumeMic).isFalse()
         assertThat(viewModel.state.value.running).isFalse()
         Unit
     }

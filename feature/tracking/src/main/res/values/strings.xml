@@ -74,8 +74,8 @@
     <string name="sensor_test_mic_level">%1$.0f dB</string>
     <string name="sensor_test_mic_below">Below the tracking threshold</string>
     <string name="sensor_test_mic_above">Above the tracking threshold</string>
-    <string name="sensor_test_sonar_title">Sonar eligibility (60-second probe)</string>
-    <string name="sensor_test_sonar_body">Sonar emits a 19 kHz tone and listens for its echo. The probe calibrates for a minute, then judges the echo strength: a viable room can use contactless tracking, otherwise accelerometer mode is the reliable choice.</string>
+    <string name="sensor_test_sonar_title">Sonar eligibility (90-second probe)</string>
+    <string name="sensor_test_sonar_body">Sonar emits a 19 kHz tone and listens for its echo. The probe calibrates for a minute, then measures the first 30-second epoch: a viable room can use contactless tracking, otherwise accelerometer mode is the reliable choice.</string>
     <string name="sensor_test_sonar_idle">Not run yet</string>
     <string name="sensor_test_sonar_state_calibrating">Calibrating…</string>
     <string name="sensor_test_sonar_calibrating">Calibrating… %1$d s left</string>
@@ -83,6 +83,6 @@
     <string name="sensor_test_sonar_snr">SNR: %1$s</string>
     <string name="sensor_test_sonar_verdict_viable">Sonar looks viable for tracking in this room</string>
     <string name="sensor_test_sonar_verdict_accel">Use accelerometer tracking instead</string>
-    <string name="sensor_test_sonar_start">Start 60-second sonar probe</string>
+    <string name="sensor_test_sonar_start">Start 90-second sonar probe</string>
     <string name="sensor_test_advisory">Advisory only: this check starts no tracking service and saves nothing. Placement found here is what tonight will actually measure.</string>
 </resources>

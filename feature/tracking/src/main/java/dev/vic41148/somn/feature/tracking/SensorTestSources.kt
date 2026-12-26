@@ -9,8 +9,13 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.vic41148.somn.core.audio.AudioCollector
 import dev.vic41148.somn.core.audio.SonarCollector
 import dev.vic41148.somn.core.audio.sensor.AccelerometerCollector
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import javax.inject.Singleton
 import kotlin.math.log10
 import kotlin.math.sqrt
@@ -31,10 +36,12 @@ interface SensorTestSources {
     val sonarSnapshot: Flow<SonarCollector.SonarCalibrationSnapshot>
     val sonarCalibration: Flow<SonarCollector.SonarCalibrationState>
 
-    fun start()
+    fun start(micGranted: Boolean = true)
+    fun startMic()
+    fun stopMic()
     fun stop()
     fun startSonarProbe()
-    fun stopSonarProbe()
+    fun stopSonarProbe(resumeMic: Boolean = false)
 }
 
 /** Production sources: the real collectors, started only for the screen's lifetime. */
@@ -43,6 +50,8 @@ class CollectorSensorTestSources(context: Context) : SensorTestSources {
     private val accelerometerCollector = AccelerometerCollector(context)
     private val audioCollector = AudioCollector(context)
     private val sonarCollector = SonarCollector(context)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var micCollectJob: Job? = null
 
     override val accelMagnitude: Flow<Float> = accelerometerCollector.magnitudeFlow
     override val micDecibels: Flow<Float> = audioCollector.audioFlow.map { micLevelDb(it) }
@@ -51,22 +60,44 @@ class CollectorSensorTestSources(context: Context) : SensorTestSources {
     override val sonarCalibration: Flow<SonarCollector.SonarCalibrationState> =
         sonarCollector.calibrationFlow
 
-    override fun start() {
+    override fun start(micGranted: Boolean) {
         accelerometerCollector.start()
-        audioCollector.start()
+        if (micGranted) {
+            startMic()
+        }
     }
 
-    override fun stop() {
-        accelerometerCollector.stop()
+    override fun startMic() {
+        if (micCollectJob?.isActive == true) return
+        audioCollector.start()
+        micCollectJob = scope.launch {
+            audioCollector.collectLoop()
+        }
+    }
+
+    override fun stopMic() {
+        micCollectJob?.cancel()
+        micCollectJob = null
         audioCollector.stop()
     }
 
+    override fun stop() {
+        stopMic()
+        accelerometerCollector.stop()
+        sonarCollector.stop()
+    }
+
     override fun startSonarProbe() {
+        // Release the mic before starting sonar so two AudioRecord instances do not fight over MIC.
+        stopMic()
         sonarCollector.start()
     }
 
-    override fun stopSonarProbe() {
+    override fun stopSonarProbe(resumeMic: Boolean) {
         sonarCollector.stop()
+        if (resumeMic) {
+            startMic()
+        }
     }
 }
 

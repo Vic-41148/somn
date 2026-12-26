@@ -66,11 +66,6 @@ fun SensorTestScreen(
     val context = LocalContext.current
     val state by viewModel.state.collectAsState()
 
-    DisposableEffect(Unit) {
-        viewModel.start()
-        onDispose { viewModel.stop() }
-    }
-
     var micGranted by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(
@@ -80,7 +75,15 @@ fun SensorTestScreen(
     }
     val micPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted -> micGranted = granted }
+    ) { granted ->
+        micGranted = granted
+        viewModel.onMicPermissionChanged(granted)
+    }
+
+    DisposableEffect(Unit) {
+        viewModel.start(micGranted = micGranted)
+        onDispose { viewModel.stop() }
+    }
 
     val traceColor = MaterialTheme.colorScheme.primary
     val thresholdColor = MaterialTheme.colorScheme.error
@@ -304,7 +307,7 @@ fun SensorTestScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     Button(
                         onClick = { viewModel.startSonarProbe() },
-                        enabled = state.sonarVerdict != SensorTestViewModel.SonarVerdict.PROBING,
+                        enabled = micGranted && state.sonarVerdict != SensorTestViewModel.SonarVerdict.PROBING,
                         modifier = Modifier.align(Alignment.Start)
                     ) {
                         Text(stringResource(R.string.sensor_test_sonar_start))
