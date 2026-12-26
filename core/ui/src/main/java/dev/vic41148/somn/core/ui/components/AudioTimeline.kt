@@ -78,6 +78,11 @@ fun AudioEventType.label(): String = when (this) {
     AudioEventType.TALK -> "Talk"
     AudioEventType.SNORE -> "Snore"
     AudioEventType.COUGH -> "Cough"
+    AudioEventType.SNEEZE -> "Sneeze"
+    AudioEventType.BREATHING -> "Breathing"
+    AudioEventType.MOVEMENT -> "Movement"
+    AudioEventType.AMBIENT -> "Ambient"
+    AudioEventType.DEVICE_NOISE -> "Device noise"
     AudioEventType.ANOMALY -> "Other"
 }
 
@@ -87,6 +92,11 @@ fun AudioEventType.localizedLabel(): String = stringResource(
         AudioEventType.TALK -> R.string.audio_event_talk
         AudioEventType.SNORE -> R.string.audio_event_snore
         AudioEventType.COUGH -> R.string.audio_event_cough
+        AudioEventType.SNEEZE -> R.string.audio_event_sneeze
+        AudioEventType.BREATHING -> R.string.audio_event_breathing
+        AudioEventType.MOVEMENT -> R.string.audio_event_movement
+        AudioEventType.AMBIENT -> R.string.audio_event_ambient
+        AudioEventType.DEVICE_NOISE -> R.string.audio_event_device_noise
         AudioEventType.ANOMALY -> R.string.audio_event_other
     }
 )
@@ -118,7 +128,11 @@ fun AudioTimeline(
     fun AudioEvent.color() = when (type) {
         AudioEventType.TALK -> talkColor
         AudioEventType.SNORE -> snoreColor
-        AudioEventType.COUGH -> coughColor
+        AudioEventType.COUGH, AudioEventType.SNEEZE -> coughColor
+        AudioEventType.BREATHING,
+        AudioEventType.MOVEMENT,
+        AudioEventType.AMBIENT,
+        AudioEventType.DEVICE_NOISE,
         AudioEventType.ANOMALY -> otherColor
     }
 
@@ -153,7 +167,11 @@ fun AudioTimeline(
                         color = when (type) {
                             AudioEventType.TALK -> talkColor
                             AudioEventType.SNORE -> snoreColor
-                            AudioEventType.COUGH -> coughColor
+                            AudioEventType.COUGH, AudioEventType.SNEEZE -> coughColor
+                            AudioEventType.BREATHING,
+                            AudioEventType.MOVEMENT,
+                            AudioEventType.AMBIENT,
+                            AudioEventType.DEVICE_NOISE,
                             AudioEventType.ANOMALY -> otherColor
                         }
                     ) {}

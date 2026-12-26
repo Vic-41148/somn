@@ -170,4 +170,28 @@ class SleepRasterProjectionTest {
         )
         assertTrue(rows.all { it.segments.isEmpty() })
     }
+
+    @Test
+    fun twoProcessPredictionProjectsSiestaAndBedtimeOverlays() {
+        val night = session(
+            LocalDateTime.of(2026, 1, 9, 23, 0),
+            LocalDateTime.of(2026, 1, 10, 7, 0)
+        )
+        val prediction = dev.vic41148.somn.core.domain.usecase.TwoProcessAlertnessUseCase()
+            .predict(listOf(night), freeRunning = false, zone = utc)!!
+
+        val overlays = rasterPredictionSegments(
+            prediction = prediction,
+            rowDate = LocalDate.of(2026, 1, 10),
+            zone = utc,
+            spanHours = 48
+        )
+
+        val kinds = overlays.map { it.kind }.toSet()
+        assertEquals(setOf(RasterKind.PREDICTED_SIESTA, RasterKind.PREDICTED_SLEEP), kinds)
+        val bedtime = overlays.first { it.kind == RasterKind.PREDICTED_SLEEP }
+        // 07:00 wake + 15.5h = 22:30 (1350 min); +16.5h = 23:30 (1410 min).
+        assertEquals(1350f, bedtime.startMinute, 1f)
+        assertEquals(1410f, bedtime.endMinute, 1f)
+    }
 }

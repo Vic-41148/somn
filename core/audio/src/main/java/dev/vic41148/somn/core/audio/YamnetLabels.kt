@@ -26,26 +26,85 @@ object YamnetLabels {
         "Cough", "Throat clearing"
     )
 
-    /**
-     * Other sleep-relevant but not-cleanly-categorized breathing/vocal sounds - surfaced as
-     * ANOMALY rather than silently dropped, since gasping/wheezing during sleep is exactly the
-     * kind of event this feature exists to catch.
-     */
+    private val SNEEZE_CLASSES = setOf("Sneeze")
+
+    private val BREATHING_CLASSES = setOf("Breathing", "Pant", "Sigh")
+
+    private val MOVEMENT_CLASSES = setOf(
+        "Walk, footsteps", "Shuffle", "Run", "Rustle", "Scratch", "Clatter"
+    )
+
+    private val AMBIENT_CLASSES = setOf(
+        "Music", "Vehicle", "Traffic noise, roadway noise", "Siren", "Dog", "Bark",
+        "Bird", "Rain", "Thunder", "Wind", "Clock", "Tick"
+    )
+
+    private val DEVICE_NOISE_CLASSES = setOf(
+        "Mechanical fan", "Air conditioning", "Hum", "Mains hum", "White noise",
+        "Pink noise", "Static", "Hair dryer", "Vacuum cleaner",
+        "Electric shaver, electric razor", "Microwave oven", "Buzz", "Hiss"
+    )
+
     private val ANOMALY_CLASSES = setOf(
-        "Breathing", "Wheeze", "Gasp", "Sigh", "Groan", "Grunt", "Sniff", "Sneeze"
+        "Wheeze", "Gasp", "Groan", "Grunt", "Sniff", "Crying, sobbing", "Whimper"
     )
 
     /**
-     * Maps a YAMNet class name to Somn's [AudioEventType], or null if the class is not one
-     * this feature cares about (e.g. "Silence", "Music", "Vehicle") - callers should fall back
-     * to another signal (e.g. the existing ZCR heuristic) rather than treat null as ANOMALY.
+     * Maps a YAMNet class name to Somn's 9-class [AudioEventType], or null if
+     * unmapped (e.g. "Silence", "Guitar").
      */
     fun classNameToAudioEventType(className: String): AudioEventType? = when (className) {
         in TALK_CLASSES -> AudioEventType.TALK
         in SNORE_CLASSES -> AudioEventType.SNORE
         in COUGH_CLASSES -> AudioEventType.COUGH
+        in SNEEZE_CLASSES -> AudioEventType.SNEEZE
+        in BREATHING_CLASSES -> AudioEventType.BREATHING
+        in MOVEMENT_CLASSES -> AudioEventType.MOVEMENT
+        in AMBIENT_CLASSES -> AudioEventType.AMBIENT
+        in DEVICE_NOISE_CLASSES -> AudioEventType.DEVICE_NOISE
         in ANOMALY_CLASSES -> AudioEventType.ANOMALY
         else -> null
+    }
+
+    /**
+     * Aggregates multiple YAMNet window score vectors using per-class max-over-windows
+     * scaled by mean-of-max weighting (never summing sigmoids). Pure and JVM-testable.
+     */
+    fun aggregateWindowScores(windowScores: List<FloatArray>): YamnetInferenceResult? {
+        if (windowScores.isEmpty()) return null
+        val classCount = minOf(CLASS_NAMES.size, windowScores.first().size)
+        if (classCount <= 0) return null
+
+        val meanScores = FloatArray(classCount)
+        val maxScores = FloatArray(classCount)
+        for (scores in windowScores) {
+            for (i in 0 until classCount) {
+                val v = scores[i]
+                meanScores[i] += v
+                if (v > maxScores[i]) maxScores[i] = v
+            }
+        }
+        val invCount = 1f / windowScores.size
+        var bestIdx = 0
+        var bestCombined = -1f
+        var snoreProb = 0f
+        for (i in 0 until classCount) {
+            val combined = (meanScores[i] * invCount + maxScores[i]) * 0.5f
+            if (combined > bestCombined) {
+                bestCombined = combined
+                bestIdx = i
+            }
+            if (CLASS_NAMES[i] in SNORE_CLASSES && maxScores[i] > snoreProb) {
+                snoreProb = maxScores[i]
+            }
+        }
+        val rawLabel = CLASS_NAMES[bestIdx]
+        return YamnetInferenceResult(
+            type = classNameToAudioEventType(rawLabel),
+            confidence = maxScores[bestIdx].coerceIn(0f, 1f),
+            snoreProbability = snoreProb.coerceIn(0f, 1f),
+            rawLabel = rawLabel
+        )
     }
 
     // 521 AudioSet class names, index-aligned with yamnet.tflite's output tensor (verified

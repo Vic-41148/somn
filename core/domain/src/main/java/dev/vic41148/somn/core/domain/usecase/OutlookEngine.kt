@@ -2,6 +2,9 @@ package dev.vic41148.somn.core.domain.usecase
 
 import dev.vic41148.somn.core.domain.model.DebtTrend
 import dev.vic41148.somn.core.domain.model.SleepDebt
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
@@ -32,6 +35,9 @@ fun buildOutlook(
     grogginessMinutes: Int? = null,
     /** Coach v2: chronotype midpoint in minutes-of-day, when assessed. */
     chronotypeMidpointMinutes: Int? = null,
+    /** 4.14: Two-Process model prediction backing focus/siesta windows when present. */
+    twoProcessPrediction: TwoProcessPrediction? = null,
+    zone: ZoneId = ZoneId.systemDefault(),
     locale: Locale = Locale.ENGLISH
 ): String {
     val russian = locale.language == "ru"
@@ -83,7 +89,11 @@ fun buildOutlook(
         // (last night's score tier / assessed chronotype midpoint).
         val grogginess = grogginessSentence(grogginessMinutes, russian)
         val fourth = if (grogginess != null) "$third $grogginess" else third
-        val focus = focusWindowSentence(chronotypeMidpointMinutes, russian)
+        val focus = if (twoProcessPrediction != null) {
+            twoProcessWindowSentence(twoProcessPrediction, zone, russian)
+        } else {
+            focusWindowSentence(chronotypeMidpointMinutes, russian)
+        }
         val fifth = if (focus != null) "$fourth $focus" else fourth
         return if (cycleCoaching != null) "$fifth $cycleCoaching" else fifth
     } else {
@@ -125,6 +135,24 @@ private fun grogginessSentence(minutes: Int?, russian: Boolean): String? {
     } else {
         "Grogginess window: expect reduced sharpness for about the first " +
             "$minutes minutes after waking; light and movement help it pass."
+    }
+}
+
+private fun twoProcessWindowSentence(
+    prediction: TwoProcessPrediction,
+    zone: ZoneId,
+    russian: Boolean
+): String {
+    val fmt = DateTimeFormatter.ofPattern("HH:mm")
+    fun clock(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).format(fmt)
+    val focusStart = clock(prediction.morningPeakWindow.startMillis)
+    val focusEnd = clock(prediction.morningPeakWindow.endMillis)
+    val siestaStart = clock(prediction.siestaDipWindow.startMillis)
+    val siestaEnd = clock(prediction.siestaDipWindow.endMillis)
+    return if (russian) {
+        "Оценка по двухпроцессной модели: фокус около $focusStart–$focusEnd, окно для сиесты около $siestaStart–$siestaEnd."
+    } else {
+        "Model estimate: focus window around $focusStart-$focusEnd, siesta dip around $siestaStart-$siestaEnd."
     }
 }
 

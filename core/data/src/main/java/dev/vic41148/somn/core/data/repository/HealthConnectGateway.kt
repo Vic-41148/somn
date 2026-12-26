@@ -1,6 +1,7 @@
 package dev.vic41148.somn.core.data.repository
 
 import androidx.health.connect.client.records.SleepSessionRecord
+import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.records.metadata.Metadata
 import dev.vic41148.somn.core.domain.model.SleepStage
 import dev.vic41148.somn.core.health.HealthConnectManager
@@ -56,6 +57,9 @@ interface HealthConnectGateway {
      * @throws IllegalStateException when the insert returns no ID.
      */
     suspend fun insertSleepRecord(record: PreparedSleepRecord): String
+
+    /** Deletes a sleep record by its stable clientRecordId (tombstone reconciliation, #114). */
+    suspend fun deleteByClientRecordId(clientRecordId: String) {}
 }
 
 @Singleton
@@ -107,13 +111,18 @@ class HealthConnectGatewayImpl @Inject constructor(
                     stage = window.stage.toHealthConnectStageType(),
                 )
             },
-            metadata = Metadata(
+            metadata = Metadata.autoRecorded(
+                device = Device(type = Device.TYPE_PHONE),
                 clientRecordId = record.clientRecordId,
                 clientRecordVersion = record.clientRecordVersion,
             ),
         )
         return healthConnectManager.insertRecords(listOf(sleepRecord)).firstOrNull()
             ?: throw IllegalStateException("Health Connect insert returned no record ID")
+    }
+
+    override suspend fun deleteByClientRecordId(clientRecordId: String) {
+        healthConnectManager.deleteRecordByClientId(SleepSessionRecord::class, clientRecordId)
     }
 
     private fun SleepStage.toHealthConnectStageType(): Int = when (this) {

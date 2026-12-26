@@ -147,4 +147,16 @@
     <string name="smart_wake_test_motion_waiting">Sharp motion: none yet — lift or shake the phone</string>
     <string name="smart_wake_test_motion_wake">Sharp motion: %1$s m/s² — would wake</string>
     <string name="smart_wake_test_motion_hold">Sharp motion: %1$s m/s² — below threshold</string>
+    <string name="placement_title">Phone placement</string>
+    <string name="placement_body">Matches overnight movement scaling to where the phone rests. Applies to new nights only.</string>
+    <string name="placement_mattress">Mattress</string>
+    <string name="placement_on_pillow">On pillow</string>
+    <string name="placement_under_pillow">Under pillow</string>
+    <string name="placement_nightstand">Nightstand</string>
+    <string name="placement_nightstand_hint">A phone on a nightstand receives almost no bed motion. Use Sensor test to check room audio levels instead.</string>
+    <string name="mic_sensitivity_title">Microphone sensitivity</string>
+    <string name="mic_sensitivity_body">Higher values catch quieter sounds; lower values ignore more room noise. Applies to new nights.</string>
+    <string name="mic_sensitivity_value">%1$s dB</string>
+    <string name="record_talk_anomaly_title">Save talk &amp; anomaly clips</string>
+    <string name="record_talk_anomaly_body">Off by default for privacy. When off, only event metadata and timestamps are kept for speech and unusual sounds.</string>
 </resources>

@@ -129,9 +129,9 @@ jobs:
             | grep -o '[0-9]*' | awk '{s+=$1} END {print s+0}') || true
           STANDALONE=${STANDALONE:-0}
           NONFLAVORED=0
-          # core:domain / core:ui / core:health are deliberately kept on compileSdk 35 with no
-          # channel flavor, so their unit tests only exist under testDebugUnitTest. They are listed
-          # explicitly here rather than auto-detected: Gradle creates a (usually empty)
+          # core:domain is on compileSdk 35 while core:ui and core:health are on compileSdk 36;
+          # none of the three define a channel flavor, so their unit tests only exist under
+          # testDebugUnitTest. They are listed explicitly here rather than auto-detected: Gradle
           # testStandaloneDebugUnitTest results dir for EVERY module, so any dir-based heuristic
           # for "has a flavor" is unreliable. Keep this list in sync with those build files.
           for module in core/domain core/ui core/health; do

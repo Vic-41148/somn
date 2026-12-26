@@ -1,0 +1,365 @@
+package dev.vic41148.somn.core.domain.usecase
+
+import dev.vic41148.somn.core.domain.model.AudioEvent
+import dev.vic41148.somn.core.domain.model.AudioEventType
+import dev.vic41148.somn.core.domain.model.PhonePlacement
+import dev.vic41148.somn.core.domain.model.SleepEpoch
+import dev.vic41148.somn.core.domain.model.SleepStage
+import dev.vic41148.somn.core.domain.model.TrackingMode
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
+
+/**
+ * Per-epoch multimodal corroboration inputs (4.6): audio breathing regularity
+ * and non-excluded snore/arousal bursts used inside [AdaptiveStageClassifier.postProcessStages].
+ */
+data class EpochCorroborationSignal(
+    val timestampMillis: Long,
+    val breathingRateBrpm: Float? = null,
+    val breathingIntervalCv: Float? = null,
+    val breathingConfidence: Float? = null,
+    val hasSnoreOrArousalBurst: Boolean = false
+)
+
+data class AdaptiveClassificationResult(
+    val epochs: List<SleepEpoch>,
+    val lowMovementSignal: Boolean,
+    val onsetMillis: Long?
+)
+
+/**
+ * Per-night adaptive sleep stage classifier and plausibility post-processor
+ * (F04 / #204). Runs at session finalization over persisted epochs; live
+ * Smart Wake continues using the causal [ClassifySleepStageUseCase].
+ */
+class AdaptiveStageClassifier {
+
+    companion object {
+        const val MIN_ADAPTIVE_EPOCHS = 10
+
+        private const val ACCEL_FLAT_IQR_FLOOR = 0.002f
+        private const val ACCEL_FLAT_P75_FLOOR = 0.008f
+        private const val ACCEL_MIN_SPREAD = 0.01f
+        private const val ACCEL_MIN_VAR_SPREAD = 0.005f
+        private const val ACCEL_AWAKE_MAG = 0.15f
+
+        private const val SONAR_FLAT_IQR_FLOOR = 0.05f
+        private const val SONAR_FLAT_P75_FLOOR = 0.25f
+        private const val SONAR_MIN_SPREAD = 0.25f
+        private const val SONAR_MIN_VAR_SPREAD = 0.15f
+        private const val SONAR_AWAKE_MAG = 3.5f
+
+        private const val REL_AWAKE_MAG = 3.0f
+        private const val REL_DEEP_MAG = 0.20f
+        private const val REL_DEEP_VAR = 0.25f
+        private const val REL_REM_MAG = 1.25f
+        private const val REL_REM_VAR_MAX = 1.60f
+
+        private const val ONSET_STILL_EPOCHS = 6 // 3 min at 30 s
+        private const val EARLY_REM_SUPPRESS_MS = 55L * 60_000L
+        private const val MIN_REM_RUN_EPOCHS = 4 // 2 min at 30 s
+        private const val MIN_DEEP_RUN_EPOCHS = 30 // 15 min at 30 s
+        private const val MICRO_AROUSAL_MAX_SLEEP_GAP = 10 // < 5 min at 30 s
+
+        private val AROUSAL_EVENT_TYPES = setOf(
+            AudioEventType.SNORE,
+            AudioEventType.COUGH,
+            AudioEventType.MOVEMENT,
+            AudioEventType.TALK
+        )
+
+        /**
+         * Combines per-epoch breathing signals with non-excluded audio events overlapping
+         * each 30-second epoch window (4.6). Events marked `excludedFromStats` are ignored.
+         */
+        fun buildCorroborationMap(
+            epochs: List<SleepEpoch>,
+            audioEvents: List<AudioEvent>,
+            epochBreathing: Map<Long, EpochCorroborationSignal> = emptyMap()
+        ): Map<Long, EpochCorroborationSignal> {
+            val activeEvents = audioEvents.filter {
+                !it.excludedFromStats && it.type in AROUSAL_EVENT_TYPES
+            }
+            if (activeEvents.isEmpty() && epochBreathing.isEmpty()) return emptyMap()
+            val out = mutableMapOf<Long, EpochCorroborationSignal>()
+            for (epoch in epochs) {
+                val epochStart = epoch.timestampMillis
+                val epochEnd = epochStart + EPOCH_DURATION_MS
+                val base = epochBreathing[epochStart]
+                val hasBurst = base?.hasSnoreOrArousalBurst == true || activeEvents.any { ev ->
+                    val evEnd = ev.timestampMillis + ev.durationSeconds * 1_000L
+                    ev.timestampMillis < epochEnd && evEnd > epochStart
+                }
+                if (base != null || hasBurst) {
+                    out[epochStart] = EpochCorroborationSignal(
+                        timestampMillis = epochStart,
+                        breathingRateBrpm = base?.breathingRateBrpm,
+                        breathingIntervalCv = base?.breathingIntervalCv,
+                        breathingConfidence = base?.breathingConfidence,
+                        hasSnoreOrArousalBurst = hasBurst
+                    )
+                }
+            }
+            return out
+        }
+    }
+
+    /**
+     * Finalizes a newly recorded session's epochs using per-night percentile
+     * normalization followed by physiological plausibility post-processing.
+     */
+    fun finalizeTrackedEpochs(
+        epochs: List<SleepEpoch>,
+        mode: TrackingMode = TrackingMode.ACCELEROMETER,
+        placement: PhonePlacement = PhonePlacement.MATTRESS,
+        corroboration: Map<Long, EpochCorroborationSignal> = emptyMap()
+    ): AdaptiveClassificationResult {
+        val adaptive = classifyAdaptive(epochs, mode, placement)
+        if (adaptive.lowMovementSignal) return adaptive
+        val onset = adaptive.onsetMillis ?: detectOnsetMillis(adaptive.epochs)
+        val processed = postProcessStages(
+            epochs = adaptive.epochs,
+            onsetMillis = onset,
+            corroboration = corroboration
+        )
+        return adaptive.copy(epochs = processed, onsetMillis = onset)
+    }
+
+    /**
+     * Classifies epochs relative to the night's own movement distribution so
+     * damped mattresses and phones do not saturate at 99-100% DEEP.
+     */
+    fun classifyAdaptive(
+        epochs: List<SleepEpoch>,
+        mode: TrackingMode = TrackingMode.ACCELEROMETER,
+        placement: PhonePlacement = PhonePlacement.MATTRESS
+    ): AdaptiveClassificationResult {
+        if (epochs.size < MIN_ADAPTIVE_EPOCHS) {
+            return AdaptiveClassificationResult(
+                epochs = epochs,
+                lowMovementSignal = false,
+                onsetMillis = detectOnsetMillis(epochs)
+            )
+        }
+
+        val scale = if (mode == TrackingMode.SONAR) 1.0f else placement.restFloorScale
+        val mags = epochs.map { it.movementMagnitude }.sorted()
+        val vars = epochs.map { it.movementVariability }.sorted()
+
+        val magFloor = percentile(mags, 0.25f)
+        val magP75 = percentile(mags, 0.75f)
+        val rawIqr = magP75 - magFloor
+
+        val flatIqrFloor = (if (mode == TrackingMode.SONAR) SONAR_FLAT_IQR_FLOOR else ACCEL_FLAT_IQR_FLOOR) * scale
+        val flatP75Floor = (if (mode == TrackingMode.SONAR) SONAR_FLAT_P75_FLOOR else ACCEL_FLAT_P75_FLOOR) * scale
+
+        if (rawIqr < flatIqrFloor && magP75 < flatP75Floor) {
+            val lightEpochs = epochs.map { it.copy(stage = SleepStage.LIGHT) }
+            return AdaptiveClassificationResult(
+                epochs = lightEpochs,
+                lowMovementSignal = true,
+                onsetMillis = null
+            )
+        }
+
+        val minSpread = (if (mode == TrackingMode.SONAR) SONAR_MIN_SPREAD else ACCEL_MIN_SPREAD) * scale
+        val minVarSpread = (if (mode == TrackingMode.SONAR) SONAR_MIN_VAR_SPREAD else ACCEL_MIN_VAR_SPREAD) * scale
+        val magSpread = max(rawIqr, minSpread)
+
+        val varFloor = percentile(vars, 0.25f)
+        val varSpread = max(percentile(vars, 0.75f) - varFloor, minVarSpread)
+        val awakeAbs = if (mode == TrackingMode.SONAR) SONAR_AWAKE_MAG else ACCEL_AWAKE_MAG * scale
+
+        val classified = epochs.map { epoch ->
+            val relMag = (epoch.movementMagnitude - magFloor) / magSpread
+            val relVar = (epoch.movementVariability - varFloor) / varSpread
+            val stage = when {
+                epoch.movementMagnitude >= awakeAbs || relMag >= REL_AWAKE_MAG -> SleepStage.AWAKE
+                relMag <= REL_DEEP_MAG && relVar <= REL_DEEP_VAR -> SleepStage.DEEP
+                relMag <= REL_REM_MAG && relVar > REL_DEEP_VAR && relVar <= REL_REM_VAR_MAX -> SleepStage.REM
+                else -> SleepStage.LIGHT
+            }
+            epoch.copy(stage = stage)
+        }
+
+        return AdaptiveClassificationResult(
+            epochs = classified,
+            lowMovementSignal = false,
+            onsetMillis = detectOnsetMillis(classified)
+        )
+    }
+
+    /**
+     * Enforces basic physiological continuity rules over a session's epoch
+     * sequence without mutating timestamps or movement values.
+     */
+    fun postProcessStages(
+        epochs: List<SleepEpoch>,
+        onsetMillis: Long? = null,
+        corroboration: Map<Long, EpochCorroborationSignal> = emptyMap()
+    ): List<SleepEpoch> {
+        if (epochs.isEmpty()) return epochs
+        val stages = epochs.map { it.stage }.toMutableList()
+        val resolvedOnset = onsetMillis ?: detectOnsetMillis(epochs)
+
+        // 0. Multimodal corroboration (4.6): snore/arousal bursts pull DEEP -> LIGHT;
+        // slow steady breathing reinforces DEEP; irregular breathing + stillness supports REM.
+        if (corroboration.isNotEmpty()) {
+            val earlyRemEnd = resolvedOnset?.plus(EARLY_REM_SUPPRESS_MS)
+            for (i in epochs.indices) {
+                val ts = epochs[i].timestampMillis
+                val sig = corroboration[ts] ?: continue
+                if (sig.hasSnoreOrArousalBurst && stages[i] == SleepStage.DEEP) {
+                    stages[i] = SleepStage.LIGHT
+                    continue
+                }
+                val afterOnset = resolvedOnset == null || ts >= resolvedOnset
+                if (afterOnset && stages[i] == SleepStage.LIGHT && !sig.hasSnoreOrArousalBurst) {
+                    val brpm = sig.breathingRateBrpm
+                    val cv = sig.breathingIntervalCv
+                    val conf = sig.breathingConfidence
+                    val neighborDeep = (i > 0 && stages[i - 1] == SleepStage.DEEP) ||
+                        (i < stages.lastIndex && stages[i + 1] == SleepStage.DEEP)
+                    val steadyDeep = brpm != null && brpm in 8f..15f &&
+                        cv != null && cv <= 0.12f &&
+                        conf != null && conf >= 0.55f &&
+                        (epochs[i].movementMagnitude <= 0.06f || neighborDeep)
+                    val remAllowed = earlyRemEnd == null || ts >= earlyRemEnd
+                    val irregularRem = remAllowed &&
+                        cv != null && cv >= 0.22f &&
+                        conf != null && conf >= 0.45f &&
+                        epochs[i].movementMagnitude <= 0.08f
+                    if (steadyDeep) {
+                        stages[i] = SleepStage.DEEP
+                    } else if (irregularRem) {
+                        stages[i] = SleepStage.REM
+                    }
+                }
+            }
+        }
+
+        // 1. Pre-onset epochs cannot be DEEP; suppress spurious REM in the first 55 min.
+        if (resolvedOnset != null) {
+            val earlyRemEnd = resolvedOnset + EARLY_REM_SUPPRESS_MS
+            for (i in epochs.indices) {
+                val ts = epochs[i].timestampMillis
+                if (ts < resolvedOnset && stages[i] == SleepStage.DEEP) {
+                    stages[i] = SleepStage.LIGHT
+                } else if (ts in resolvedOnset until earlyRemEnd && stages[i] == SleepStage.REM) {
+                    stages[i] = SleepStage.LIGHT
+                }
+            }
+        }
+
+        // 2. Require >= 60 s (2 epochs) for isolated AWAKE runs inside sleep.
+        replaceIsolatedRuns(stages, target = SleepStage.AWAKE, maxLen = 1, replacement = SleepStage.LIGHT)
+
+        // 3. Bridge sleep gaps < 5 min strictly between sustained AWAKE (>= 2 epochs) blocks.
+        bridgeMicroArousalGaps(stages)
+
+        // 4. Merge short REM bursts (< 2 min) into LIGHT.
+        replaceShortRuns(stages, target = SleepStage.REM, minLen = MIN_REM_RUN_EPOCHS, replacement = SleepStage.LIGHT)
+
+        // 5. Demote short DEEP fragments (< 15 min) to LIGHT.
+        replaceShortRuns(stages, target = SleepStage.DEEP, minLen = MIN_DEEP_RUN_EPOCHS, replacement = SleepStage.LIGHT)
+
+        return epochs.mapIndexed { index, epoch -> epoch.copy(stage = stages[index]) }
+    }
+
+    internal fun detectOnsetMillis(epochs: List<SleepEpoch>): Long? {
+        var stillRun = 0
+        for (i in epochs.indices) {
+            if (epochs[i].stage != SleepStage.AWAKE && epochs[i].stage != SleepStage.UNKNOWN) {
+                stillRun++
+                if (stillRun >= ONSET_STILL_EPOCHS) {
+                    return epochs[i - ONSET_STILL_EPOCHS + 1].timestampMillis
+                }
+            } else {
+                stillRun = 0
+            }
+        }
+        return null
+    }
+
+    private fun replaceIsolatedRuns(
+        stages: MutableList<SleepStage>,
+        target: SleepStage,
+        maxLen: Int,
+        replacement: SleepStage
+    ) {
+        var i = 0
+        while (i < stages.size) {
+            if (stages[i] != target) {
+                i++
+                continue
+            }
+            var end = i
+            while (end < stages.size && stages[end] == target) end++
+            val len = end - i
+            val hasSleepBefore = i > 0 && stages[i - 1] != target
+            val hasSleepAfter = end < stages.size && stages[end] != target
+            if (len <= maxLen && hasSleepBefore && hasSleepAfter) {
+                for (k in i until end) stages[k] = replacement
+            }
+            i = end
+        }
+    }
+
+    private fun bridgeMicroArousalGaps(stages: MutableList<SleepStage>) {
+        val runs = mutableListOf<Triple<SleepStage, Int, Int>>()
+        var i = 0
+        while (i < stages.size) {
+            var end = i
+            while (end < stages.size && (stages[end] == SleepStage.AWAKE) == (stages[i] == SleepStage.AWAKE)) {
+                end++
+            }
+            runs.add(Triple(if (stages[i] == SleepStage.AWAKE) SleepStage.AWAKE else SleepStage.LIGHT, i, end))
+            i = end
+        }
+        for (idx in 1 until runs.lastIndex) {
+            val (kind, start, end) = runs[idx]
+            val prev = runs[idx - 1]
+            val next = runs[idx + 1]
+            if (kind != SleepStage.AWAKE &&
+                (end - start) < MICRO_AROUSAL_MAX_SLEEP_GAP &&
+                prev.first == SleepStage.AWAKE && (prev.third - prev.second) >= 2 &&
+                next.first == SleepStage.AWAKE && (next.third - next.second) >= 2
+            ) {
+                for (k in start until end) stages[k] = SleepStage.AWAKE
+            }
+        }
+    }
+
+    private fun replaceShortRuns(
+        stages: MutableList<SleepStage>,
+        target: SleepStage,
+        minLen: Int,
+        replacement: SleepStage
+    ) {
+        var i = 0
+        while (i < stages.size) {
+            if (stages[i] != target) {
+                i++
+                continue
+            }
+            var end = i
+            while (end < stages.size && stages[end] == target) end++
+            if ((end - i) < minLen) {
+                for (k in i until end) stages[k] = replacement
+            }
+            i = end
+        }
+    }
+
+    private fun percentile(sorted: List<Float>, p: Float): Float {
+        if (sorted.isEmpty()) return 0f
+        if (sorted.size == 1) return sorted[0]
+        val index = (p.coerceIn(0f, 1f)) * (sorted.size - 1)
+        val lo = floor(index).toInt()
+        val hi = ceil(index).toInt()
+        if (lo == hi) return sorted[lo]
+        val frac = index - lo
+        return sorted[lo] + (sorted[hi] - sorted[lo]) * frac
+    }
+}
