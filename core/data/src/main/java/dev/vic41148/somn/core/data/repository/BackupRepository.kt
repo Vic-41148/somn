@@ -10,6 +10,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.vic41148.somn.core.data.backup.BackupNaming
 import dev.vic41148.somn.core.data.backup.BoundedInputStream
 import dev.vic41148.somn.core.data.backup.PortableCrypto
+import dev.vic41148.somn.core.data.backup.RecoveryKeyInput
 import dev.vic41148.somn.core.data.backup.LocalBackupWorker
 import dev.vic41148.somn.core.data.backup.RestoreSchemaValidator
 import androidx.work.ExistingWorkPolicy
@@ -434,17 +435,29 @@ class BackupRepository @Inject constructor(
                 } ?: return@withContext false
                 if (!portableCrypto.isPortableEnvelope(prefix)) return@withContext false
 
-                resolver.openInputStream(backupUri)?.use { input ->
-                    staging.outputStream().use { output ->
-                        portableCrypto.decrypt(
-                            BoundedInputStream(input, MAX_RESTORE_BYTES),
-                            output,
-                            passphrase.toCharArray()
-                        )
+                // Hand-typed keys may differ in case, dashes, padding, or confusable
+                // letters, so try the exact input first, then the normalized form.
+                for (candidate in RecoveryKeyInput.candidates(passphrase)) {
+                    try {
+                        resolver.openInputStream(backupUri)?.use { input ->
+                            staging.outputStream().use { output ->
+                                portableCrypto.decrypt(
+                                    BoundedInputStream(input, MAX_RESTORE_BYTES),
+                                    output,
+                                    candidate.toCharArray()
+                                )
+                            }
+                        } ?: continue
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        continue
                     }
-                } ?: return@withContext false
-
-                looksLikeSqlite(staging) && keyManager.passesIntegrityCheck(staging, null)
+                    if (looksLikeSqlite(staging) && keyManager.passesIntegrityCheck(staging, null)) {
+                        return@withContext true
+                    }
+                }
+                false
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -506,18 +519,42 @@ class BackupRepository @Inject constructor(
                 return@withContext RestoreResult.Failure(text(R.string.backup_passphrase_required))
             }
 
-            resolver.openInputStream(backupUri)?.use { input ->
-                staging.outputStream().use { output ->
-                    // Bounded on the way in: a lying provider or a corrupt envelope must fail
-                    // here, not after filling the disk.
-                    val bounded = BoundedInputStream(input, MAX_RESTORE_BYTES)
-                    if (encrypted) {
-                        portableCrypto.decrypt(bounded, output, passphrase!!.toCharArray())
-                    } else {
-                        bounded.copyTo(output)
+            if (encrypted) {
+                // Hand-typed keys may differ in case, dashes, padding, or confusable
+                // letters, so try the exact input first, then the normalized form.
+                // Each attempt reopens the stream, the previous one is consumed.
+                var decrypted = false
+                for (candidate in RecoveryKeyInput.candidates(passphrase.orEmpty())) {
+                    try {
+                        resolver.openInputStream(backupUri)?.use { input ->
+                            staging.outputStream().use { output ->
+                                // Bounded on the way in: a lying provider or a corrupt
+                                // envelope must fail here, not after filling the disk.
+                                val bounded = BoundedInputStream(input, MAX_RESTORE_BYTES)
+                                portableCrypto.decrypt(bounded, output, candidate.toCharArray())
+                            }
+                        } ?: return@withContext RestoreResult.Failure(
+                            text(R.string.backup_file_open_failed)
+                        )
+                        decrypted = true
+                        break
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // Wrong candidate or damaged envelope, try the next form.
                     }
                 }
-            } ?: return@withContext RestoreResult.Failure(text(R.string.backup_file_open_failed))
+                if (!decrypted) {
+                    return@withContext RestoreResult.Failure(text(R.string.backup_wrong_recovery_key))
+                }
+            } else {
+                resolver.openInputStream(backupUri)?.use { input ->
+                    staging.outputStream().use { output ->
+                        val bounded = BoundedInputStream(input, MAX_RESTORE_BYTES)
+                        bounded.copyTo(output)
+                    }
+                } ?: return@withContext RestoreResult.Failure(text(R.string.backup_file_open_failed))
+            }
 
             if (staging.length() > MAX_RESTORE_BYTES) {
                 return@withContext RestoreResult.Failure(text(R.string.backup_file_too_large))

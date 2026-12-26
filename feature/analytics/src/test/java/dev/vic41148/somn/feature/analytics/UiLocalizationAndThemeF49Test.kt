@@ -90,9 +90,16 @@ class UiLocalizationAndThemeF49Test {
         assertThat(detail).contains("R.string.edit_times")
         assertThat(detail).contains("R.string.session_edited")
         assertThat(detail).contains("HypnogramWithTable(")
+        assertThat(detail).contains("R.string.estimated_from_phone_movement")
+        assertThat(detail).contains("allowSleepDetailScreenshots by viewModel.allowSleepDetailScreenshots.collectAsState()")
+        assertThat(detail).contains("SecureScreen(enabled = !allowSleepDetailScreenshots)")
+
+        val backup = File(root, "feature/settings/src/main/java/dev/vic41148/somn/feature/settings/ui/DataExportBackupScreen.kt").readText()
+        assertThat(backup).contains("SecureScreen(enabled = true)")
 
         val review = File(root, "feature/tracking/src/main/java/dev/vic41148/somn/feature/tracking/ui/MorningReviewScreen.kt").readText()
         assertThat(review).contains("showScores by viewModel.showStreaksScores.collectAsState()")
+        assertThat(review).contains("R.string.estimated_from_phone_movement")
         assertThat(review).contains("if (showScores)")
 
         val circadian = File(root, "feature/analytics/src/main/java/dev/vic41148/somn/feature/analytics/ui/CircadianInsightsScreen.kt").readText()

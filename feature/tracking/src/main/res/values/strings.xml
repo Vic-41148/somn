@@ -1,7 +1,7 @@
 <resources>
     <string name="smart_wake_early">Smart Wake (Early)</string>
-    <string name="low_breath_rate_alert">Low Breath Rate Alert</string>
-    <string name="low_breath_rate_message">Your breathing rate dropped to %1$d breaths per minute.</string>
+    <string name="low_breath_rate_morning_review">Breathing sounds slower than 8 per minute were heard for about %1$d minutes. This is not an apnoea count and cannot diagnose sleep apnoea.</string>
+    <string name="estimated_from_phone_movement">Estimated from phone movement</string>
     <string name="tracking_channel">Sleep Tracking</string>
     <string name="tracking_channel_description">Shows while tracking your sleep</string>
     <string name="alerts_channel">Sleep Alerts</string>

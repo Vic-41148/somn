@@ -132,6 +132,73 @@ class PortableCryptoTest {
     }
 
     @Test
+    fun `candidates keep the exact input first and alone when already canonical`() {
+        val canonical = "K3M9-7QRT-8VWX-2NPD-5HJB-4K7M-9QRT-8VWX"
+        assertThat(RecoveryKeyInput.candidates(canonical)).containsExactly(canonical).inOrder()
+    }
+
+    @Test
+    fun `candidates normalize lowercase without dashes and trailing space`() {
+        val canonical = "K3M9-7QRT-8VWX-2NPD-5HJB-4K7M-9QRT-8VWX"
+        val input = "  k3m97qrt8vwx2npd5hjb4k7m9qrt8vwx  "
+
+        val candidates = RecoveryKeyInput.candidates(input)
+
+        assertThat(candidates.first()).isEqualTo(input)
+        assertThat(candidates[1]).isEqualTo(canonical)
+    }
+
+    @Test
+    fun `candidates map O to 0 and I or L to 1`() {
+        val canonical = "0123-4567-89AB-CDEF-GHJK-MNPQ-RSTV-WXYZ"
+        // Hand-typed confusables: O for 0, I and L for 1, lowercase, spaces for dashes.
+        val input = "oI23 4567 89AB CDEF GHJK MNPQ RSTV WXYZ"
+
+        assertThat(RecoveryKeyInput.candidates(input)[1]).isEqualTo(canonical)
+    }
+
+    @Test
+    fun `variant inputs open an envelope encrypted with the canonical key`() {
+        val canonical = "K3M9-7QRT-8VWX-2NPD-5HJB-4K7M-9QRT-8VWX"
+        val plaintext = "opened by a hand-typed key".toByteArray()
+        val envelope = crypto.encrypt(plaintext, cheapKek(canonical.toCharArray()))
+        val variants = listOf(
+            canonical.lowercase(),
+            canonical.replace("-", ""),
+            "$canonical "
+        )
+
+        for (variant in variants) {
+            val opened = RecoveryKeyInput.candidates(variant).any { candidate ->
+                runCatching { crypto.decrypt(envelope, candidate.toCharArray()) }.getOrNull()
+                    ?.contentEquals(plaintext) == true
+            }
+            assertThat(opened).isTrue()
+        }
+
+        // Confusable hand-typing: O for 0 and I for 1 open the canonical envelope too.
+        val zeroKey = "0123-4567-89AB-CDEF-GHJK-MNPQ-RSTV-WXYZ"
+        val zeroEnvelope = crypto.encrypt(plaintext, cheapKek(zeroKey.toCharArray()))
+        val confusable = "oI23-4567-89AB-CDEF-GHJK-MNPQ-RSTV-WXYZ"
+        val openedConfusable = RecoveryKeyInput.candidates(confusable).any { candidate ->
+            runCatching { crypto.decrypt(zeroEnvelope, candidate.toCharArray()) }.getOrNull()
+                ?.contentEquals(plaintext) == true
+        }
+        assertThat(openedConfusable).isTrue()
+    }
+
+    @Test
+    fun `custom passphrases still match their exact input first`() {
+        val custom = "my own pass phrase"
+        assertThat(RecoveryKeyInput.candidates(custom).first()).isEqualTo(custom)
+
+        val plaintext = "custom".toByteArray()
+        val envelope = crypto.encrypt(plaintext, cheapKek(custom.toCharArray()))
+        val first = RecoveryKeyInput.candidates(custom).first()
+        assertThat(crypto.decrypt(envelope, first.toCharArray())).isEqualTo(plaintext)
+    }
+
+    @Test
     fun `recovery keys are grouped Crockford Base32 and unique`() {
         val key = crypto.generateRecoveryKey()
 

@@ -72,6 +72,9 @@ object ReportPdfRenderer {
 
             y = drawWrapped(page, model.title, MARGIN, y, CONTENT_W, titlePaint, 26f)
             y = drawWrapped(page, model.subtitle, MARGIN, y + 4f, CONTENT_W, subPaint, 16f)
+            if (model.stageEstimateCaption.isNotBlank()) {
+                y = drawWrapped(page, model.stageEstimateCaption, MARGIN, y, CONTENT_W, subPaint, 16f)
+            }
             y += 12f
 
             if (scoreTrend.isNotEmpty()) {

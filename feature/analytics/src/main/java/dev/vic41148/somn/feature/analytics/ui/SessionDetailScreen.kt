@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -114,6 +115,7 @@ fun SessionDetailScreen(
 
     val timeFormatPref by viewModel.timeFormatPreference.collectAsState()
     val showScores by viewModel.showStreaksScores.collectAsState()
+    val allowSleepDetailScreenshots by viewModel.allowSleepDetailScreenshots.collectAsState()
     val locale = LocalConfiguration.current.locales[0]
     val use24h = resolve24h(timeFormatPref, locale, DateFormat.is24HourFormat(LocalContext.current))
     val sessionZone = remember(session.timezoneId) {
@@ -131,8 +133,9 @@ fun SessionDetailScreen(
     }
     val context = LocalContext.current
 
-    // Sleep-talk clips live here: no screenshots, no recordings, no switcher thumbnail.
-    dev.vic41148.somn.core.ui.components.SecureScreen()
+    // Sleep-talk clips live here: no screenshots, no recordings, no switcher thumbnail,
+    // unless the user turned that protection off in Settings > Privacy to share a night.
+    dev.vic41148.somn.core.ui.components.SecureScreen(enabled = !allowSleepDetailScreenshots)
 
     var showEditTimesDialog by rememberSaveable { mutableStateOf(false) }
     var selectedAudioEventId by remember { mutableStateOf<Long?>(null) }
@@ -145,6 +148,11 @@ fun SessionDetailScreen(
         val event = pendingClipExport
         pendingClipExport = null
         if (uri != null && event != null) viewModel.exportClipTo(context, event, uri)
+    }
+    val epochsCsvLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) viewModel.exportEpochsCsvTo(context, epochs, sessionZone, uri)
     }
     val visibleEvents = remember(audioEvents, eventFilter) {
         if (eventFilter == null) audioEvents
@@ -205,6 +213,15 @@ fun SessionDetailScreen(
                 Text(stringResource(R.string.edit_times))
             }
 
+            TextButton(
+                onClick = { epochsCsvLauncher.launch("somn_epochs_${session.id}.csv") },
+                enabled = epochs.isNotEmpty()
+            ) {
+                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(stringResource(R.string.export_night_csv))
+            }
+
             Spacer(modifier = Modifier.height(16.dp))
 
             // Metrics, uniform 3-column grid so every stat reads at the same weight.
@@ -238,6 +255,12 @@ fun SessionDetailScreen(
                         stages = stages,
                         modifier = Modifier.fillMaxWidth(),
                         height = 100.dp
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.estimated_from_phone_movement),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

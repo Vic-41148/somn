@@ -87,7 +87,6 @@ class SleepTrackingService : Service() {
 
     private var brpmSum = 0
     private var brpmCount = 0
-    private var lastLowBrpmAlertMillis = 0L
     private var lastMotionEpochInsertMillis = 0L
     private var skipNextEpoch = false
 
@@ -136,7 +135,6 @@ class SleepTrackingService : Service() {
         const val CHANNEL_ID      = "sleep_tracking_channel"
         const val ALERT_CHANNEL_ID = "sleep_alerts_channel"
         const val NOTIFICATION_ID = 1001
-        const val LOW_BRPM_COOLDOWN_MS = 5 * 60 * 1000L
         const val MOTION_EPOCH_DEBOUNCE_MS = 30_000L
         const val ACTION_START    = "dev.vic41148.somn.action.START_TRACKING"
         const val ACTION_STOP     = "dev.vic41148.somn.action.STOP_TRACKING"
@@ -187,6 +185,13 @@ class SleepTrackingService : Service() {
 
         private val _currentAvgBrpm = MutableStateFlow<Float?>(null)
         val currentAvgBrpm: StateFlow<Float?> = _currentAvgBrpm.asStateFlow()
+
+        // D4: low breathing estimates count minutes for Morning Review instead of
+        // firing a 3 a.m. notification. Reset at session start, kept after stop so
+        // the review of the just-ended session can still read it.
+        val lowBreathMinutesCounter = LowBreathMinutesCounter()
+        private val _lowBreathRateSummary = MutableStateFlow<LowBreathRateSummary?>(null)
+        val lowBreathRateSummary: StateFlow<LowBreathRateSummary?> = _lowBreathRateSummary.asStateFlow()
 
         private val _activeTrackingMode = MutableStateFlow(TrackingMode.ACCELEROMETER)
         val activeTrackingMode: StateFlow<TrackingMode> = _activeTrackingMode.asStateFlow()
@@ -387,7 +392,8 @@ class SleepTrackingService : Service() {
         _currentAvgBrpm.value   = null
         _activeTrackingMode.value = effectiveMode
         _audioRecordingFailed.value = false
-        lastLowBrpmAlertMillis = 0L
+        lowBreathMinutesCounter.reset()
+        _lowBreathRateSummary.value = null
         lastMotionEpochInsertMillis = 0L
         brpmSum       = 0
         brpmCount     = 0
@@ -669,12 +675,12 @@ class SleepTrackingService : Service() {
             _currentAvgBrpm.value = brpmSum.toFloat() / brpmCount
             android.util.Log.i("SleepTrackingService",
                 "BRPM: $brpm / avg=${_currentAvgBrpm.value}")
-            // Per-buffer (~1s) estimate: without a cooldown a sustained low estimate
-            // re-alerts every second all night (same pattern SnoringNudgeController caps).
-            val nowMs = System.currentTimeMillis()
-            if (brpm < 8 && nowMs - lastLowBrpmAlertMillis >= LOW_BRPM_COOLDOWN_MS) {
-                lastLowBrpmAlertMillis = nowMs
-                fireLowBreathRateAlarm(brpm)
+            // D4: an unvalidated audio estimate under 8 bpm no longer wakes the user.
+            // Count the minute for Morning Review and say so there in the morning.
+            lowBreathMinutesCounter.record(brpm, System.currentTimeMillis())
+            _currentSessionId.value?.let { id ->
+                _lowBreathRateSummary.value =
+                    LowBreathRateSummary(id, lowBreathMinutesCounter.minutes)
             }
         }
     }
@@ -751,17 +757,6 @@ class SleepTrackingService : Service() {
                 stopSelf()
             }
         }
-    }
-
-    private fun fireLowBreathRateAlarm(brpm: Int) {
-        val notification = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
-            .setContentTitle(withAppLocale().getString(dev.vic41148.somn.feature.tracking.R.string.low_breath_rate_alert))
-            .setContentText(withAppLocale().getString(dev.vic41148.somn.feature.tracking.R.string.low_breath_rate_message, brpm))
-            .setSmallIcon(dev.vic41148.somn.core.ui.R.drawable.ic_somn_notification)
-            .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setAutoCancel(true)
-            .build()
-        getSystemService(NotificationManager::class.java).notify(1002, notification)
     }
 
     // ─── WAV helper ────────────────────────────────────────────────────────────

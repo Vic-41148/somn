@@ -83,4 +83,16 @@
     <string name="home_card_sleep_debt">Sleep Debt Card</string>
     <string name="home_card_wind_down">Wind-Down Card</string>
     <string name="home_card_smart_alarm">Smart Alarm Card</string>
+    <string name="privacy_section">Privacy</string>
+    <string name="allow_sleep_detail_screenshots">Allow screenshots of sleep details</string>
+    <string name="allow_sleep_detail_screenshots_description">Off blocks screenshots and screen recording on the sleep detail screen and blanks its app-switcher thumbnail, so sleep-talk clips stay private. The backup screen always stays blocked.</string>
+    <string name="health_connect_update_required">Health Connect needs an update</string>
+    <string name="health_connect_update_required_action">Update Health Connect</string>
+    <string name="import_warning_empty_file">File is empty.</string>
+    <string name="import_warning_missing_columns">Couldn\'t find \'From\'/\'To\' columns in the header. This doesn\'t look like a Sleep as Android sleep-export.csv, or its format has changed since this importer was written.</string>
+    <string name="import_warning_skipped_rows">%1$d row(s) could not be imported (see below).</string>
+    <string name="import_warning_unparseable_row">Row %1$d: unparseable or invalid From/To timestamps, skipped.</string>
+    <string name="import_warning_repeated_headers">Ignored %1$d repeated header row(s) embedded in the file (normal for Sleep as Android exports).</string>
+    <string name="import_warnings_title">Import warnings</string>
+    <string name="import_warnings_ok">OK</string>
 </resources>

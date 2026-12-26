@@ -1,14 +1,39 @@
-# APK size baseline — standalone release, unsigned local build
+# APK size baseline — release builds, unsigned local build
 
-Captured 2026-09-11 off `app-standalone-release.apk` (v0.1.2, pre-tag working tree).
-Next release: rebuild, re-run the one-liner below, diff before tagging. If dex
-jumps, suspect R8/shrink config; if native jumps, suspect a dependency's .so.
+Captured 2026-12-26 off the v0.2.5 (versionCode 2005) release APKs, per-ABI
+splits plus universals (#91). Next release: rebuild, re-run the one-liner below
+on each APK, diff before tagging. If dex jumps, suspect R8/shrink config; if
+native jumps, suspect a dependency's .so. Component sums below are uncompressed
+entry sizes from `unzip -l`, so they do not add up to the APK total (the APK
+itself is compressed).
 
-- APK total: 25,001,654 bytes (~23.8 MiB)
-- DEX (`classes*.dex`): 6,406,980
-- Native `.so`: 20,648,052 (dominant: TF Lite/LiteRT runtime + SQLCipher + QR)
-- `res/`: 434,971
-- `assets/`: 103,667
+standalone arm64-v8a (`app-standalone-arm64-v8a-release-unsigned.apk`):
+- APK total: 12,276,797 bytes (~11.7 MiB)
+- DEX (`classes*.dex`): 6,778,668
+- Native `.so`: 7,454,168 (TF Lite/LiteRT runtime + SQLCipher + QR)
+- `res/`: 467,714
+- `assets/`: 13,038
+
+standalone armeabi-v7a (`app-standalone-armeabi-v7a-release-unsigned.apk`):
+- APK total: 9,514,947 bytes (~9.1 MiB)
+- DEX (`classes*.dex`): 6,778,668
+- Native `.so`: 4,683,544
+- `res/`: 467,714
+- `assets/`: 13,038
+
+standalone-universal (`app-standalone-universal-release-unsigned.apk`):
+- APK total: 17,019,411 bytes (~16.2 MiB)
+- DEX (`classes*.dex`): 6,778,668
+- Native `.so`: 12,137,712
+- `res/`: 467,714
+- `assets/`: 13,038
+
+store-universal (`app-store-universal-release-unsigned.apk`):
+- APK total: 16,980,011 bytes (~16.2 MiB)
+- DEX (`classes*.dex`): 6,699,796
+- Native `.so`: 12,137,712
+- `res/`: 467,714
+- `assets/`: 12,938
 
 Re-capture:
   unzip -l <apk> | awk '{s=$1; n=$4;

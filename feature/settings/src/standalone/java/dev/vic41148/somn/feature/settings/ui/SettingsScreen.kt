@@ -235,6 +235,7 @@ fun SettingsScreen(
     val showHealth = settingMatches("Health Connect", "health", "connect", "sync", "share")
     val showExperimental = settingMatches("Experimental", "experimental", "beta", "YAMNet", "ML", "model", "audio classification", "download")
     val showWindDown = settingMatches("Wind-Down Toolkit", "wind down", "wind-down", "toolkit", "breathing", "relax", "cognitive", "ADHD", "cooldown")
+    val showPrivacy = settingMatches("Privacy", "privacy", "screenshot", "screenshots", "screen capture", "sleep detail", "allow screenshots", "приватность", "снимки экрана", "скриншот")
     // Search matching alone is not enough for this section: showCycle is true for everyone when
     // no search is active, which used to render an empty card for male / NOT_SPECIFIED profiles (#116).
     // The only body content today is the menopause check-in, so gate on that content: the
@@ -244,7 +245,7 @@ fun SettingsScreen(
         showHaptics || showAbout || showAppearance || showWakeVerify || showSnore ||
         showSleepTalk || showDeleteData || showSensor || showOversleep ||
         showSeasonal || showCaptcha || showExport || showNas || showHealth ||
-        showExperimental || showWindDown
+        showExperimental || showWindDown || showPrivacy
     LazyColumn(
         state = listState,
         modifier = Modifier
@@ -1042,6 +1043,7 @@ fun SettingsScreen(
                         val (statusText, statusColor) = when (settings.healthConnectStatus) {
                             HealthConnectStatus.AUTHORIZED -> "Connected" to MaterialTheme.colorScheme.primary
                             HealthConnectStatus.NOT_AUTHORIZED -> "Not authorized" to MaterialTheme.colorScheme.error
+                            HealthConnectStatus.UPDATE_REQUIRED -> stringResource(dev.vic41148.somn.feature.settings.R.string.health_connect_update_required) to MaterialTheme.colorScheme.error
                             HealthConnectStatus.UNAVAILABLE -> "Health Connect is not installed on this device" to MaterialTheme.colorScheme.error
                         }
                         Text(
@@ -1057,6 +1059,23 @@ fun SettingsScreen(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text("Connect Health Connect")
+                            }
+                        }
+
+                        if (settings.healthConnectStatus == HealthConnectStatus.UPDATE_REQUIRED) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                onClick = {
+                                    val opened = runCatching {
+                                        context.startActivity(healthConnectUpdateIntent())
+                                    }.isSuccess
+                                    if (!opened) {
+                                        runCatching { context.startActivity(healthConnectAppDetailsIntent()) }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(stringResource(dev.vic41148.somn.feature.settings.R.string.health_connect_update_required_action))
                             }
                         }
 
@@ -1104,10 +1123,23 @@ fun SettingsScreen(
         }
 
         // Data
-        if (showExport || showNas || showDeleteData) item {
+        if (showPrivacy || showExport || showNas || showDeleteData) item {
             SettingCategory(title = "Data", forceExpand = searchQuery.isNotBlank()) {
         
         
+
+            if (showPrivacy) SettingSection(title = stringResource(dev.vic41148.somn.feature.settings.R.string.privacy_section)) {
+                    SettingToggle(
+                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.allow_sleep_detail_screenshots),
+                        checked = settings.allowSleepDetailScreenshots,
+                        onCheckedChange = { viewModel.updateAllowSleepDetailScreenshots(it) }
+                    )
+                    Text(
+                        text = stringResource(dev.vic41148.somn.feature.settings.R.string.allow_sleep_detail_screenshots_description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
 
             // Data export / backup / import is the one section that outgrew a card - pushing ~6 URLs,
             // file pickers and destructive actions into a single scrolling group. Moved to its own

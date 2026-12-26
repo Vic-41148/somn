@@ -112,20 +112,9 @@ fun HypnogramWithTable(
     if (stages.isEmpty()) return
     var showTable by remember { mutableStateOf(false) }
 
-    val runs = remember(stages) {
-        buildList {
-            var start = 0
-            while (start < stages.size) {
-                var end = start
-                while (end + 1 < stages.size && stages[end + 1] == stages[start]) end++
-                add(stages[start] to (end - start + 1))
-                start = end + 1
-            }
-        }
-    }
+    val runs = remember(stages) { buildStageRuns(stages) }
     val stageNames = SleepStage.entries.associateWith { stringResource(it.labelRes()) }
-    val totals = runs.groupBy({ it.first }, { it.second })
-        .mapValues { (_, counts) -> counts.sum() * epochSeconds / 60 }
+    val totals = stageRunTotalsMinutes(runs, epochSeconds)
     val stageParts = mutableListOf<String>()
     for ((stage, minutes) in totals.entries) {
         stageParts.add(
@@ -149,13 +138,49 @@ fun HypnogramWithTable(
     }
 }
 
+/** Consecutive same-stage epochs merged into one run of (stage, epoch count). */
+internal fun buildStageRuns(stages: List<SleepStage>): List<Pair<SleepStage, Int>> =
+    buildList {
+        var start = 0
+        while (start < stages.size) {
+            var end = start
+            while (end + 1 < stages.size && stages[end + 1] == stages[start]) end++
+            add(stages[start] to (end - start + 1))
+            start = end + 1
+        }
+    }
+
+/**
+ * Runs the table shows: a run that rounds to 0 minutes (a single 30 s epoch) hides,
+ * so a night never ends with a row like "Awake 0:00" from an alarm dismissed inside
+ * one epoch. Stored epochs stay untouched; this only changes what renders.
+ */
+internal fun visibleStageRuns(
+    runs: List<Pair<SleepStage, Int>>,
+    epochSeconds: Int
+): List<Pair<SleepStage, Int>> =
+    runs.filter { (_, count) -> count * epochSeconds / 60 > 0 }
+
+/**
+ * Per-stage totals in minutes for the chart summary. A stage totals 0 minutes only
+ * when it never reaches a full minute all night, and then it drops out of the
+ * summary entirely; sub-minute runs still count toward a stage that does reach one.
+ */
+internal fun stageRunTotalsMinutes(
+    runs: List<Pair<SleepStage, Int>>,
+    epochSeconds: Int
+): Map<SleepStage, Int> =
+    runs.groupBy({ it.first }, { it.second })
+        .mapValues { (_, counts) -> counts.sum() * epochSeconds / 60 }
+        .filterValues { minutes -> minutes >= 1 }
+
 @Composable
 private fun StageRunsTable(
     runs: List<Pair<SleepStage, Int>>,
     epochSeconds: Int
 ) {
     Column {
-        runs.forEachIndexed { index, (stage, count) ->
+        visibleStageRuns(runs, epochSeconds).forEachIndexed { index, (stage, count) ->
             val minutes = count * epochSeconds / 60
             Row(
                 modifier = Modifier.fillMaxWidth(),

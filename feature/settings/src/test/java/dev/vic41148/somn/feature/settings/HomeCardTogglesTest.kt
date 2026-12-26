@@ -153,6 +153,42 @@ class HomeCardTogglesTest {
         assertThat(viewModel.settings.value.showHomeSmartAlarm).isFalse()
     }
 
+    @Test
+    fun `sleep detail screenshot preference defaults to false and toggles through settings`() {
+        runBlocking {
+            assertThat(preferences.allowSleepDetailScreenshots.first()).isFalse()
+        }
+
+        viewModel.updateAllowSleepDetailScreenshots(true)
+        assertThat(pumpUntil(5_000) { viewModel.settings.value.allowSleepDetailScreenshots }).isTrue()
+        runBlocking {
+            assertThat(preferences.allowSleepDetailScreenshots.first()).isTrue()
+        }
+
+        viewModel.updateAllowSleepDetailScreenshots(false)
+        assertThat(pumpUntil(5_000) { !viewModel.settings.value.allowSleepDetailScreenshots }).isTrue()
+        runBlocking {
+            assertThat(preferences.allowSleepDetailScreenshots.first()).isFalse()
+        }
+    }
+
+    @Test
+    fun `unrelated csv import populates warnings and clear empties them`() {
+        val uri = android.net.Uri.parse("content://test/not-sleep-as-android.csv")
+        Shadows.shadowOf(context.contentResolver).registerInputStream(
+            uri,
+            java.io.ByteArrayInputStream("foo,bar\n1,2\n3,4\n".toByteArray(Charsets.UTF_8))
+        )
+
+        viewModel.importSleepAsAndroidFile(context, uri)
+
+        assertThat(pumpUntil(5_000) { viewModel.importWarnings.value.isNotEmpty() }).isTrue()
+        assertThat(viewModel.importWarnings.value.first()).contains("From")
+
+        viewModel.clearImportWarnings()
+        assertThat(viewModel.importWarnings.value).isEmpty()
+    }
+
     private fun pumpUntil(timeoutMs: Long, condition: () -> Boolean): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {

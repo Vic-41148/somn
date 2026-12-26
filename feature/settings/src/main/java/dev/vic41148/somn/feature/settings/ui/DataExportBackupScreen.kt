@@ -15,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -46,6 +47,7 @@ fun DataExportBackupScreen(
     val settings by viewModel.settings.collectAsState()
     val exportStatus by viewModel.exportStatus.collectAsState()
     val importStatus by viewModel.importStatus.collectAsState()
+    val importWarnings by viewModel.importWarnings.collectAsState()
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(exportStatus) {
@@ -55,13 +57,34 @@ fun DataExportBackupScreen(
         }
     }
     // Recovery key and passphrase fields live here: no screenshots or switcher thumbnail.
-    dev.vic41148.somn.core.ui.components.SecureScreen()
+    dev.vic41148.somn.core.ui.components.SecureScreen(enabled = true)
     LaunchedEffect(importStatus) {
         importStatus?.let {
             snackbarHostState.showSnackbar(it)
             viewModel.clearImportStatus()
         }
     }
+    // F-R9: importer warnings the snackbar summary cannot carry, capped at the first 20.
+    if (importWarnings.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { viewModel.clearImportWarnings() },
+            title = { Text(stringResource(dev.vic41148.somn.feature.settings.R.string.import_warnings_title)) },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    importWarnings.take(20).forEachIndexed { index, warning ->
+                        if (index > 0) Spacer(modifier = Modifier.height(8.dp))
+                        Text(text = warning, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.clearImportWarnings() }) {
+                    Text(stringResource(dev.vic41148.somn.feature.settings.R.string.import_warnings_ok))
+                }
+            }
+        )
+    }
+
     val saveKeyLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/plain")
     ) { uri -> if (uri != null) viewModel.saveRecoveryKeyToFile(context, uri) }

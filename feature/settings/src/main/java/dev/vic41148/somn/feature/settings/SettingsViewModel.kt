@@ -7,6 +7,7 @@ import dev.vic41148.somn.core.data.repository.HealthConnectRepository
 import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.domain.model.BiologicalSex
 import dev.vic41148.somn.core.domain.model.HealthConnectStatus
+import dev.vic41148.somn.core.domain.model.ImportWarning
 import dev.vic41148.somn.core.domain.model.HemisphereOverride
 import dev.vic41148.somn.core.domain.model.LifeStage
 import dev.vic41148.somn.core.domain.model.ThemeMode
@@ -346,6 +347,9 @@ class SettingsViewModel @Inject constructor(
         collectInto(preferencesRepository.appLockEnabled) { state, enabled ->
             state.copy(appLockEnabled = enabled)
         }
+        collectInto(preferencesRepository.allowSleepDetailScreenshots) { state, enabled ->
+            state.copy(allowSleepDetailScreenshots = enabled)
+        }
     }
 
     /**
@@ -416,6 +420,8 @@ class SettingsViewModel @Inject constructor(
         val bystanderNoticeShown: Boolean = false,
         /** Opt-in cold-start lock (biometric or device credential). Off by default. */
         val appLockEnabled: Boolean = false,
+        /** Allow screenshots of Session Detail. Off by default; the backup screen stays blocked either way. */
+        val allowSleepDetailScreenshots: Boolean = false,
         val selectedCaptchaTaskId: String = "math",
         val qrCodeValue: String? = null,
         val backupUri: String? = null,
@@ -686,6 +692,11 @@ class SettingsViewModel @Inject constructor(
     /** Spec §6.6: the honest off-ramp for users who find any gamification counterproductive. */
     fun updateShowStreaksScores(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.updateShowStreaksScores(enabled) }
+    }
+
+    /** Session Detail screenshot opt-out. The backup screen ignores it and stays secured. */
+    fun updateAllowSleepDetailScreenshots(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateAllowSleepDetailScreenshots(enabled) }
     }
 
     /** Wind-down nudge: on schedules the adaptive chain, off cancels it outright. */
@@ -1089,6 +1100,14 @@ class SettingsViewModel @Inject constructor(
     private val _importStatus = MutableStateFlow<String?>(null)
     val importStatus: StateFlow<String?> = _importStatus.asStateFlow()
 
+    /** Localized importer warnings (F-R9), shown in a dialog until dismissed. */
+    private val _importWarnings = MutableStateFlow<List<String>>(emptyList())
+    val importWarnings: StateFlow<List<String>> = _importWarnings.asStateFlow()
+
+    fun clearImportWarnings() {
+        _importWarnings.value = emptyList()
+    }
+
     /** DATA-01: full-fidelity JSON alongside the existing flat CSV, written to a user-picked file. */
     fun exportAllDataZipTo(context: Context, uri: android.net.Uri) {
         viewModelScope.launch {
@@ -1140,6 +1159,9 @@ class SettingsViewModel @Inject constructor(
                         ?: return@withContext "Import failed: couldn't read the selected file."
 
                     val result = importSleepAsAndroid(csv)
+                    _importWarnings.value = result.warnings.map { warning ->
+                        warning.localizedImportWarning(context)
+                    }
 
                     // Score imported sessions with current user profile context (F-35);
                     // existing sessions already in the DB stay untouched.
@@ -1306,6 +1328,19 @@ class SettingsViewModel @Inject constructor(
             _settings.value = _settings.value.copy(healthConnectStatus = status)
         }
     }
+}
+
+/** F-R9: importer warning kinds become localized sentences here, at the UI layer. */
+private fun ImportWarning.localizedImportWarning(context: Context): String = when (this) {
+    ImportWarning.EmptyFile -> context.getString(R.string.import_warning_empty_file)
+    ImportWarning.MissingFromToColumns ->
+        context.getString(R.string.import_warning_missing_columns)
+    is ImportWarning.SkippedRows ->
+        context.getString(R.string.import_warning_skipped_rows, count)
+    is ImportWarning.UnparseableRow ->
+        context.getString(R.string.import_warning_unparseable_row, rowNumber)
+    is ImportWarning.RepeatedHeaderRows ->
+        context.getString(R.string.import_warning_repeated_headers, count)
 }
 
 /**

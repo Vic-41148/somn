@@ -128,6 +128,17 @@ class ReportPeriodTest {
     }
 
     @Test
+    fun `pdf model carries estimated from phone movement caption in both languages`() {
+        val report = buildPeriodReport(emptyList(), ReportWindow.WEEK)
+
+        val english = toReportPdfModel(report, emptyList(), locale = java.util.Locale.US)
+        val russian = toReportPdfModel(report, emptyList(), locale = java.util.Locale("ru"))
+
+        assertThat(english.stageEstimateCaption).isEqualTo("Estimated from phone movement")
+        assertThat(russian.stageEstimateCaption).isEqualTo("Оценка по движению телефона")
+    }
+
+    @Test
     fun `pdf without scores keeps raw sleep numbers only`() {
         val sessions = listOf(sessionDaysAgo(1, score = 80), sessionDaysAgo(2, score = 60))
         val report = buildPeriodReport(sessions, ReportWindow.WEEK)

@@ -32,6 +32,8 @@ enum class HealthConnectStatus {
     UNAVAILABLE,
     /** Provider is available but the user has not granted (or has revoked) the permissions Somn needs. */
     NOT_AUTHORIZED,
+    /** Provider is installed but too old for the SDK, the user must update it before any sync. */
+    UPDATE_REQUIRED,
     /** All required read + write permissions are currently granted. */
     AUTHORIZED
 }

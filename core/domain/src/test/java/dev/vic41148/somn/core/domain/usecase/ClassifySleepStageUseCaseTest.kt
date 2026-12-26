@@ -36,19 +36,34 @@ class ClassifySleepStageUseCaseTest {
     }
 
     @Test
-    fun invoke_remVariabilityBoundaries_areInclusive() {
+    fun invoke_remVariabilityBoundaries_lowerExclusiveUpperInclusive() {
+        // The REM band starts strictly above the DEEP variability ceiling (0.03), so the
+        // DEEP and REM bands are disjoint: 0.02 and 0.03 at REM magnitude fall to LIGHT,
+        // while the 0.08 ceiling stays REM.
         assertThat(useCase(movementMagnitude = 0.10f, movementVariability = 0.02f))
-            .isEqualTo(SleepStage.REM)
+            .isEqualTo(SleepStage.LIGHT)
+        assertThat(useCase(movementMagnitude = 0.10f, movementVariability = 0.03f))
+            .isEqualTo(SleepStage.LIGHT)
         assertThat(useCase(movementMagnitude = 0.10f, movementVariability = 0.08f))
             .isEqualTo(SleepStage.REM)
     }
 
     @Test
-    fun invoke_deepTakesPriorityOverRemWhenBothConditionsMatch() {
-        // magnitude 0.04 / variability 0.03 satisfies both the DEEP and REM predicates,
-        // DEEP is checked first in the `when`, so it must win.
+    fun invoke_atDeepVariabilityCeiling_classifiesDeepNotRem() {
+        // magnitude 0.04 / variability 0.03 sits on the DEEP ceiling, which is also the
+        // exclusive REM floor, so the epoch is DEEP and never REM.
         assertThat(useCase(movementMagnitude = 0.04f, movementVariability = 0.03f))
             .isEqualTo(SleepStage.DEEP)
+    }
+
+    @Test
+    fun invoke_justAboveDeepVariabilityCeiling_classifiesRem() {
+        // Above 0.03 the REM band takes over at low magnitude; at magnitude above the
+        // DEEP limit the old overlap band (0.02-0.03) is LIGHT, not REM.
+        assertThat(useCase(movementMagnitude = 0.04f, movementVariability = 0.05f))
+            .isEqualTo(SleepStage.REM)
+        assertThat(useCase(movementMagnitude = 0.08f, movementVariability = 0.025f))
+            .isEqualTo(SleepStage.LIGHT)
     }
 
     @Test

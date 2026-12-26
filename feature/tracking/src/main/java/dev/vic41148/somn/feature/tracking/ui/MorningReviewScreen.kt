@@ -70,6 +70,7 @@ fun MorningReviewScreen(
     val showScores by viewModel.showStreaksScores.collectAsState()
     val epochs by viewModel.epochs.collectAsState()
     val audioEvents by viewModel.audioEvents.collectAsState()
+    val lowBreathRateSummary by viewModel.lowBreathRateSummary.collectAsState()
 
     var selectedMood by rememberSaveable { mutableIntStateOf(0) }
     var notes by rememberSaveable { mutableStateOf("") }
@@ -142,6 +143,20 @@ fun MorningReviewScreen(
             Spacer(modifier = Modifier.height(16.dp))
         }
 
+        // D4: slow breathing sounds from the night, reported here in the morning
+        // instead of as an in-night alarm. Only for the session that just ended.
+        val lowBreathSummary = lowBreathRateSummary
+        if (lowBreathSummary != null && lowBreathSummary.sessionId == session.id && lowBreathSummary.minutes > 0) {
+            SleepCard(title = stringResource(R.string.health_alert)) {
+                Text(
+                    text = stringResource(R.string.low_breath_rate_morning_review, lowBreathSummary.minutes),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+
         // Sleep Score (hidden when streaks/scores kill-switch is off, F-49)
         if (showScores) {
             SleepScoreRing(
@@ -184,6 +199,12 @@ fun MorningReviewScreen(
                     ColorLegendItem(color = StageLight, label = stringResource(R.string.stage_light))
                     ColorLegendItem(color = StageDeep, label = stringResource(R.string.stage_deep))
                 }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.estimated_from_phone_movement),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 

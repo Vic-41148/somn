@@ -1,5 +1,6 @@
 package dev.vic41148.somn.core.domain.usecase
 
+import dev.vic41148.somn.core.domain.model.ExternalVitalsSnapshot
 import dev.vic41148.somn.core.domain.model.SleepDebt
 import dev.vic41148.somn.core.domain.model.SleepSession
 import java.util.Locale
@@ -84,6 +85,37 @@ data class ActivityDeviation(
     val priorDayActiveMinutes: Int? = null
 ) {
     val hasAnyData: Boolean get() = priorDaySteps != null || priorDayActiveMinutes != null
+}
+
+/**
+ * Shared Home and Morning Briefing widget math: the last usable snapshot minus the
+ * median of the window, per field. Snapshots must arrive oldest first by session
+ * start. Snapshots without any data drop out; none usable gives an empty deviation,
+ * which the engine skips instead of scoring zeros. One helper keeps the widget
+ * verdict identical to Home for the same sessions and vitals.
+ */
+fun vitalsDeviation(snapshots: List<ExternalVitalsSnapshot>): VitalsDeviation {
+    val snaps = snapshots.filter { it.hasAnyData }
+    if (snaps.isEmpty()) return VitalsDeviation()
+    val last = snaps.last()
+    return VitalsDeviation(
+        restingHrDeltaBpm = last.restingHeartRateBpm?.let {
+            it - snaps.mapNotNull { s -> s.restingHeartRateBpm }.median()
+        },
+        hrvDeltaMs = last.avgHeartRateVariabilityMs?.let {
+            it - snaps.mapNotNull { s -> s.avgHeartRateVariabilityMs }.median()
+        },
+        tempDeltaCelsius = last.avgSkinTemperatureCelsius?.let {
+            it - snaps.mapNotNull { s -> s.avgSkinTemperatureCelsius }.median()
+        }
+    )
+}
+
+private fun List<Float>.median(): Float {
+    if (isEmpty()) return 0f
+    val sorted = sorted()
+    return if (size % 2 == 1) sorted[size / 2]
+    else (sorted[size / 2 - 1] + sorted[size / 2]) / 2f
 }
 
 private const val WINDOW_DAYS = 14

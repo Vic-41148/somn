@@ -154,6 +154,53 @@ class CorrelationUseCaseTest {
         assertThat(report.availableCorrelations).contains(result)
     }
 
+    private fun caffeineReport(nights: Int): CorrelationResult {
+        val sessions = (0 until nights).map { i ->
+            sessionAt(startDate.plusDays(i.toLong()), onsetMinutes = 10 + i * 10)
+        }
+        val habitLogs = (0 until nights).map { i ->
+            HabitLog(
+                date = startDate.plusDays(i.toLong()).minusDays(1),
+                entry = HabitEntry.Caffeine(mg = i * 20, timeOfDay = LocalTime.of(15, 0))
+            )
+        }
+        return useCase.calculate(sessions, habitLogs).caffeineToOnset!!
+    }
+
+    @Test
+    fun calculate_sevenNights_usesEarlyPatternWordingWithoutCausalVerbs() {
+        val result = caffeineReport(7)
+
+        assertThat(result.dataPoints).isEqualTo(7)
+        assertThat(result.insight).startsWith("Early pattern")
+        assertThat(result.insight).contains("7 nights")
+        assertThat(result.insight).contains("Worth testing")
+        assertThat(result.insight).doesNotContain("associated with")
+        assertThat(result.insight).doesNotContain("linked to")
+        assertThat(result.russianInsight).startsWith("Ранняя закономерность")
+        assertThat(result.russianInsight).contains("7 ночей")
+    }
+
+    @Test
+    fun calculate_thirteenNights_stillUsesEarlyPatternWording() {
+        val result = caffeineReport(13)
+
+        assertThat(result.dataPoints).isEqualTo(13)
+        assertThat(result.insight).startsWith("Early pattern")
+        assertThat(result.insight).contains("13 nights")
+        assertThat(result.russianInsight).contains("13 ночей")
+    }
+
+    @Test
+    fun calculate_fourteenNights_usesFirmerWording() {
+        val result = caffeineReport(14)
+
+        assertThat(result.dataPoints).isEqualTo(14)
+        assertThat(result.insight).doesNotContain("Early pattern")
+        assertThat(result.insight).contains("associated with")
+        assertThat(result.russianInsight).doesNotContain("Ранняя закономерность")
+    }
+
     @Test
     fun calculate_preMidnightBedtimePairsWithSameEveningHabitsByWakeDay() {
         // F-16: 23:00 bedtime on day D waking 07:00 on day D+1 belongs to wakeDay D+1, so

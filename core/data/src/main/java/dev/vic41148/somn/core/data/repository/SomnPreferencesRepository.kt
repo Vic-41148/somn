@@ -166,6 +166,8 @@ class SomnPreferencesRepository @Inject constructor(
         val UPDATE_RESTORE_PROMPT_SHOWN = booleanPreferencesKey("update_restore_prompt_shown")
         val BYSTANDER_NOTICE_SHOWN = booleanPreferencesKey("bystander_notice_shown")
         val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
+        /** Opt-in screenshots on Session Detail, off by default so sleep-talk clips stay private. */
+        val ALLOW_SLEEP_DETAIL_SCREENSHOTS = booleanPreferencesKey("allow_sleep_detail_screenshots")
     }
 
     val trackingMode: Flow<dev.vic41148.somn.core.domain.model.TrackingMode> = context.dataStore.data
@@ -780,6 +782,18 @@ class SomnPreferencesRepository @Inject constructor(
 
     suspend fun updateAppLockEnabled(enabled: Boolean) {
         context.dataStore.edit { it[PreferencesKeys.APP_LOCK_ENABLED] = enabled }
+    }
+
+    /**
+     * Opt-in screenshots and screen recording on Session Detail, off by default.
+     * The backup screen ignores this preference and stays secured either way, because
+     * it shows the recovery key.
+     */
+    val allowSleepDetailScreenshots: Flow<Boolean> =
+        observeBoolPreference(PreferencesKeys.ALLOW_SLEEP_DETAIL_SCREENSHOTS, default = false)
+
+    suspend fun updateAllowSleepDetailScreenshots(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.ALLOW_SLEEP_DETAIL_SCREENSHOTS] = enabled }
     }
 
     private fun encodeStagedRelease(r: dev.vic41148.somn.core.domain.model.StagedRelease): String {
