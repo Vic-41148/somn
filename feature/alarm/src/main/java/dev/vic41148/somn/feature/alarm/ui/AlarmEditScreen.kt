@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,18 +43,25 @@ fun AlarmEditScreen(
     // UI state
     var label by rememberSaveable { mutableStateOf("") }
     var wakeWindow by rememberSaveable { mutableStateOf(30f) }
-    var isInitialized by remember { mutableStateOf(false) }
+    var isInitialized by rememberSaveable { mutableStateOf(false) }
+    var savedHour by rememberSaveable { mutableIntStateOf(7) }
+    var savedMinute by rememberSaveable { mutableIntStateOf(0) }
 
     LaunchedEffect(alarmId) {
         if (alarmId > 0) {
-            viewModel.loadAlarmForEditing(alarmId)
+            if (!isInitialized) viewModel.loadAlarmForEditing(alarmId)
         } else {
             viewModel.setEditingAlarm(null)
             isInitialized = true
         }
     }
 
-        var repeatDays by remember { mutableStateOf<Set<Int>>(emptySet()) }
+        var repeatDays by rememberSaveable(
+            stateSaver = listSaver(
+                save = { it.toList() },
+                restore = { it.toSet() }
+            )
+        ) { mutableStateOf(emptySet<Int>()) }
 
         // Hoisted to screen level, outside AnimatedVisibility. rememberTimePickerState used
         // to live inside the AnimatedVisibility content, so the dial's state (including its
@@ -73,11 +81,15 @@ fun AlarmEditScreen(
             DateFormat.is24HourFormat(LocalContext.current)
         )
         val initialPickerState = rememberTimePickerState(
-            initialHour = 7,
-            initialMinute = 0,
+            initialHour = savedHour,
+            initialMinute = savedMinute,
             is24Hour = resolvedIs24Hour
         )
         var timePickerState by remember(resolvedIs24Hour) { mutableStateOf<TimePickerState>(initialPickerState) }
+        LaunchedEffect(timePickerState.hour, timePickerState.minute) {
+            savedHour = timePickerState.hour
+            savedMinute = timePickerState.minute
+        }
         var activePointers by remember { mutableIntStateOf(0) }
         var lastNoon by remember { mutableStateOf(if (timePickerState.hour >= 12) 1 else 0) }
 
@@ -105,15 +117,19 @@ fun AlarmEditScreen(
         }
 
         LaunchedEffect(editingAlarm) {
-            editingAlarm?.let {
-                label = it.label
-                wakeWindow = it.wakeWindowMinutes.toFloat()
-                repeatDays = it.repeatDays
-                // The picker used to snapshot editingAlarm?.hour at first composition (null →
-                // 7:00) and never sync, so editing an alarm always opened showing 7:00 AM.
-                timePickerState.hour = it.hour
-                timePickerState.minute = it.minute
-                isInitialized = true
+            if (!isInitialized) {
+                editingAlarm?.let {
+                    label = it.label
+                    wakeWindow = it.wakeWindowMinutes.toFloat()
+                    repeatDays = it.repeatDays
+                    // The picker used to snapshot editingAlarm?.hour at first composition (null ->
+                    // 7:00) and never sync, so editing an alarm always opened showing 7:00 AM.
+                    savedHour = it.hour
+                    savedMinute = it.minute
+                    timePickerState.hour = it.hour
+                    timePickerState.minute = it.minute
+                    isInitialized = true
+                }
             }
         }
 

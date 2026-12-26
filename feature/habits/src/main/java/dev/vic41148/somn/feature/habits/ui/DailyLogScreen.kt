@@ -229,7 +229,7 @@ private fun HabitSection(
     iconColor: androidx.compose.ui.graphics.Color,
     content: @Composable () -> Unit
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
 
     // One animator owns the height change. This Card used to also carry animateContentSize(),
     // which ran its own tween over the same expand/collapse that AnimatedVisibility below already

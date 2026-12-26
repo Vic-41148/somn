@@ -13,6 +13,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -202,7 +203,7 @@ fun DataExportBackupScreen(
                     modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
                 )
 
-                var confirmReplaceKey by remember { mutableStateOf(false) }
+                var confirmReplaceKey by rememberSaveable { mutableStateOf(false) }
                 Button(
                     onClick = {
                         // Replacing a key orphans every backup written under the old one, so make the
@@ -220,8 +221,8 @@ fun DataExportBackupScreen(
                 // would orphan the encrypted backups written under the old key. The key
                 // is only saved after it opens a backup the user picks to verify against.
                 if (!settings.backupPassphraseSet) {
-                    var showExistingKeyDialog by remember { mutableStateOf(false) }
-                    var existingKeyInput by remember { mutableStateOf("") }
+                    var showExistingKeyDialog by rememberSaveable { mutableStateOf(false) }
+                    var existingKeyInput by rememberSaveable { mutableStateOf("") }
                     val verifyBackupLauncher = rememberLauncherForActivityResult(
                         ActivityResultContracts.OpenDocument()
                     ) { uri ->
@@ -335,10 +336,10 @@ fun DataExportBackupScreen(
             }
 
             SettingSection(title = "Restore") {
-                var pendingRestoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
+                var pendingRestoreUriString by rememberSaveable { mutableStateOf<String?>(null) }
                 val restoreLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.OpenDocument()
-                ) { uri -> if (uri != null) pendingRestoreUri = uri }
+                ) { uri -> if (uri != null) pendingRestoreUriString = uri.toString() }
 
                 Text(
                     text = "Replace the sleep data on this device with the contents of a backup file. " +
@@ -357,10 +358,11 @@ fun DataExportBackupScreen(
                     Text("Restore From Backup File")
                 }
 
-                pendingRestoreUri?.let { uri ->
-                    var passphrase by remember(uri) { mutableStateOf("") }
+                pendingRestoreUriString?.let { uriStr ->
+                    val uri = android.net.Uri.parse(uriStr)
+                    var passphrase by rememberSaveable(uriStr) { mutableStateOf("") }
                     AlertDialog(
-                        onDismissRequest = { pendingRestoreUri = null },
+                        onDismissRequest = { pendingRestoreUriString = null },
                         title = { Text("Restore database?") },
                         text = {
                             Column {
@@ -383,11 +385,11 @@ fun DataExportBackupScreen(
                         confirmButton = {
                             TextButton(onClick = {
                                 viewModel.restoreDatabase(uri, passphrase.ifBlank { null })
-                                pendingRestoreUri = null
+                                pendingRestoreUriString = null
                             }) { Text("Restore") }
                         },
                         dismissButton = {
-                            TextButton(onClick = { pendingRestoreUri = null }) { Text("Cancel") }
+                            TextButton(onClick = { pendingRestoreUriString = null }) { Text("Cancel") }
                         }
                     )
                 }
