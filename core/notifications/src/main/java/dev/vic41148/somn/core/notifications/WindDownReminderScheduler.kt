@@ -35,7 +35,9 @@ class WindDownReminderScheduler @Inject constructor(
     }
 
     /** No-op unless the toggle is on; safe to call on every app start. */
-    suspend fun schedule() {
+    suspend fun schedule(
+        policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE
+    ) {
         if (!preferencesRepository.windDownReminder.first()) return
         val zone = ZoneId.systemDefault()
         val bedtimes = sleepRepository.getRecentMainSleepSessions(14)
@@ -51,7 +53,7 @@ class WindDownReminderScheduler @Inject constructor(
             .setInitialDelay(delayMillis, TimeUnit.MILLISECONDS)
             .build()
         WorkManager.getInstance(context)
-            .enqueueUniqueWork(UNIQUE_WORK, ExistingWorkPolicy.REPLACE, request)
+            .enqueueUniqueWork(UNIQUE_WORK, policy, request)
     }
 
     fun cancel() {
