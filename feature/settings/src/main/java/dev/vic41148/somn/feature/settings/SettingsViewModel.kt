@@ -726,21 +726,41 @@ class SettingsViewModel @Inject constructor(
      * last means onboarding shows again on next launch, a wiped app restarts as a fresh
      * install, which is the honest behavior, not a half-logged-in limbo.
      */
-    fun wipeEverything() {
+    fun wipeEverything(context: Context? = null) {
         viewModelScope.launch {
             _clipDeletionStatus.value = try {
-                // Cancel armed alarms while their rows still exist (F-X5): AlarmManager
-                // PendingIntents are OS-held and survive a tables-only wipe.
-                sleepRepository.cancelAllAlarms(alarmScheduler)
-                windDownScheduler.cancel()
-                // Tables first, files last (F-X1/X4): deleteAllData hops to IO itself,
-                // and the app-storage sweep runs only once the wipe has succeeded.
-                // The whole clear runs under the backup lock so an in-flight backup
-                // cannot export a half-wiped database (or prune during the sweep).
-                backupRepository.withBackupLock {
-                    sleepRepository.deleteAllData()
-                    backupRepository.deleteAppStorageBackupCopies()
-                    preferencesRepository.clearAll()
+                // Stop any active SleepTrackingService cleanly without finalization so it
+                // cannot write epochs or complete a session on top of the wipe.
+                context?.let { ctx ->
+                    runCatching {
+                        ctx.startService(
+                            android.content.Intent().setClassName(
+                                ctx.packageName,
+                                "dev.vic41148.somn.feature.tracking.service.SleepTrackingService"
+                            ).apply {
+                                action = "dev.vic41148.somn.action.STOP_TRACKING"
+                                putExtra("dev.vic41148.somn.extra.FINALIZE_ON_STOP", false)
+                            }
+                        )
+                    }
+                }
+                // Run the entire wipe NonCancellable so deleting user_profile (which triggers
+                // NavHost to swap to onboarding and clear this ViewModelStore) cannot abort
+                // backup-file sweeping or preferencesRepository.clearAll() mid-flight (F-29).
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    // Cancel armed alarms while their rows still exist (F-X5): AlarmManager
+                    // PendingIntents are OS-held and survive a tables-only wipe.
+                    sleepRepository.cancelAllAlarms(alarmScheduler)
+                    windDownScheduler.cancel()
+                    // Tables first, files last (F-X1/X4): deleteAllData hops to IO itself,
+                    // and the app-storage sweep runs only once the wipe has succeeded.
+                    // The whole clear runs under the backup lock so an in-flight backup
+                    // cannot export a half-wiped database (or prune during the sweep).
+                    backupRepository.withBackupLock {
+                        sleepRepository.deleteAllData()
+                        backupRepository.deleteAppStorageBackupCopies()
+                        preferencesRepository.clearAll()
+                    }
                 }
                 "All data deleted"
             } catch (e: Exception) {

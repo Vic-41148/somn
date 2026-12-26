@@ -268,6 +268,51 @@ class SettingsViewModelWipeTest {
         Unit
     }
 
+    @Test
+    fun wipeEverythingCompletesFilesAndPrefsEvenIfViewModelStoreClearedImmediately() {
+        val backupDir = File(context.filesDir, "update_backups").apply { mkdirs() }
+        val backupFile = File(backupDir, "somn-preupdate-20261225-000000.db").apply {
+            writeBytes(byteArrayOf(7, 8, 9))
+        }
+        runBlocking {
+            database.sleepSessionDao().insert(
+                SleepSessionEntity(
+                    startTimeMillis = 1_753_900_000_000L,
+                    endTimeMillis = 1_753_900_000_000L + 28_800_000L,
+                    sleepDurationMinutes = 465,
+                    isCompleted = true
+                )
+            )
+            preferences.updateBackupUri("content://example/backup".toUri().toString())
+        }
+
+        val store = androidx.lifecycle.ViewModelStore()
+        val provider = androidx.lifecycle.ViewModelProvider(
+            store,
+            object : androidx.lifecycle.ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
+                    viewModel as T
+            }
+        )
+        provider["wipe_vm", SettingsViewModel::class.java]
+
+        viewModel.wipeEverything(context)
+        // Simulate NavHost swapping to onboarding and clearing SettingsViewModel mid-wipe.
+        store.clear()
+
+        pumpUntil(8_000) {
+            runBlocking { preferences.backupUri.first() == null && !backupFile.exists() }
+        }
+
+        assertThat(backupFile.exists()).isFalse()
+        runBlocking {
+            assertThat(sleepRepository.getRecentSessions(10)).isEmpty()
+            assertThat(preferences.backupUri.first()).isNull()
+        }
+        Unit
+    }
+
     private fun pumpUntil(timeoutMs: Long, condition: () -> Boolean): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {

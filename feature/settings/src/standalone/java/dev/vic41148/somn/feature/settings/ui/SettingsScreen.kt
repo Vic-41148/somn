@@ -1507,7 +1507,7 @@ fun SettingsScreen(
                             confirmButton = {
                                 TextButton(onClick = {
                                     confirmingFullWipe = false
-                                    viewModel.wipeEverything()
+                                    viewModel.wipeEverything(context)
                                 }) {
                                     Text(
                                         "Delete everything",
