@@ -123,8 +123,13 @@ class SleepTrackingService : Service() {
     private var collectionJob: Job? = null
     private var audioJob: Job? = null
 
+    @Volatile
     private var nextAlarm: Alarm? = null
+    @Volatile
     private var nextAlarmTimeMillis: Long? = null
+
+    internal val watchedNextAlarmTimeMillis: Long?
+        get() = nextAlarmTimeMillis
 
     companion object {
         const val CHANNEL_ID      = "sleep_tracking_channel"
@@ -389,6 +394,8 @@ class SleepTrackingService : Service() {
         pendingRawEpoch = null
         prevPrevStage   = null
         prevStage       = null
+        nextAlarm       = null
+        nextAlarmTimeMillis = null
 
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(
@@ -396,9 +403,21 @@ class SleepTrackingService : Service() {
         ).apply { acquire(14 * 60 * 60 * 1000L) }
 
         activeScope.launch {
-            nextAlarm = alarmRepository.getNextAlarm()
-            // Honors repeatDays: a weekday-only alarm must not be watched on the wrong day.
-            nextAlarmTimeMillis = nextAlarm?.nextTriggerMillis()
+            alarmRepository.observeAlarms().collect { alarms ->
+                val nowMillis = System.currentTimeMillis()
+                val next = alarms.filter { it.isEnabled }.minByOrNull { it.nextTriggerMillis(nowMillis) }
+                nextAlarm = next
+                // Honors repeatDays: a weekday-only alarm must not be watched on the wrong day,
+                // and mid-night alarm edits/deletes immediately update smart-wake tracking.
+                nextAlarmTimeMillis = next?.nextTriggerMillis(nowMillis)
+            }
+        }
+        activeScope.launch {
+            AlarmService.isAlarmFiring.collect { firing ->
+                if (firing) {
+                    onExternalAlarmFired()
+                }
+            }
         }
 
         // ── Audio pipeline (mic-based events + breathing) ──────────────────────
@@ -649,9 +668,11 @@ class SleepTrackingService : Service() {
     // ─── Alarm helpers ─────────────────────────────────────────────────────────
 
     private fun fireSmartAlarm() {
+        if (_trackingState.value != TrackingState.TRACKING) return
         val alarm = nextAlarm ?: return
         val scheduledTriggerMillis = nextAlarmTimeMillis ?: alarm.nextTriggerMillis()
         nextAlarmTimeMillis = null
+        nextAlarm = null
         AlarmReceiver.cancelAlarm(this, alarm.id)
         val si = Intent(this, AlarmService::class.java).apply {
             putExtra(AlarmReceiver.EXTRA_ALARM_ID,       alarm.id)
@@ -663,13 +684,24 @@ class SleepTrackingService : Service() {
             putExtra(AlarmReceiver.EXTRA_SCHEDULED_TRIGGER_MILLIS, scheduledTriggerMillis)
             putExtra(AlarmReceiver.EXTRA_FIRED_BY_SMART_WAKE, true)
         }
+        stopAndFinalizeForAlarm(startedBySmartWake = true)
         startForegroundService(si)
-        // Smart-alarm wake: no ViewModel stop path follows, so this service must finalize
-        // the session itself (same path as the notification ACTION_STOP), or the night
-        // stays isCompleted=0 with no score and only late partial recovery. Capture the
-        // handoff state before stopTracking clears it, own the final epoch here, leave
-        // foreground, and stop after finalizing on an independent scope (onDestroy
-        // cancels serviceScope).
+    }
+
+    /**
+     * Stops active tracking cleanly when a regular or snoozed alarm fires, so subsequent
+     * epochs can never re-trigger smart wake after the user snoozes or dismisses.
+     */
+    internal fun onExternalAlarmFired() {
+        if (_trackingState.value != TrackingState.TRACKING) return
+        nextAlarmTimeMillis = null
+        nextAlarm = null
+        stopAndFinalizeForAlarm(startedBySmartWake = false)
+    }
+
+    @Synchronized
+    private fun stopAndFinalizeForAlarm(startedBySmartWake: Boolean) {
+        if (_trackingState.value != TrackingState.TRACKING) return
         val sessionId = _currentSessionId.value
         val avgBrpm = _currentAvgBrpm.value
         val finalEpoch = _finalEpoch.value
@@ -686,7 +718,7 @@ class SleepTrackingService : Service() {
                             applicationContext,
                             AlarmEndedSession(
                                 sessionId = id,
-                                startedBySmartWake = false,
+                                startedBySmartWake = startedBySmartWake,
                                 endedAtMillis = System.currentTimeMillis(),
                                 avgBrpm = avgBrpm
                             )
@@ -700,7 +732,7 @@ class SleepTrackingService : Service() {
                     runCatching { AlarmEndedSessionStore.clear(applicationContext, id) }
                 }
             } catch (e: Exception) {
-                android.util.Log.e("SleepTrackingService", "Failed to finalize on smart-alarm wake", e)
+                android.util.Log.e("SleepTrackingService", "Failed to finalize on alarm fire", e)
             } finally {
                 stopSelf()
             }
@@ -781,6 +813,8 @@ class SleepTrackingService : Service() {
         pendingRawEpoch = null
         prevPrevStage   = null
         prevStage       = null
+        nextAlarm       = null
+        nextAlarmTimeMillis = null
         accelerometerCollector.stop()
         audioCollector.stop()
         sonarCollector.stop()

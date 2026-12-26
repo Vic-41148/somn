@@ -26,24 +26,37 @@ object AlarmEndedSessionStore {
     private const val KEY_SESSION_ID = "session_id"
     private const val KEY_ENDED_AT = "ended_at"
     private const val KEY_SMART_WAKE = "started_by_smart_wake"
+    private const val KEY_HAS_AVG_BRPM = "has_avg_brpm"
+    private const val KEY_AVG_BRPM = "avg_brpm"
 
     fun save(context: Context, ended: AlarmEndedSession) {
-        prefs(context).edit()
+        val editor = prefs(context).edit()
             .putLong(KEY_SESSION_ID, ended.sessionId)
             .putLong(KEY_ENDED_AT, ended.endedAtMillis)
             .putBoolean(KEY_SMART_WAKE, ended.startedBySmartWake)
-            .commit() // Synchronous: the process may be killed right after the alarm rings.
+            .putBoolean(KEY_HAS_AVG_BRPM, ended.avgBrpm != null)
+        if (ended.avgBrpm != null) {
+            editor.putFloat(KEY_AVG_BRPM, ended.avgBrpm)
+        } else {
+            editor.remove(KEY_AVG_BRPM)
+        }
+        editor.commit() // Synchronous: the process may be killed right after the alarm rings.
     }
 
     /** The saved marker for [sessionId], or null if that session was not ended by an alarm. */
     fun get(context: Context, sessionId: Long): AlarmEndedSession? {
         val p = prefs(context)
         if (p.getLong(KEY_SESSION_ID, -1L) != sessionId) return null
+        val avgBrpm = if (p.getBoolean(KEY_HAS_AVG_BRPM, false)) {
+            p.getFloat(KEY_AVG_BRPM, 0f)
+        } else {
+            null
+        }
         return AlarmEndedSession(
             sessionId = sessionId,
             startedBySmartWake = p.getBoolean(KEY_SMART_WAKE, false),
             endedAtMillis = p.getLong(KEY_ENDED_AT, System.currentTimeMillis()),
-            avgBrpm = null
+            avgBrpm = avgBrpm
         )
     }
 

@@ -255,7 +255,7 @@ class SleepTrackingViewModel @Inject constructor(
             avgBrpm = ended.avgBrpm
                 ?: session.avgBreathingRateBrpm
                 ?: SleepTrackingService.currentAvgBrpm.value,
-            isPartial = ended.startedBySmartWake
+            isPartial = false
         )
     }
 
