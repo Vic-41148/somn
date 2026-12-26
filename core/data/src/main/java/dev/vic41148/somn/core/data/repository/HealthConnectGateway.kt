@@ -65,7 +65,7 @@ class HealthConnectGatewayImpl @Inject constructor(
 ) : HealthConnectGateway {
 
     override suspend fun isAuthorized(): Boolean =
-        healthConnectRepository.getStatus() == dev.vic41148.somn.core.domain.model.HealthConnectStatus.AUTHORIZED
+        healthConnectRepository.hasWriteSleepPermission()
 
     override suspend fun syncVitals(sessionId: Long, startMillis: Long, endMillis: Long) {
         healthConnectRepository.syncVitalsForSession(
@@ -76,6 +76,7 @@ class HealthConnectGatewayImpl @Inject constructor(
     }
 
     override suspend fun readSleepWindows(startMillis: Long, endMillis: Long): List<ExistingSleepWindow> {
+        if (!healthConnectRepository.hasReadSleepPermission()) return emptyList()
         val records = healthConnectManager.readRecords(
             SleepSessionRecord::class,
             Instant.ofEpochMilli(startMillis),

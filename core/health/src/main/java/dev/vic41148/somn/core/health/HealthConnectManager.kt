@@ -27,7 +27,7 @@ import kotlin.reflect.KClass
  * "core:health is a pure adapter" architecture decision, no Room/domain knowledge here.
  */
 @Singleton
-class HealthConnectManager @Inject constructor(
+open class HealthConnectManager @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
     companion object {
@@ -51,7 +51,7 @@ class HealthConnectManager @Inject constructor(
     }
 
     /** True when the Health Connect provider (platform-builtin on 14+, or the standalone app pre-14) is installed. */
-    fun isAvailable(): Boolean =
+    open fun isAvailable(): Boolean =
         HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE
 
     private fun clientOrNull(): HealthConnectClient? =
@@ -62,38 +62,43 @@ class HealthConnectManager @Inject constructor(
      * a stale "was granted once" flag, the user can revoke Health Connect access at any time from
      * system settings, entirely outside Somn's control.
      */
-    suspend fun hasAllPermissions(): Boolean {
-        val client = clientOrNull() ?: return false
-        val granted = client.permissionController.getGrantedPermissions()
-        return granted.containsAll(ALL_PERMISSIONS)
+    open suspend fun getGrantedPermissions(): Set<String> {
+        val client = clientOrNull() ?: return emptySet()
+        return runCatching { client.permissionController.getGrantedPermissions() }.getOrDefault(emptySet())
     }
 
-    suspend fun hasWritePermission(): Boolean {
-        val client = clientOrNull() ?: return false
-        return client.permissionController.getGrantedPermissions().containsAll(WRITE_PERMISSIONS)
-    }
+    open suspend fun hasReadPermission(recordType: KClass<out Record>): Boolean =
+        HealthPermission.getReadPermission(recordType) in getGrantedPermissions()
+
+    open suspend fun hasAllPermissions(): Boolean =
+        getGrantedPermissions().containsAll(ALL_PERMISSIONS)
+
+    open suspend fun hasWritePermission(): Boolean =
+        getGrantedPermissions().containsAll(WRITE_PERMISSIONS)
 
     /** [ActivityResultContract] for the Health Connect permission request flow, hosted from a Composable/Activity. */
     fun requestPermissionsContract() = PermissionController.createRequestPermissionResultContract()
 
-    suspend fun <T : Record> readRecords(recordType: KClass<T>, start: Instant, end: Instant): List<T> {
+    open suspend fun <T : Record> readRecords(recordType: KClass<T>, start: Instant, end: Instant): List<T> {
         val client = clientOrNull() ?: return emptyList()
-        return client.readRecords(
-            ReadRecordsRequest(recordType = recordType, timeRangeFilter = TimeRangeFilter.between(start, end))
-        ).records
+        return collectAllPages { token ->
+            val response = client.readRecords(
+                ReadRecordsRequest(
+                    recordType = recordType,
+                    timeRangeFilter = TimeRangeFilter.between(start, end),
+                    pageToken = token
+                )
+            )
+            response.records to response.pageToken
+        }
     }
 
     /**
      * R6: total steps any source recorded in [start, end), Health Connect stores steps as
      * per-interval records, so the day's total is the sum of each interval's count.
      */
-    suspend fun readSteps(start: Instant, end: Instant): Int {
-        val client = clientOrNull() ?: return 0
-        val records = client.readRecords(
-            ReadRecordsRequest(recordType = StepsRecord::class, timeRangeFilter = TimeRangeFilter.between(start, end))
-        ).records
-        return records.sumOf { it.count.toInt() }
-    }
+    open suspend fun readSteps(start: Instant, end: Instant): Int =
+        readRecords(StepsRecord::class, start, end).sumOf { it.count.toInt() }
 
     /**
      * R6: active minutes in [start, end) from exercise sessions that started in the window.
@@ -101,14 +106,10 @@ class HealthConnectManager @Inject constructor(
      * the alpha-status aggregate-metric API entirely, only sessions begun inside the window
      * count, so a session straddling midnight cannot double-count into two days.
      */
-    suspend fun readActiveMinutes(start: Instant, end: Instant): Int {
-        val client = clientOrNull() ?: return 0
-        val records = client.readRecords(
-            ReadRecordsRequest(recordType = ExerciseSessionRecord::class, timeRangeFilter = TimeRangeFilter.between(start, end))
-        ).records
-        return records.filter { it.startTime >= start && it.startTime < end }
+    open suspend fun readActiveMinutes(start: Instant, end: Instant): Int =
+        readRecords(ExerciseSessionRecord::class, start, end)
+            .filter { it.startTime >= start && it.startTime < end }
             .sumOf { java.time.Duration.between(it.startTime, it.endTime).toMinutes().coerceAtLeast(0L).toInt() }
-    }
 
     /** Returns the Health Connect-assigned record IDs of the inserted records, in the same order. */
     suspend fun insertRecords(records: List<Record>): List<String> {
@@ -116,8 +117,26 @@ class HealthConnectManager @Inject constructor(
         return client.insertRecords(records).recordIdsList
     }
 
-    suspend fun deleteRecord(recordType: KClass<out Record>, recordId: String) {
+    open suspend fun deleteRecord(recordType: KClass<out Record>, recordId: String) {
         val client = clientOrNull() ?: return
         client.deleteRecords(recordType = recordType, recordIdsList = listOf(recordId), clientRecordIdsList = emptyList())
     }
+}
+
+/**
+ * Exhaustively follows [pageToken] across Health Connect record pages (F-44), stopping if
+ * the provider returns null, empty, or an already-seen token.
+ */
+internal suspend fun <T : Any> collectAllPages(
+    fetchPage: suspend (pageToken: String?) -> Pair<List<T>, String?>
+): List<T> {
+    val all = mutableListOf<T>()
+    var token: String? = null
+    val seenTokens = mutableSetOf<String>()
+    do {
+        val (records, nextToken) = fetchPage(token)
+        all += records
+        token = nextToken?.takeIf { it.isNotEmpty() && seenTokens.add(it) }
+    } while (token != null)
+    return all
 }

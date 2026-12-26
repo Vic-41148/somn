@@ -1,5 +1,6 @@
 package dev.vic41148.somn.core.data.repository
 
+import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.room.withTransaction
 import dev.vic41148.somn.core.data.database.SleepDatabase
 import dev.vic41148.somn.core.data.database.dao.SleepEpochDao
@@ -19,6 +20,7 @@ import dev.vic41148.somn.core.domain.model.SessionType
 import dev.vic41148.somn.core.domain.model.AudioEvent
 import dev.vic41148.somn.core.domain.model.AudioEventType
 import dev.vic41148.somn.core.domain.model.ExternalVitalsSnapshot
+import dev.vic41148.somn.core.health.HealthConnectManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -35,6 +37,13 @@ class SleepRepository @Inject constructor(
     private val audioEventDao: AudioEventDao,
     private val externalVitalsDao: ExternalVitalsDao
 ) {
+
+    private var healthConnectManager: HealthConnectManager? = null
+
+    @Inject
+    internal fun injectHealthConnectManager(manager: HealthConnectManager) {
+        healthConnectManager = manager
+    }
 
     /**
      * Runs [block] in a single Room transaction: a mid-import crash rolls everything back
@@ -122,6 +131,16 @@ class SleepRepository @Inject constructor(
         // AudioEventEntity has no FK/cascade to sleep_sessions (unlike SleepEpochEntity, which
         // does), so without this the audio_events rows for a deleted session were orphaned in
         // the DB forever, clip files got cleaned up above, but the rows themselves never did.
+        session.healthConnectRecordId?.let { recordId ->
+            val manager = healthConnectManager
+            if (manager != null && runCatching { manager.hasWritePermission() }.getOrDefault(false)) {
+                runCatching {
+                    manager.deleteRecord(SleepSessionRecord::class, recordId)
+                }.onFailure { e ->
+                    android.util.Log.w("SleepRepository", "Failed to delete Health Connect record $recordId", e)
+                }
+            }
+        }
         audioEventDao.deleteBySession(session.id)
         sessionDao.delete(session.toEntity())
         WidgetRefresher.notifyAll()

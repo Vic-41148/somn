@@ -1029,6 +1029,16 @@ fun SettingsScreen(
 
             // Health Connect (HEALTH-01..04)
             if (showHealth) SettingSection(title = "Health Connect") {
+                    val lifecycleOwner = LocalLifecycleOwner.current
+                    DisposableEffect(lifecycleOwner) {
+                        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                                viewModel.refreshHealthConnectStatus()
+                            }
+                        }
+                        lifecycleOwner.lifecycle.addObserver(observer)
+                        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                    }
                     val healthConnectContract = remember(viewModel) { viewModel.healthConnectPermissionsContract() }
                     val permissionLauncher = rememberLauncherForActivityResult(
                         contract = healthConnectContract
