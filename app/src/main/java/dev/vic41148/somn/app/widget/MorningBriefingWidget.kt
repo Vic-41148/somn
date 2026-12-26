@@ -63,12 +63,10 @@ class MorningBriefingWidget : AppWidgetProvider() {
         val localized = context.withAppLocale()
         run {
             val views = RemoteViews(context.packageName, R.layout.widget_morning_briefing)
-            val launch = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP
-            }
-            val pending = PendingIntent.getActivity(context, appWidgetId, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            views.setOnClickPendingIntent(R.id.widget_morning_briefing_root, pending)
+            views.setOnClickPendingIntent(
+                R.id.widget_morning_briefing_root,
+                widgetMainLaunchPendingIntent(context, appWidgetId)
+            )
 
             try {
                 val entryPoint = EntryPointAccessors.fromApplication(

@@ -13,6 +13,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.appcompat.app.AppCompatActivity
@@ -38,6 +40,10 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var hapticsManager: HapticsManager
     @Inject lateinit var updateIntegrations: Set<@JvmSuppressWildcards UpdateIntegration>
 
+    // Observable Intent state so warm taps via onNewIntent trigger Compose navigation
+    // effects in SleepNavGraph rather than reading an unobservable Activity.getIntent() (F-46).
+    private var latestIntent by mutableStateOf<Intent?>(null)
+
     override fun onResume() {
         super.onResume()
         // REL-03: OEM power-management layers can silently revoke this exemption after an
@@ -52,11 +58,13 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        latestIntent = intent
         dev.vic41148.somn.feature.alarm.captcha.tasks.NfcAlarmDispatch.handleIntent(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        latestIntent = intent
         enableEdgeToEdge()
         setContent {
             val useDynamicColor by preferencesRepository.useDynamicColor
@@ -77,9 +85,10 @@ class MainActivity : AppCompatActivity() {
 
                 // Widget tap-through must not auto-start before onboarding: HomeScreen never
                 // shows until then, and a stale extra would fire days later on first Home.
-                LaunchedEffect(isOnboardingCompleted) {
+                LaunchedEffect(isOnboardingCompleted, latestIntent) {
                     if (isOnboardingCompleted == false) {
                         intent.removeExtra(SleepTrackingService.EXTRA_START_TRACKING)
+                        latestIntent?.removeExtra(SleepTrackingService.EXTRA_START_TRACKING)
                     }
                 }
 
@@ -105,7 +114,8 @@ class MainActivity : AppCompatActivity() {
                                     SleepNavGraph(
                                         isOnboardingCompleted = isOnboardingCompleted ?: false,
                                         updateIntegrations = updateIntegrations,
-                                        dockBubbleOnPress = dockBubbleOnPress
+                                        dockBubbleOnPress = dockBubbleOnPress,
+                                        launchIntent = latestIntent
                                     )
                                     // Inside the lock gate (F-H5): the restore prompt must
                                     // not render or accept taps before authentication.

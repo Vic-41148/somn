@@ -124,14 +124,10 @@ class DailyStatsWidget : AppWidgetProvider() {
                 views.setTextViewText(R.id.widget_daily_legend, "")
             }
 
-            val launch = Intent(context, MainActivity::class.java)
-            val pending = PendingIntent.getActivity(
-                context,
-                10,
-                launch,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            views.setOnClickPendingIntent(
+                R.id.widget_daily_root,
+                widgetMainLaunchPendingIntent(context, 10)
             )
-            views.setOnClickPendingIntent(R.id.widget_daily_root, pending)
 
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }

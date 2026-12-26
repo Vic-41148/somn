@@ -115,14 +115,10 @@ class WeeklyStatsWidget : AppWidgetProvider() {
                 views.setTextViewText(R.id.widget_weekly_best, "")
             }
 
-            val launch = Intent(context, MainActivity::class.java)
-            val pending = PendingIntent.getActivity(
-                context,
-                11,
-                launch,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            views.setOnClickPendingIntent(
+                R.id.widget_weekly_root,
+                widgetMainLaunchPendingIntent(context, 11)
             )
-            views.setOnClickPendingIntent(R.id.widget_weekly_root, pending)
 
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }

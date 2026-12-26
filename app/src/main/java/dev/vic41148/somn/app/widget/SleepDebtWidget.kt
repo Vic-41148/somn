@@ -100,14 +100,10 @@ class SleepDebtWidget : AppWidgetProvider() {
                 )
             }
 
-            val launch = Intent(context, MainActivity::class.java)
-            val pending = PendingIntent.getActivity(
-                context,
-                12,
-                launch,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            views.setOnClickPendingIntent(
+                R.id.widget_debt_root,
+                widgetMainLaunchPendingIntent(context, 12)
             )
-            views.setOnClickPendingIntent(R.id.widget_debt_root, pending)
 
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }

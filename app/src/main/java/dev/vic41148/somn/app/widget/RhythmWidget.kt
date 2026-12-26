@@ -117,14 +117,10 @@ class RhythmWidget : AppWidgetProvider() {
                 )
             }
 
-            val launch = Intent(context, MainActivity::class.java)
-            val pending = PendingIntent.getActivity(
-                context,
-                14,
-                launch,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            views.setOnClickPendingIntent(
+                R.id.widget_rhythm_root,
+                widgetMainLaunchPendingIntent(context, 14)
             )
-            views.setOnClickPendingIntent(R.id.widget_rhythm_root, pending)
 
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }

@@ -110,14 +110,10 @@ class AlarmGlanceWidget : AppWidgetProvider() {
                 )
             }
 
-            val launch = Intent(context, MainActivity::class.java)
-            val pending = PendingIntent.getActivity(
-                context,
-                13,
-                launch,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            views.setOnClickPendingIntent(
+                R.id.widget_alarm_root,
+                widgetMainLaunchPendingIntent(context, 13)
             )
-            views.setOnClickPendingIntent(R.id.widget_alarm_root, pending)
 
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }

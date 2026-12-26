@@ -77,21 +77,15 @@ class TrackingToggleWidget : AppWidgetProvider() {
             localized.getString(if (tracking) R.string.widget_toggle_live_hint else R.string.widget_toggle_hint_idle)
         )
 
-        val launch = Intent(context, MainActivity::class.java).apply {
+        // Distinct request codes per state: same component + same code would recycle
+        // the stale extra and auto-start (or skip) on the wrong tap.
+        val pending = widgetMainLaunchPendingIntent(context, if (tracking) 1 else 0) {
             if (tracking) {
                 putExtra(SleepTrackingService.EXTRA_OPEN_TRACKING, true)
             } else {
                 putExtra(SleepTrackingService.EXTRA_START_TRACKING, true)
             }
         }
-        // Distinct request codes per state: same component + same code would recycle
-        // the stale extra and auto-start (or skip) on the wrong tap.
-        val pending = PendingIntent.getActivity(
-            context,
-            if (tracking) 1 else 0,
-            launch,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
         views.setOnClickPendingIntent(R.id.widget_toggle_root, pending)
 
         appWidgetManager.updateAppWidget(appWidgetId, views)
