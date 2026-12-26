@@ -29,6 +29,12 @@ android {
         compose = true
     }
 
+    testOptions {
+        // Robolectric tests resolve this module's strings (import warnings), so the
+        // merged resources must be on the unit-test classpath.
+        unitTests.isIncludeAndroidResources = true
+    }
+
     flavorDimensions += "channel"
     productFlavors {
         create("standalone") {

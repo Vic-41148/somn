@@ -1,6 +1,7 @@
 package dev.vic41148.somn.core.domain.usecase
 
 import dev.vic41148.somn.core.domain.model.ImportResult
+import dev.vic41148.somn.core.domain.model.ImportWarning
 import dev.vic41148.somn.core.domain.model.SessionType
 import dev.vic41148.somn.core.domain.model.SleepSession
 import java.text.ParseException
@@ -32,15 +33,15 @@ class ImportSleepAsAndroidUseCase {
     operator fun invoke(csv: String): ImportResult {
         val cleaned = csv.removePrefix("\uFEFF")
         if (cleaned.isBlank()) {
-            return ImportResult(emptyList(), 0, listOf("File is empty."))
+            return ImportResult(emptyList(), 0, listOf(ImportWarning.EmptyFile))
         }
 
         val firstPhysicalLine = cleaned.lineSequence().firstOrNull { it.isNotBlank() }
-            ?: return ImportResult(emptyList(), 0, listOf("File is empty."))
+            ?: return ImportResult(emptyList(), 0, listOf(ImportWarning.EmptyFile))
         val delimiter = if (firstPhysicalLine.count { it == ';' } >= firstPhysicalLine.count { it == ',' }) ';' else ','
         val records = splitRecords(cleaned, delimiter)
         if (records.isEmpty()) {
-            return ImportResult(emptyList(), 0, listOf("File is empty."))
+            return ImportResult(emptyList(), 0, listOf(ImportWarning.EmptyFile))
         }
 
         val header = records.first().map { it.trim().lowercase(Locale.US) }
@@ -58,18 +59,14 @@ class ImportSleepAsAndroidUseCase {
             return ImportResult(
                 emptyList(),
                 records.size - 1,
-                listOf(
-                    "Couldn't find 'From'/'To' columns in the header. This doesn't look like a " +
-                        "Sleep as Android sleep-export.csv, or its format has changed since this " +
-                        "importer was written."
-                )
+                listOf(ImportWarning.MissingFromToColumns)
             )
         }
 
         val sessions = mutableListOf<SleepSession>()
         var skipped = 0
         var repeatedHeaderRows = 0
-        val warnings = mutableListOf<String>()
+        val warnings = mutableListOf<ImportWarning>()
 
         for ((rowNumber, cols) in records.drop(1).withIndex()) {
 
@@ -94,7 +91,7 @@ class ImportSleepAsAndroidUseCase {
             if (from == null || to == null || to <= from) {
                 skipped++
                 if (warnings.size < MAX_WARNINGS) {
-                    warnings.add("Row ${rowNumber + 2}: unparseable or invalid From/To timestamps, skipped.")
+                    warnings.add(ImportWarning.UnparseableRow(rowNumber + 2))
                 }
                 continue
             }
@@ -150,10 +147,10 @@ class ImportSleepAsAndroidUseCase {
         }
 
         if (repeatedHeaderRows > 0) {
-            warnings.add("Ignored $repeatedHeaderRows repeated header row(s) embedded in the file (normal for Sleep as Android exports).")
+            warnings.add(ImportWarning.RepeatedHeaderRows(repeatedHeaderRows))
         }
         if (skipped > 0) {
-            warnings.add(0, "$skipped row(s) could not be imported (see below).")
+            warnings.add(0, ImportWarning.SkippedRows(skipped))
         }
 
         return ImportResult(sessions, skipped, warnings)

@@ -47,6 +47,7 @@ the tag — keep section headers unique and tag-containing (for example
 - **Internal only:** exact-alarm permissions are now declared once, in the alarm feature, with the pre-Android-13 permission capped at API 32 (no user-facing change).
 - **Morning Briefing widget now matches Home.** The widget loads the same sleep debt and wearable vitals as Home, so its readiness insight no longer disagrees when debt or last night's vitals are poor.
 - **Health Connect says when it needs an update.** Settings now tell apart an outdated Health Connect provider from a missing one, and offer an update button, instead of claiming Health Connect is not installed.
+- **Sleep as Android import warnings are now visible.** Importing a file that is not a Sleep as Android export, or rows that cannot be read, now lists each problem in a dialog instead of only counting skipped rows in a snackbar.
 
 ## Somn v0.2.4 — bugfix release
 

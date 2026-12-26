@@ -1,6 +1,7 @@
 package dev.vic41148.somn.core.domain.usecase
 
 import com.google.common.truth.Truth.assertThat
+import dev.vic41148.somn.core.domain.model.ImportWarning
 import dev.vic41148.somn.core.domain.model.SessionType
 import org.junit.Test
 import java.text.SimpleDateFormat
@@ -24,7 +25,7 @@ class ImportSleepAsAndroidUseCaseTest {
 
         assertThat(result.sessions).isEmpty()
         assertThat(result.skippedRowCount).isEqualTo(0)
-        assertThat(result.warnings).contains("File is empty.")
+        assertThat(result.warnings).contains(ImportWarning.EmptyFile)
     }
 
     @Test
@@ -39,7 +40,7 @@ class ImportSleepAsAndroidUseCaseTest {
 
         assertThat(result.sessions).isEmpty()
         assertThat(result.skippedRowCount).isEqualTo(2)
-        assertThat(result.warnings.any { it.contains("From") }).isTrue()
+        assertThat(result.warnings).contains(ImportWarning.MissingFromToColumns)
     }
 
     @Test
@@ -129,7 +130,7 @@ class ImportSleepAsAndroidUseCaseTest {
 
         assertThat(result.sessions).isEmpty()
         assertThat(result.skippedRowCount).isEqualTo(1)
-        assertThat(result.warnings.any { it.contains("Row 2") }).isTrue()
+        assertThat(result.warnings).contains(ImportWarning.UnparseableRow(2))
     }
 
     @Test
@@ -192,7 +193,7 @@ class ImportSleepAsAndroidUseCaseTest {
 
         assertThat(result.sessions).hasSize(2)
         assertThat(result.skippedRowCount).isEqualTo(0)
-        assertThat(result.warnings.any { it.contains("repeated header") }).isTrue()
+        assertThat(result.warnings.any { it is ImportWarning.RepeatedHeaderRows && it.count == 1 }).isTrue()
     }
 
     // ---- Real-world validation (Task 13) ----
@@ -219,7 +220,7 @@ class ImportSleepAsAndroidUseCaseTest {
 
         assertThat(result.sessions).hasSize(2)
         assertThat(result.skippedRowCount).isEqualTo(0)
-        assertThat(result.warnings.any { it.contains("repeated header") }).isTrue()
+        assertThat(result.warnings.any { it is ImportWarning.RepeatedHeaderRows && it.count == 1 }).isTrue()
 
         val first = result.sessions.first()
         // No literal quote characters leaking into parsed values, the bug this fix targets.
@@ -284,7 +285,7 @@ class ImportSleepAsAndroidUseCaseTest {
         assertThat(result.sessions).hasSize(2)
         assertThat(result.skippedRowCount).isEqualTo(1)
         assertThat(result.importedCount).isEqualTo(2)
-        assertThat(result.warnings.first()).contains("1 row(s)")
+        assertThat(result.warnings.first()).isEqualTo(ImportWarning.SkippedRows(1))
     }
 
     @Test

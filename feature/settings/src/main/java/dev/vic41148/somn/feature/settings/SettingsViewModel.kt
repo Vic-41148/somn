@@ -7,6 +7,7 @@ import dev.vic41148.somn.core.data.repository.HealthConnectRepository
 import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.domain.model.BiologicalSex
 import dev.vic41148.somn.core.domain.model.HealthConnectStatus
+import dev.vic41148.somn.core.domain.model.ImportWarning
 import dev.vic41148.somn.core.domain.model.HemisphereOverride
 import dev.vic41148.somn.core.domain.model.LifeStage
 import dev.vic41148.somn.core.domain.model.ThemeMode
@@ -1099,6 +1100,14 @@ class SettingsViewModel @Inject constructor(
     private val _importStatus = MutableStateFlow<String?>(null)
     val importStatus: StateFlow<String?> = _importStatus.asStateFlow()
 
+    /** Localized importer warnings (F-R9), shown in a dialog until dismissed. */
+    private val _importWarnings = MutableStateFlow<List<String>>(emptyList())
+    val importWarnings: StateFlow<List<String>> = _importWarnings.asStateFlow()
+
+    fun clearImportWarnings() {
+        _importWarnings.value = emptyList()
+    }
+
     /** DATA-01: full-fidelity JSON alongside the existing flat CSV, written to a user-picked file. */
     fun exportAllDataZipTo(context: Context, uri: android.net.Uri) {
         viewModelScope.launch {
@@ -1150,6 +1159,9 @@ class SettingsViewModel @Inject constructor(
                         ?: return@withContext "Import failed: couldn't read the selected file."
 
                     val result = importSleepAsAndroid(csv)
+                    _importWarnings.value = result.warnings.map { warning ->
+                        warning.localizedImportWarning(context)
+                    }
 
                     // Score imported sessions with current user profile context (F-35);
                     // existing sessions already in the DB stay untouched.
@@ -1316,6 +1328,19 @@ class SettingsViewModel @Inject constructor(
             _settings.value = _settings.value.copy(healthConnectStatus = status)
         }
     }
+}
+
+/** F-R9: importer warning kinds become localized sentences here, at the UI layer. */
+private fun ImportWarning.localizedImportWarning(context: Context): String = when (this) {
+    ImportWarning.EmptyFile -> context.getString(R.string.import_warning_empty_file)
+    ImportWarning.MissingFromToColumns ->
+        context.getString(R.string.import_warning_missing_columns)
+    is ImportWarning.SkippedRows ->
+        context.getString(R.string.import_warning_skipped_rows, count)
+    is ImportWarning.UnparseableRow ->
+        context.getString(R.string.import_warning_unparseable_row, rowNumber)
+    is ImportWarning.RepeatedHeaderRows ->
+        context.getString(R.string.import_warning_repeated_headers, count)
 }
 
 /**

@@ -86,4 +86,11 @@
     <string name="allow_sleep_detail_screenshots_description">Выключено — снимки экрана и запись экрана на экране деталей сна запрещены, а его миниатюра в переключателе приложений скрыта, чтобы аудиозаписи сна оставались приватными. Экран резервных копий всегда остаётся заблокированным.</string>
     <string name="health_connect_update_required">Health Connect нужно обновить</string>
     <string name="health_connect_update_required_action">Обновить Health Connect</string>
+    <string name="import_warning_empty_file">Файл пустой.</string>
+    <string name="import_warning_missing_columns">Не найдены столбцы \'From\'/\'To\' в заголовке. Похоже, это не файл sleep-export.csv из Sleep as Android, или его формат изменился с момента написания импорта.</string>
+    <string name="import_warning_skipped_rows">Не удалось импортировать строк: %1$d (см. ниже).</string>
+    <string name="import_warning_unparseable_row">Строка %1$d: не удалось разобрать даты From/To, строка пропущена.</string>
+    <string name="import_warning_repeated_headers">Пропущено повторяющихся строк заголовка в файле: %1$d (это нормально для экспортов Sleep as Android).</string>
+    <string name="import_warnings_title">Предупреждения импорта</string>
+    <string name="import_warnings_ok">Готово</string>
 </resources>
