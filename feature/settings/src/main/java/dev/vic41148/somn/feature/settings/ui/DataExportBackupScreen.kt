@@ -92,7 +92,7 @@ fun DataExportBackupScreen(
     // F-R2: where the pre-restore safety copy goes when no backup folder is usable.
     val safetyCopyLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
-    ) { uri -> if (uri != null) viewModel.onSafetyCopyDestinationChosen(uri) }
+    ) { uri -> if (uri != null) viewModel.onSafetyCopyDestinationChosen(uri, context) }
 
     Scaffold(
         topBar = {
@@ -186,6 +186,49 @@ fun DataExportBackupScreen(
                             "not delete it. Move or delete it yourself if you do not need it.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                // 1.12: automatic backups used to fail silently - a revoked folder grant
+                // looked exactly like a healthy backup. Say when the last one landed,
+                // and when the streak is broken say so with the last error attached.
+                val formattedLastBackup = remember(settings.lastBackupSuccessMillis) {
+                    settings.lastBackupSuccessMillis?.let { millis ->
+                        java.time.format.DateTimeFormatter
+                            .ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM)
+                            .format(
+                                java.time.Instant.ofEpochMilli(millis)
+                                    .atZone(java.time.ZoneId.systemDefault())
+                            )
+                    }
+                }
+                if (formattedLastBackup != null) {
+                    Text(
+                        text = stringResource(
+                            dev.vic41148.somn.feature.settings.R.string.last_backup_success,
+                            formattedLastBackup
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                if (settings.lastBackupError != null && settings.consecutiveBackupFailures > 0) {
+                    Text(
+                        text = stringResource(
+                            dev.vic41148.somn.feature.settings.R.string.last_backup_error,
+                            settings.consecutiveBackupFailures,
+                            settings.lastBackupError ?: ""
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                } else if (settings.lastBackupSuccessMillis == null && settings.backupUri != null) {
+                    Text(
+                        text = stringResource(dev.vic41148.somn.feature.settings.R.string.last_backup_never),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 4.dp)
                     )
                 }
@@ -407,7 +450,7 @@ fun DataExportBackupScreen(
                         },
                         confirmButton = {
                             TextButton(onClick = {
-                                viewModel.restoreDatabase(uri, passphrase.ifBlank { null })
+                                viewModel.restoreDatabase(uri, passphrase.ifBlank { null }, context = context)
                                 pendingRestoreUriString = null
                             }) { Text("Restore") }
                         },

@@ -47,6 +47,26 @@ open class HealthConnectManager @Inject constructor(
             HealthPermission.getWritePermission(SleepSessionRecord::class)
         )
 
+        /**
+         * 3.4 (#114 PR A): sleep sync needs only sleep read+write. Requesting the
+         * whole bundle up front made granting wearable vitals the price of syncing
+         * sleep, so the sets split here and each group is asked for separately.
+         */
+        val REQUIRED_PERMISSIONS: Set<String> = setOf(
+            HealthPermission.getReadPermission(SleepSessionRecord::class),
+            HealthPermission.getWritePermission(SleepSessionRecord::class)
+        )
+
+        /** Optional extras - wearable vitals and activity - never required for sleep sync. */
+        val OPTIONAL_VITALS_PERMISSIONS: Set<String> = setOf(
+            HealthPermission.getReadPermission(HeartRateRecord::class),
+            HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class),
+            HealthPermission.getReadPermission(OxygenSaturationRecord::class),
+            HealthPermission.getReadPermission(SkinTemperatureRecord::class),
+            HealthPermission.getReadPermission(StepsRecord::class),
+            HealthPermission.getReadPermission(ExerciseSessionRecord::class)
+        )
+
         val ALL_PERMISSIONS: Set<String> = READ_PERMISSIONS + WRITE_PERMISSIONS
     }
 
@@ -75,6 +95,14 @@ open class HealthConnectManager @Inject constructor(
 
     open suspend fun hasAllPermissions(): Boolean =
         getGrantedPermissions().containsAll(ALL_PERMISSIONS)
+
+    /** 3.4: sleep read+write granted - sleep sync is fully authorized without vitals. */
+    open suspend fun hasRequiredPermissions(): Boolean =
+        getGrantedPermissions().containsAll(REQUIRED_PERMISSIONS)
+
+    /** 3.4: every optional vitals/activity read granted. */
+    open suspend fun hasOptionalVitalsPermissions(): Boolean =
+        getGrantedPermissions().containsAll(OPTIONAL_VITALS_PERMISSIONS)
 
     open suspend fun hasWritePermission(): Boolean =
         getGrantedPermissions().containsAll(WRITE_PERMISSIONS)

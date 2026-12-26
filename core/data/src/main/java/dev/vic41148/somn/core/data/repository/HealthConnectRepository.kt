@@ -33,11 +33,15 @@ class HealthConnectRepository @Inject constructor(
     private val sleepRepository: SleepRepository
 ) {
 
-    /** HEALTH-03: re-checked live on every call, never trust a cached "was connected" flag. */
+    /**
+     * HEALTH-03: re-checked live on every call, never trust a cached "was connected" flag.
+     * 3.4: AUTHORIZED means the required sleep permissions are granted; refusing the
+     * optional vitals grant no longer reads as disconnected.
+     */
     suspend fun getStatus(): HealthConnectStatus =
         when (healthConnectManager.availability()) {
             HealthConnectAvailability.AVAILABLE ->
-                if (healthConnectManager.hasAllPermissions()) {
+                if (healthConnectManager.hasRequiredPermissions()) {
                     HealthConnectStatus.AUTHORIZED
                 } else {
                     HealthConnectStatus.NOT_AUTHORIZED
@@ -52,8 +56,18 @@ class HealthConnectRepository @Inject constructor(
     suspend fun hasReadSleepPermission(): Boolean =
         healthConnectManager.isAvailable() && healthConnectManager.hasReadPermission(SleepSessionRecord::class)
 
-    /** Permission set the settings UI's launcher requests via [permissionsContract]. */
-    val requiredPermissions: Set<String> get() = HealthConnectManager.ALL_PERMISSIONS
+    suspend fun hasRequiredPermissions(): Boolean =
+        healthConnectManager.isAvailable() && healthConnectManager.hasRequiredPermissions()
+
+    suspend fun hasOptionalVitalsPermissions(): Boolean =
+        healthConnectManager.isAvailable() && healthConnectManager.hasOptionalVitalsPermissions()
+
+    /** Permission set the settings UI requests first: sleep only (3.4). */
+    val requiredPermissions: Set<String> get() = HealthConnectManager.REQUIRED_PERMISSIONS
+
+    /** Optional vitals/activity set requested only when the user opts in (3.4). */
+    val optionalVitalsPermissions: Set<String>
+        get() = HealthConnectManager.OPTIONAL_VITALS_PERMISSIONS
 
     /**
      * R6: prior-day movement for the readiness "Yesterday's activity" contributor.

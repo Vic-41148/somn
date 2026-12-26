@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.vic41148.somn.core.data.backup.BackupStatus
 import dev.vic41148.somn.core.data.widget.WidgetRefresher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -168,6 +169,11 @@ class SomnPreferencesRepository @Inject constructor(
         val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
         /** Opt-in screenshots on Session Detail, off by default so sleep-talk clips stay private. */
         val ALLOW_SLEEP_DETAIL_SCREENSHOTS = booleanPreferencesKey("allow_sleep_detail_screenshots")
+        /** 1.12: last automatic-backup story, written only by BackupRepository's choke point. */
+        val LAST_BACKUP_SUCCESS_MILLIS = longPreferencesKey("last_backup_success_millis")
+        val LAST_BACKUP_ERROR = stringPreferencesKey("last_backup_error")
+        val CONSECUTIVE_BACKUP_FAILURES = intPreferencesKey("consecutive_backup_failures")
+        val LAST_BACKUP_FAILURE_ALERT_MILLIS = longPreferencesKey("last_backup_failure_alert_millis")
     }
 
     val trackingMode: Flow<dev.vic41148.somn.core.domain.model.TrackingMode> = context.dataStore.data
@@ -794,6 +800,56 @@ class SomnPreferencesRepository @Inject constructor(
 
     suspend fun updateAllowSleepDetailScreenshots(enabled: Boolean) {
         context.dataStore.edit { it[PreferencesKeys.ALLOW_SLEEP_DETAIL_SCREENSHOTS] = enabled }
+    }
+
+    // ---- Last automatic-backup status (1.12) ----
+
+    val lastBackupSuccessMillis: Flow<Long?> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { it[PreferencesKeys.LAST_BACKUP_SUCCESS_MILLIS] }
+
+    val lastBackupError: Flow<String?> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { it[PreferencesKeys.LAST_BACKUP_ERROR] }
+
+    val consecutiveBackupFailures: Flow<Int> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { it[PreferencesKeys.CONSECUTIVE_BACKUP_FAILURES] ?: 0 }
+
+    /** One-shot read for BackupRepository's status transition; never throws on IO error. */
+    suspend fun getBackupStatus(): BackupStatus {
+        val prefs = context.dataStore.data
+            .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+            .first()
+        return BackupStatus(
+            lastSuccessMillis = prefs[PreferencesKeys.LAST_BACKUP_SUCCESS_MILLIS],
+            lastError = prefs[PreferencesKeys.LAST_BACKUP_ERROR],
+            consecutiveFailures = prefs[PreferencesKeys.CONSECUTIVE_BACKUP_FAILURES] ?: 0,
+            lastFailureAlertMillis = prefs[PreferencesKeys.LAST_BACKUP_FAILURE_ALERT_MILLIS]
+        )
+    }
+
+    /** Writes the whole status in one edit so readers never see a torn state. */
+    suspend fun recordBackupStatus(status: BackupStatus) {
+        context.dataStore.edit { prefs ->
+            if (status.lastSuccessMillis == null) {
+                prefs.remove(PreferencesKeys.LAST_BACKUP_SUCCESS_MILLIS)
+            } else {
+                prefs[PreferencesKeys.LAST_BACKUP_SUCCESS_MILLIS] = status.lastSuccessMillis
+            }
+            if (status.lastError == null) {
+                prefs.remove(PreferencesKeys.LAST_BACKUP_ERROR)
+            } else {
+                prefs[PreferencesKeys.LAST_BACKUP_ERROR] = status.lastError
+            }
+            prefs[PreferencesKeys.CONSECUTIVE_BACKUP_FAILURES] = status.consecutiveFailures
+            if (status.lastFailureAlertMillis == null) {
+                prefs.remove(PreferencesKeys.LAST_BACKUP_FAILURE_ALERT_MILLIS)
+            } else {
+                prefs[PreferencesKeys.LAST_BACKUP_FAILURE_ALERT_MILLIS] =
+                    status.lastFailureAlertMillis
+            }
+        }
     }
 
     private fun encodeStagedRelease(r: dev.vic41148.somn.core.domain.model.StagedRelease): String {

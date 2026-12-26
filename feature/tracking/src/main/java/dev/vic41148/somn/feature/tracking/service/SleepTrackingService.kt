@@ -34,6 +34,7 @@ import dev.vic41148.somn.core.domain.usecase.SmartAlarmUseCase
 import dev.vic41148.somn.feature.alarm.receiver.AlarmReceiver
 import dev.vic41148.somn.feature.alarm.service.AlarmService
 import dev.vic41148.somn.core.audio.sensor.AccelerometerCollector
+import dev.vic41148.somn.core.audio.sensor.overlapsMotionSpike
 import dagger.hilt.android.AndroidEntryPoint
 import dev.vic41148.somn.feature.tracking.buildCompletedSession
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -45,6 +46,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -89,6 +91,12 @@ class SleepTrackingService : Service() {
     private var brpmCount = 0
     private var lastMotionEpochInsertMillis = 0L
     private var skipNextEpoch = false
+
+    // 3.2: recent bump/vibration spike timestamps (oldest first), written by the
+    // motion collector coroutine and read by the audio coroutine - hence the lock.
+    // Audio events close seconds after they start, so spikes are kept for minutes.
+    private val motionSpikeLock = Any()
+    private val recentMotionSpikes = ArrayDeque<Long>()
 
     // ── Stage smoothing state (3-epoch mode filter) ───────────────────
     // smoothStages() smooths epoch i against [i-1, i, i+1], so an epoch cannot persist
@@ -204,6 +212,15 @@ class SleepTrackingService : Service() {
         /** True if the microphone failed to initialize this session. Audio events/BRPM/snoring nudge will not fire. */
         private val _audioRecordingFailed = MutableStateFlow(false)
         val audioRecordingFailed: StateFlow<Boolean> = _audioRecordingFailed.asStateFlow()
+
+        // 3.2: audio events suppressed because they overlapped a bump/vibration
+        // spike. Diagnostic only, reset per session; the count also lands in logcat.
+        private val _droppedBumpAudioEvents = MutableStateFlow(0)
+        val droppedBumpAudioEvents: StateFlow<Int> = _droppedBumpAudioEvents.asStateFlow()
+
+        fun resetDroppedBumpAudioEvents() {
+            _droppedBumpAudioEvents.value = 0
+        }
 
         fun startTracking(
             context: Context,
@@ -392,6 +409,8 @@ class SleepTrackingService : Service() {
         _currentAvgBrpm.value   = null
         _activeTrackingMode.value = effectiveMode
         _audioRecordingFailed.value = false
+        resetDroppedBumpAudioEvents()
+        synchronized(motionSpikeLock) { recentMotionSpikes.clear() }
         lowBreathMinutesCounter.reset()
         _lowBreathRateSummary.value = null
         lastMotionEpochInsertMillis = 0L
@@ -562,7 +581,14 @@ class SleepTrackingService : Service() {
             accelerometerCollector.liftEvents.collect { liftEvent ->
                 val isLift = liftEvent.type == AccelerometerCollector.LiftEventType.PHONE_LIFTED
                 val isMotion = liftEvent.type == AccelerometerCollector.LiftEventType.SIGNIFICANT_MOTION
-                if (!isLift && !isMotion) return@collect
+                val isVibration = liftEvent.type == AccelerometerCollector.LiftEventType.VIBRATION_BURST
+                if (!isLift && !isMotion && !isVibration) return@collect
+                // 3.2: every spike source marks the audio ring buffer BEFORE any
+                // debounce/epoch logic, so even a debounced repeat motion still
+                // suppresses the audio it contaminated. Vibration bursts mark
+                // only - they must not insert AWAKE epochs or arm the skip.
+                noteMotionSpike(liftEvent.timestampMillis)
+                if (isVibration) return@collect
                 if (isMotion) {
                     if (!motionEpochDue(lastMotionEpochInsertMillis, liftEvent.timestampMillis)) {
                         return@collect
@@ -639,10 +665,33 @@ class SleepTrackingService : Service() {
 
     // ─── Audio buffer handler ──────────────────────────────────────────────────
 
+    /** Records one bump/vibration spike, pruning the ring buffer as it grows (3.2). */
+    private fun noteMotionSpike(spikeMs: Long) {
+        synchronized(motionSpikeLock) {
+            recentMotionSpikes.addLast(spikeMs)
+            pruneMotionSpikes(recentMotionSpikes, spikeMs)
+        }
+    }
+
+    private fun motionSpikeSnapshot(): List<Long> =
+        synchronized(motionSpikeLock) { recentMotionSpikes.toList() }
+
     private suspend fun handleAudioBuffer(buffer: ShortArray, sessionId: Long) {
         val result = audioEventClassifier.processBuffer(buffer, sessionId, System.currentTimeMillis())
         if (result != null) {
             var (event, rawBuffer) = result
+            // 3.2: a closed event whose window overlaps a bump or buzz spike is
+            // phone noise, not the sleeper - drop the event and its clip alike
+            // (breathing estimation below still runs on this buffer).
+            val eventEndMs = event.timestampMillis + event.durationSeconds * 1_000L
+            if (overlapsMotionSpike(event.timestampMillis, eventEndMs, motionSpikeSnapshot())) {
+                _droppedBumpAudioEvents.update { it + 1 }
+                android.util.Log.i(
+                    "SleepTrackingService",
+                    "Suppressed ${event.type} audio event overlapping a motion spike " +
+                        "(dropped total: ${_droppedBumpAudioEvents.value})"
+                )
+            } else {
             // Persist a playable WAV clip for every event type (not just talk) - the session
             // detail audio player replays snore, cough, talk and anomaly clips from these files.
             val clipDirName = when (event.type) {
@@ -665,6 +714,7 @@ class SleepTrackingService : Service() {
             }
             if (event.type == dev.vic41148.somn.core.domain.model.AudioEventType.SNORE && snoreNudgeEnabled) {
                 snoringNudgeController.nudge()
+            }
             }
         }
 
@@ -1048,6 +1098,28 @@ internal const val START_FOREGROUND_TWO_ARG = -1
  */
 internal fun motionEpochDue(lastInsertMillis: Long, nowMillis: Long): Boolean =
     nowMillis - lastInsertMillis >= SleepTrackingService.MOTION_EPOCH_DEBOUNCE_MS
+
+/** How long bump/vibration spikes stay matchable against closing audio events (3.2). */
+internal const val MOTION_SPIKE_MAX_AGE_MS = 120_000L
+
+/** Ring-buffer cap so a shaking phone cannot grow the spike list without bound. */
+internal const val MOTION_SPIKE_MAX_COUNT = 128
+
+/**
+ * Drops spikes older than [MOTION_SPIKE_MAX_AGE_MS] relative to [nowMs] and caps
+ * the buffer at [MOTION_SPIKE_MAX_COUNT], oldest first. Audio events close within
+ * seconds of starting, so two minutes of slack is generous headroom, not a leak.
+ * Pure seam (called under the service's spike lock), unit-tested like the others.
+ */
+internal fun pruneMotionSpikes(
+    spikes: ArrayDeque<Long>,
+    nowMs: Long,
+    maxAgeMs: Long = MOTION_SPIKE_MAX_AGE_MS,
+    maxCount: Int = MOTION_SPIKE_MAX_COUNT
+) {
+    while (spikes.isNotEmpty() && nowMs - spikes.first() > maxAgeMs) spikes.removeFirst()
+    while (spikes.size > maxCount) spikes.removeFirst()
+}
 
 internal fun effectiveTrackingMode(
     requested: TrackingMode,

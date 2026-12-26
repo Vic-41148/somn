@@ -1032,7 +1032,7 @@ fun SettingsScreen(
                     }
 
                     SettingToggle(
-                        title = "Sync with Health Connect",
+                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.health_connect_sync_title),
                         checked = settings.healthConnectEnabled,
                         onCheckedChange = { viewModel.updateHealthConnectEnabled(it) }
                     )
@@ -1041,10 +1041,10 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.height(8.dp))
 
                         val (statusText, statusColor) = when (settings.healthConnectStatus) {
-                            HealthConnectStatus.AUTHORIZED -> "Connected" to MaterialTheme.colorScheme.primary
-                            HealthConnectStatus.NOT_AUTHORIZED -> "Not authorized" to MaterialTheme.colorScheme.error
+                            HealthConnectStatus.AUTHORIZED -> stringResource(dev.vic41148.somn.feature.settings.R.string.health_connect_status_connected) to MaterialTheme.colorScheme.primary
+                            HealthConnectStatus.NOT_AUTHORIZED -> stringResource(dev.vic41148.somn.feature.settings.R.string.health_connect_status_not_authorized) to MaterialTheme.colorScheme.error
                             HealthConnectStatus.UPDATE_REQUIRED -> stringResource(dev.vic41148.somn.feature.settings.R.string.health_connect_update_required) to MaterialTheme.colorScheme.error
-                            HealthConnectStatus.UNAVAILABLE -> "Health Connect is not installed on this device" to MaterialTheme.colorScheme.error
+                            HealthConnectStatus.UNAVAILABLE -> stringResource(dev.vic41148.somn.feature.settings.R.string.health_connect_status_not_installed) to MaterialTheme.colorScheme.error
                         }
                         Text(
                             text = statusText,
@@ -1058,7 +1058,48 @@ fun SettingsScreen(
                                 onClick = { permissionLauncher.launch(viewModel.healthConnectRequiredPermissions) },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Connect Health Connect")
+                                Text(stringResource(dev.vic41148.somn.feature.settings.R.string.health_connect_connect_action))
+                            }
+                        }
+
+                        // 3.4: sleep-only grant is connected; vitals/activity are a
+                        // separate optional request the user can refuse freely.
+                        if (settings.healthConnectStatus == HealthConnectStatus.AUTHORIZED &&
+                            !settings.healthConnectOptionalGranted
+                        ) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = stringResource(dev.vic41148.somn.feature.settings.R.string.health_connect_vitals_optional_description),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                onClick = { permissionLauncher.launch(viewModel.healthConnectOptionalPermissions) },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.outlinedButtonColors()
+                            ) {
+                                Text(stringResource(dev.vic41148.somn.feature.settings.R.string.health_connect_enable_vitals_action))
+                            }
+                        }
+
+                        if (settings.healthConnectStatus == HealthConnectStatus.AUTHORIZED ||
+                            settings.healthConnectStatus == HealthConnectStatus.NOT_AUTHORIZED
+                        ) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                onClick = {
+                                    val opened = runCatching {
+                                        context.startActivity(healthConnectSettingsIntent(context))
+                                    }.isSuccess
+                                    if (!opened) {
+                                        runCatching { context.startActivity(healthConnectAppDetailsIntent()) }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.outlinedButtonColors()
+                            ) {
+                                Text(stringResource(dev.vic41148.somn.feature.settings.R.string.health_connect_open_settings_action))
                             }
                         }
 
@@ -1088,11 +1129,12 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
                                 text = if (settings.healthConnectUnsyncedCount == 1)
-                                    "1 session has not reached Health Connect yet - " +
-                                        "either not synced, or another app already recorded overlapping sleep for that night."
+                                    stringResource(dev.vic41148.somn.feature.settings.R.string.health_connect_unsynced_one)
                                 else
-                                    "${settings.healthConnectUnsyncedCount} sessions have not reached Health Connect yet - " +
-                                        "either not synced, or another app already recorded overlapping sleep for that night.",
+                                    stringResource(
+                                        dev.vic41148.somn.feature.settings.R.string.health_connect_unsynced_many,
+                                        settings.healthConnectUnsyncedCount
+                                    ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1307,7 +1349,7 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Button(
-                                onClick = { viewModel.testNasConnection() },
+                                onClick = { viewModel.testNasConnection(context) },
                                 modifier = Modifier.weight(1f),
                                 colors = ButtonDefaults.outlinedButtonColors()
                             ) {

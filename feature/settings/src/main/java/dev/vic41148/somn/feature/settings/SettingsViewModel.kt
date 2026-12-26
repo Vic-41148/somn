@@ -44,6 +44,7 @@ import dev.vic41148.somn.core.data.repository.BackupRepository
 import dev.vic41148.somn.core.data.backup.MAX_CSV_IMPORT_BYTES
 import dev.vic41148.somn.core.data.backup.NasClient
 import dev.vic41148.somn.core.data.backup.NasSyncWorker
+import dev.vic41148.somn.core.data.backup.NasTestResult
 import dev.vic41148.somn.core.data.backup.PortableCrypto
 import dev.vic41148.somn.core.data.backup.readBoundedText
 import dev.vic41148.somn.core.domain.model.NasConfig
@@ -74,6 +75,16 @@ internal fun restoreRequiresRestart(result: BackupRepository.RestoreResult): Boo
         is BackupRepository.RestoreResult.Failure -> result.databaseClosed
         BackupRepository.RestoreResult.NeedsSafetyCopyDestination -> false
     }
+
+/**
+ * 1.10: restore closes Room and swaps the database file underneath the tracking
+ * service, which may still be writing epochs. Refuse while tracking is anything
+ * other than IDLE so Room is never closed mid-write; nothing is touched on refusal.
+ */
+internal fun restoreBlockedByTracking(
+    state: dev.vic41148.somn.feature.tracking.service.TrackingState
+): Boolean =
+    state != dev.vic41148.somn.feature.tracking.service.TrackingState.IDLE
 
 /**
  * F-R2: the restore attempt to retry once the user picks a safety-copy destination.
@@ -350,6 +361,16 @@ class SettingsViewModel @Inject constructor(
         collectInto(preferencesRepository.allowSleepDetailScreenshots) { state, enabled ->
             state.copy(allowSleepDetailScreenshots = enabled)
         }
+        // 1.12: last automatic-backup story for the Data Export & Backup screen.
+        collectInto(preferencesRepository.lastBackupSuccessMillis) { state, millis ->
+            state.copy(lastBackupSuccessMillis = millis)
+        }
+        collectInto(preferencesRepository.lastBackupError) { state, error ->
+            state.copy(lastBackupError = error)
+        }
+        collectInto(preferencesRepository.consecutiveBackupFailures) { state, failures ->
+            state.copy(consecutiveBackupFailures = failures)
+        }
     }
 
     /**
@@ -435,6 +456,12 @@ class SettingsViewModel @Inject constructor(
         val backupPassphraseSet: Boolean = false,
         /** The folder still holds the pre-naming plaintext `sleep_tracker.db`; warn, never delete. */
         val legacyPlaintextBackupPresent: Boolean = false,
+        /** 1.12: when the last automatic backup succeeded, null until the first one does. */
+        val lastBackupSuccessMillis: Long? = null,
+        /** 1.12: why the last automatic backup failed, null after a success/skipped run. */
+        val lastBackupError: String? = null,
+        /** 1.12: how many automatic backups failed in a row; skipped runs leave it unchanged. */
+        val consecutiveBackupFailures: Int = 0,
         // NAS
         val nasEnabled: Boolean = false,
         val nasHost: String = "",
@@ -448,6 +475,8 @@ class SettingsViewModel @Inject constructor(
         // Health Connect
         val healthConnectEnabled: Boolean = false,
         val healthConnectStatus: HealthConnectStatus = HealthConnectStatus.UNAVAILABLE,
+        /** 3.4: optional vitals/activity grant held separately from required sleep. */
+        val healthConnectOptionalGranted: Boolean = false,
         /** HEALTH-04: completed sessions never written to Health Connect, unsynced or silently dedup-skipped. Only meaningful once healthConnectEnabled is true. */
         val healthConnectUnsyncedCount: Int = 0,
         /** Task 14 (AUDIO-01), off by default. Experimental YAMNet audio classification, gated so it can be A/B'd against the existing ZCR heuristic. Not accuracy-validated (AUDIO-02) or battery-soak-tested (AUDIO-03). */
@@ -991,9 +1020,21 @@ class SettingsViewModel @Inject constructor(
     fun restoreDatabase(
         uri: android.net.Uri,
         passphrase: String?,
-        safetyCopyDestinationUri: android.net.Uri? = null
+        safetyCopyDestinationUri: android.net.Uri? = null,
+        context: Context? = null
     ) {
         viewModelScope.launch {
+            // 1.10: never close Room while tracking may still write epochs into it.
+            // Refuse with a localized message (English fallback without a context);
+            // the live database and the pending retry stay untouched.
+            if (restoreBlockedByTracking(
+                    dev.vic41148.somn.feature.tracking.service.SleepTrackingService.trackingState.value
+                )
+            ) {
+                _exportStatus.value = context?.getString(R.string.restore_blocked_tracking_active)
+                    ?: "Stop sleep tracking before restoring a backup."
+                return@launch
+            }
             _exportStatus.value = "Restoring..."
             when (val result = backupRepository.restoreDatabase(
                 uri, passphrase, safetyCopyDestinationUri
@@ -1039,13 +1080,14 @@ class SettingsViewModel @Inject constructor(
     }
 
     /** Retries the paused restore with the user-chosen safety-copy file (F-R2). */
-    fun onSafetyCopyDestinationChosen(destinationUri: android.net.Uri) {
+    fun onSafetyCopyDestinationChosen(destinationUri: android.net.Uri, context: Context? = null) {
         val attempt = pendingRestoreRetry.consume() ?: return
         _needsSafetyCopyDestination.value = false
         restoreDatabase(
             android.net.Uri.parse(attempt.uri),
             attempt.passphrase,
-            destinationUri
+            destinationUri,
+            context
         )
     }
 
@@ -1257,7 +1299,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferencesRepository.updateNasUseHttps(useHttps) }
     }
 
-    fun testNasConnection() {
+    fun testNasConnection(context: Context? = null) {
         viewModelScope.launch {
             _settings.value = _settings.value.copy(nasTestResult = "Testing...")
             val s = _settings.value
@@ -1270,17 +1312,69 @@ class SettingsViewModel @Inject constructor(
                 isEnabled = true,
                 useHttps = s.nasUseHttps
             )
-            val ok = nasClient.testConnection(config)
-            // A failed plain-HTTP attempt is almost always Android's cleartext block rather than a
-            // genuinely unreachable server, so say that instead of a bare "Connection failed".
-            val failureMessage = if (s.nasUseHttps) {
-                "Connection failed"
-            } else {
-                "Connection failed. Android blocks unencrypted HTTP. Turn HTTPS on."
-            }
+            val result = nasClient.testConnection(config)
             _settings.value = _settings.value.copy(
-                nasTestResult = if (ok) "Connected" else failureMessage
+                nasTestResult = nasTestMessage(result, s.nasUseHttps, context)
             )
+        }
+    }
+
+    /**
+     * 1.11: the probe reports which stage failed (auth, folder creation, upload,
+     * read-back, verification, cleanup) so the message can name it. Localized via
+     * strings when a context is present; stages without an HTTP code fall back to
+     * the plain connection failure instead of inventing one.
+     */
+    private fun nasTestMessage(
+        result: NasTestResult,
+        useHttps: Boolean,
+        context: Context?
+    ): String {
+        fun text(resId: Int, vararg args: Any): String =
+            context?.getString(resId, *args) ?: fallbackText(result, useHttps)
+        return when (result) {
+            NasTestResult.Success -> context?.getString(R.string.nas_test_connected) ?: "Connected"
+            is NasTestResult.Failure -> when (result.stage) {
+                NasTestResult.Stage.VERIFY -> text(R.string.nas_test_failed_verify)
+                NasTestResult.Stage.AUTH ->
+                    result.httpCode?.let { text(R.string.nas_test_failed_auth, it) }
+                        ?: text(R.string.nas_test_failed_connection)
+                NasTestResult.Stage.MKCOL ->
+                    result.httpCode?.let { text(R.string.nas_test_failed_mkcol, it) }
+                        ?: text(R.string.nas_test_failed_connection)
+                NasTestResult.Stage.PUT ->
+                    result.httpCode?.let { text(R.string.nas_test_failed_put, it) }
+                        ?: text(R.string.nas_test_failed_connection)
+                NasTestResult.Stage.GET ->
+                    result.httpCode?.let { text(R.string.nas_test_failed_get, it) }
+                        ?: text(R.string.nas_test_failed_connection)
+                NasTestResult.Stage.DELETE ->
+                    result.httpCode?.let { text(R.string.nas_test_failed_delete, it) }
+                        ?: text(R.string.nas_test_failed_connection)
+                NasTestResult.Stage.CONNECTION ->
+                    if (!useHttps) {
+                        text(R.string.nas_test_failed_cleartext)
+                    } else {
+                        text(R.string.nas_test_failed_connection)
+                    }
+            }
+        }
+    }
+
+    private fun fallbackText(result: NasTestResult, useHttps: Boolean): String {
+        // No context (background callers): keep the stage and code visible in English.
+        if (result !is NasTestResult.Failure) return "Connected"
+        val code = result.httpCode?.let { " (HTTP $it)" } ?: ""
+        return when (result.stage) {
+            NasTestResult.Stage.CONNECTION ->
+                if (!useHttps) {
+                    "Connection failed. Android blocks unencrypted HTTP. Turn HTTPS on."
+                } else {
+                    "Connection failed$code"
+                }
+            NasTestResult.Stage.VERIFY ->
+                "Connection failed: the test file read back differently than it was written"
+            else -> "Connection failed at ${result.stage.name.lowercase()}$code"
         }
     }
 
@@ -1295,8 +1389,9 @@ class SettingsViewModel @Inject constructor(
 
     // ── Health Connect (HEALTH-01..04) ──────────────────────────────
 
-    /** Permission set + launcher contract for the settings screen's `rememberLauncherForActivityResult`. */
+    /** Permission sets + launcher contract for the settings screen's `rememberLauncherForActivityResult`. */
     val healthConnectRequiredPermissions get() = healthConnectRepository.requiredPermissions
+    val healthConnectOptionalPermissions get() = healthConnectRepository.optionalVitalsPermissions
     fun healthConnectPermissionsContract() = healthConnectRepository.permissionsContract()
 
     fun updateHealthConnectEnabled(enabled: Boolean) {
@@ -1325,7 +1420,16 @@ class SettingsViewModel @Inject constructor(
                 android.util.Log.e("SettingsViewModel", "Failed to query Health Connect status", e)
                 HealthConnectStatus.UNAVAILABLE
             }
-            _settings.value = _settings.value.copy(healthConnectStatus = status)
+            val optionalGranted = try {
+                healthConnectRepository.hasOptionalVitalsPermissions()
+            } catch (e: Exception) {
+                android.util.Log.e("SettingsViewModel", "Failed to query Health Connect vitals grant", e)
+                false
+            }
+            _settings.value = _settings.value.copy(
+                healthConnectStatus = status,
+                healthConnectOptionalGranted = optionalGranted
+            )
         }
     }
 }

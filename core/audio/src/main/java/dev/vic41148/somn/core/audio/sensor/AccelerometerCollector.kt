@@ -34,6 +34,12 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
     private var epochStartTime = 0L
     private val gravityBaseline = GravityBaseline()
 
+    // 3.2: DND notification buzzes read as sustained small magnitude jitter,
+    // decoupled from the gross-motion/lift events above. Confirmed bursts are
+    // reported as lift events so the tracking service can drop the audio they
+    // contaminate; they never insert epochs (handled by the service side).
+    private val vibrationBurstDetector = VibrationBurstDetector()
+
     // Phone-lifted detection state
     private var lastZ = 0f
     private var awaitingFirstSample = true
@@ -58,6 +64,7 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
     fun start() {
         samples.clear()
         gravityBaseline.reset()
+        vibrationBurstDetector.reset()
         epochStartTime = System.currentTimeMillis()
         // First sample establishes lastZ: assuming flat (z=+9.81) false-triggers a lift
         // when tracking starts with the phone upright in hand (z≈0), which inserts an
@@ -135,6 +142,18 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
             )
         }
 
+        // Vibration-burst detection (3.2): sustained sub-threshold jitter from a
+        // notification buzz. Reported on the same channel with its own type so
+        // the service can spike-mark the audio window without touching epochs.
+        vibrationBurstDetector.onSample(absMagnitude, System.currentTimeMillis())?.let { burstStartMs ->
+            liftEventChannel.trySend(
+                LiftEvent(
+                    timestampMillis = burstStartMs,
+                    type = LiftEventType.VIBRATION_BURST
+                )
+            )
+        }
+
         // Time-based epoch window: process after 30 seconds of real time
         val elapsed = System.currentTimeMillis() - epochStartTime
         if (elapsed >= EPOCH_DURATION_MS && samples.isNotEmpty()) {
@@ -181,6 +200,9 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
     enum class LiftEventType {
         PHONE_LIFTED,
         PHONE_PLACED_DOWN,
-        SIGNIFICANT_MOTION
+        SIGNIFICANT_MOTION,
+
+        /** Sustained vibration-motor jitter (DND buzz), see VibrationBurstDetector. */
+        VIBRATION_BURST
     }
 }
