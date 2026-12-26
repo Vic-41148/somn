@@ -752,13 +752,17 @@ class SleepTrackingService : Service() {
             }
         }
 
-        val brpm = breathingRateEstimator.estimateBrpm(buffer)
-        if (brpm != null) {
+        val estimate = breathingRateEstimator.estimateDetailed(buffer)
+        if (estimate != null) {
+            val brpm = estimate.brpm
             brpmSum   += brpm
             brpmCount++
             _currentAvgBrpm.value = brpmSum.toFloat() / brpmCount
-            android.util.Log.i("SleepTrackingService",
-                "BRPM: $brpm / avg=${_currentAvgBrpm.value}")
+            android.util.Log.i(
+                "SleepTrackingService",
+                "BRPM: $brpm (conf=${"%.2f".format(estimate.confidence)}, " +
+                    "cv=${estimate.intervalCv?.let { "%.2f".format(it) } ?: "n/a"}) / avg=${_currentAvgBrpm.value}"
+            )
             // D4: an unvalidated audio estimate under 8 bpm no longer wakes the user.
             // Count the minute for Morning Review and say so there in the morning.
             lowBreathMinutesCounter.record(brpm, System.currentTimeMillis())
