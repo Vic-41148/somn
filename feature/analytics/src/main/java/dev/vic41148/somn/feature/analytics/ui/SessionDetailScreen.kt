@@ -82,6 +82,9 @@ fun SessionDetailScreen(
     viewModel: AnalyticsViewModel = hiltViewModel()
 ) {
     val sessions by viewModel.sessions.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(sessionId) {
+        viewModel.ensureDefaultTags()
+    }
     val session = sessions.find { it.id == sessionId } ?: return
     
     val audioEvents by viewModel.observeAudioEvents(sessionId).collectAsState(initial = emptyList())

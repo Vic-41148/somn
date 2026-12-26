@@ -65,13 +65,14 @@ class CircadianViewModel @Inject constructor(
                 ) { profile, sessions, hemisphereOverride ->
                     Triple(profile, sessions, hemisphereOverride)
                 }.collect { (profile, sessions, hemisphereOverride) ->
-                    if (profile == null) return@collect
-
-                    _chronotypeAssessment.value = chronotypeAssessmentUseCase.assess(profile, sessions)
+                    _chronotypeAssessment.value = profile?.let {
+                        chronotypeAssessmentUseCase.assess(it, sessions)
+                    }
                     _socialJetLag.value = socialJetLagUseCase.calculate(sessions)
                     _seasonalAnalysis.value =
                         seasonalAnalysisUseCase.analyze(sessions, hemisphereOverride = hemisphereOverride)
                     _errorMessage.value = null
+                    _isLoading.value = false
                 }
             } catch (e: Exception) {
                 // Previous code silently ignored ("Ignore for now") any exception in

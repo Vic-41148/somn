@@ -325,6 +325,12 @@ class AnalyticsViewModel @Inject constructor(
     val allTags = tagRepository.observeAllTags()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    fun ensureDefaultTags() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { tagRepository.ensureDefaultTags() }
+        }
+    }
+
     fun observeSessionTags(sessionId: Long) = tagRepository.observeTagsForSession(sessionId)
 
     fun toggleSessionTag(sessionId: Long, tagId: Long, attached: Boolean) {
