@@ -1,0 +1,173 @@
+package dev.vic41148.somn.feature.analytics.ui
+
+import dev.vic41148.somn.core.domain.model.SessionType
+import dev.vic41148.somn.core.domain.model.SleepSession
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+/**
+ * 3.7 (#211): 48h double-plotted raster projection. A night crossing midnight
+ * must read as one continuous diagonal: clipped into the tail of its start
+ * day's 48h row and the head of the next row, with naps and alarm nights
+ * coded apart, and DST days measured in absolute minutes.
+ */
+class SleepRasterProjectionTest {
+
+    private val utc: ZoneId = ZoneId.of("UTC")
+
+    private fun session(
+        start: LocalDateTime,
+        end: LocalDateTime,
+        zone: ZoneId = utc,
+        alarmUsed: Boolean = false,
+        type: SessionType = SessionType.MAIN_SLEEP,
+        id: Long = 1L
+    ): SleepSession {
+        val startMillis = start.atZone(zone).toInstant().toEpochMilli()
+        val endMillis = end.atZone(zone).toInstant().toEpochMilli()
+        return SleepSession(
+            id = id,
+            startTimeMillis = startMillis,
+            endTimeMillis = endMillis,
+            sleepDurationMinutes = ((endMillis - startMillis) / 60_000L).toInt(),
+            isCompleted = true,
+            alarmUsed = alarmUsed,
+            sessionType = type
+        )
+    }
+
+    @Test
+    fun midnightCrossingNightDoublePlotsIn48hRows() {
+        val night = session(
+            LocalDateTime.of(2026, 1, 5, 23, 0),
+            LocalDateTime.of(2026, 1, 6, 7, 0)
+        )
+
+        val rows = rasterRows(
+            sessions = listOf(night),
+            zone = utc,
+            spanHours = 48,
+            rowCount = 3,
+            anchorDate = LocalDate.of(2026, 1, 6)
+        )
+
+        assertEquals(3, rows.size)
+        assertEquals(LocalDate.of(2026, 1, 6), rows.last().date)
+        val startDayRow = rows.first { it.date == LocalDate.of(2026, 1, 5) }
+        val segment = startDayRow.segments.single()
+        assertEquals(23 * 60f, segment.startMinute, 0.01f)
+        // 23:00 + 8h of sleep = minute 1860 of the 48h window (07:00 next day).
+        assertEquals(31 * 60f, segment.endMinute, 0.01f)
+
+        val nextDayRow = rows.first { it.date == LocalDate.of(2026, 1, 6) }
+        val head = nextDayRow.segments.single()
+        assertEquals(0f, head.startMinute, 0.01f)
+        assertEquals(7 * 60f, head.endMinute, 0.01f)
+    }
+
+    @Test
+    fun span24ClipsAtMidnight() {
+        val night = session(
+            LocalDateTime.of(2026, 1, 5, 23, 0),
+            LocalDateTime.of(2026, 1, 6, 7, 0)
+        )
+
+        val rows = rasterRows(
+            sessions = listOf(night),
+            zone = utc,
+            spanHours = 24,
+            rowCount = 2,
+            anchorDate = LocalDate.of(2026, 1, 6)
+        )
+
+        val startDay = rows.first { it.date == LocalDate.of(2026, 1, 5) }.segments.single()
+        assertEquals(23 * 60f, startDay.startMinute, 0.01f)
+        assertEquals(24 * 60f, startDay.endMinute, 0.01f)
+    }
+
+    @Test
+    fun napsAndAlarmNightsAreCodedApartFromNaturalNights() {
+        val natural = session(
+            LocalDateTime.of(2026, 1, 5, 23, 0), LocalDateTime.of(2026, 1, 6, 7, 0), id = 1L
+        )
+        val alarm = session(
+            LocalDateTime.of(2026, 1, 6, 23, 0), LocalDateTime.of(2026, 1, 7, 7, 0),
+            alarmUsed = true, id = 2L
+        )
+        val nap = session(
+            LocalDateTime.of(2026, 1, 6, 14, 0), LocalDateTime.of(2026, 1, 6, 15, 0),
+            type = SessionType.NAP, id = 3L
+        )
+
+        val rows = rasterRows(
+            sessions = listOf(natural, alarm, nap),
+            zone = utc,
+            spanHours = 24,
+            rowCount = 3,
+            anchorDate = LocalDate.of(2026, 1, 7)
+        )
+        val kindsById = rows.flatMap { it.segments }
+            .associate { it.sessionId to it.kind }
+
+        assertEquals(RasterKind.NATURAL, kindsById[1L])
+        assertEquals(RasterKind.ALARM, kindsById[2L])
+        assertEquals(RasterKind.NAP, kindsById[3L])
+    }
+
+    @Test
+    fun dstSpringForwardDayMeasuresAbsoluteMinutes() {
+        val berlin = ZoneId.of("Europe/Berlin")
+        // Night of the 2026 spring-forward: 23:00 CET -> 07:00 CEST is 7 absolute
+        // hours even though the clock spans 8. The Mar 29 row must end at 360
+        // absolute minutes, not a naive 420 wall-clock minutes.
+        val night = session(
+            LocalDateTime.of(2026, 3, 28, 23, 0),
+            LocalDateTime.of(2026, 3, 29, 7, 0),
+            zone = berlin
+        )
+
+        val rows = rasterRows(
+            sessions = listOf(night),
+            zone = berlin,
+            spanHours = 24,
+            rowCount = 2,
+            anchorDate = LocalDate.of(2026, 3, 29)
+        )
+        val mar29 = rows.first { it.date == LocalDate.of(2026, 3, 29) }.segments.single()
+
+        assertEquals(0f, mar29.startMinute, 0.01f)
+        assertEquals(360f, mar29.endMinute, 0.01f)
+    }
+
+    @Test
+    fun rtlMirrorsTheAxis() {
+        assertEquals(0f, rasterX(fraction = 1f, widthPx = 100f, rtl = true), 0.01f)
+        assertEquals(100f, rasterX(fraction = 0f, widthPx = 100f, rtl = true), 0.01f)
+        assertEquals(25f, rasterX(fraction = 0.25f, widthPx = 100f, rtl = false), 0.01f)
+        assertEquals(75f, rasterX(fraction = 0.25f, widthPx = 100f, rtl = true), 0.01f)
+    }
+
+    @Test
+    fun rowsAreOldestFirstWithNewestLast() {
+        val rows = rasterRows(
+            sessions = emptyList(),
+            zone = utc,
+            spanHours = 48,
+            rowCount = 4,
+            anchorDate = LocalDate.of(2026, 1, 10)
+        )
+
+        assertEquals(
+            listOf(
+                LocalDate.of(2026, 1, 7), LocalDate.of(2026, 1, 8),
+                LocalDate.of(2026, 1, 9), LocalDate.of(2026, 1, 10)
+            ),
+            rows.map { it.date }
+        )
+        assertTrue(rows.all { it.segments.isEmpty() })
+    }
+}

@@ -88,6 +88,8 @@
     <string name="allow_sleep_detail_screenshots_description">Off blocks screenshots and screen recording on the sleep detail screen and blanks its app-switcher thumbnail, so sleep-talk clips stay private. The backup screen always stays blocked.</string>
     <string name="health_connect_update_required">Health Connect needs an update</string>
     <string name="health_connect_update_required_action">Update Health Connect</string>
+    <string name="free_running_schedule_title">Free-running schedule</string>
+    <string name="free_running_schedule_description">For alarm-free sleep that drifts later each day (SuperMemo Sleep Chart style). Consistency is scored around your drifting bedtime, not fixed clock time.</string>
     <string name="health_connect_sync_title">Sync with Health Connect</string>
     <string name="health_connect_status_connected">Connected</string>
     <string name="health_connect_status_not_authorized">Not authorized</string>

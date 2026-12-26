@@ -174,6 +174,8 @@ class SomnPreferencesRepository @Inject constructor(
         val LAST_BACKUP_ERROR = stringPreferencesKey("last_backup_error")
         val CONSECUTIVE_BACKUP_FAILURES = intPreferencesKey("consecutive_backup_failures")
         val LAST_BACKUP_FAILURE_ALERT_MILLIS = longPreferencesKey("last_backup_failure_alert_millis")
+        /** 3.7: free-running schedule - consistency measured against the fitted drift line. */
+        val FREE_RUNNING_SCHEDULE = booleanPreferencesKey("free_running_schedule")
     }
 
     val trackingMode: Flow<dev.vic41148.somn.core.domain.model.TrackingMode> = context.dataStore.data
@@ -815,6 +817,15 @@ class SomnPreferencesRepository @Inject constructor(
     val consecutiveBackupFailures: Flow<Int> = context.dataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
         .map { it[PreferencesKeys.CONSECUTIVE_BACKUP_FAILURES] ?: 0 }
+
+    /** 3.7: user declares a free-running (drifting, alarm-free) schedule. */
+    val freeRunningSchedule: Flow<Boolean> = observeBoolPreference(
+        PreferencesKeys.FREE_RUNNING_SCHEDULE, default = false
+    )
+
+    suspend fun updateFreeRunningSchedule(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.FREE_RUNNING_SCHEDULE] = enabled }
+    }
 
     /** One-shot read for BackupRepository's status transition; never throws on IO error. */
     suspend fun getBackupStatus(): BackupStatus {

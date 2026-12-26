@@ -371,6 +371,9 @@ class SettingsViewModel @Inject constructor(
         collectInto(preferencesRepository.consecutiveBackupFailures) { state, failures ->
             state.copy(consecutiveBackupFailures = failures)
         }
+        collectInto(preferencesRepository.freeRunningSchedule) { state, enabled ->
+            state.copy(freeRunningSchedule = enabled)
+        }
     }
 
     /**
@@ -477,6 +480,8 @@ class SettingsViewModel @Inject constructor(
         val healthConnectStatus: HealthConnectStatus = HealthConnectStatus.UNAVAILABLE,
         /** 3.4: optional vitals/activity grant held separately from required sleep. */
         val healthConnectOptionalGranted: Boolean = false,
+        /** 3.7: drift-aware consistency instead of fixed-clock scoring. */
+        val freeRunningSchedule: Boolean = false,
         /** HEALTH-04: completed sessions never written to Health Connect, unsynced or silently dedup-skipped. Only meaningful once healthConnectEnabled is true. */
         val healthConnectUnsyncedCount: Int = 0,
         /** Task 14 (AUDIO-01), off by default. Experimental YAMNet audio classification, gated so it can be A/B'd against the existing ZCR heuristic. Not accuracy-validated (AUDIO-02) or battery-soak-tested (AUDIO-03). */
@@ -1396,6 +1401,10 @@ class SettingsViewModel @Inject constructor(
 
     fun updateHealthConnectEnabled(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.updateHealthConnectEnabled(enabled) }
+    }
+
+    fun updateFreeRunningSchedule(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateFreeRunningSchedule(enabled) }
     }
 
     // ── YAMNet audio classification (Task 14, AUDIO-01) ─────────────

@@ -1,0 +1,380 @@
+package dev.vic41148.somn.feature.analytics.ui
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import dev.vic41148.somn.core.domain.model.SessionType
+import dev.vic41148.somn.core.domain.model.SleepSession
+import dev.vic41148.somn.core.domain.usecase.FreeRunningDriftUseCase
+import dev.vic41148.somn.core.ui.components.SleepCard
+import dev.vic41148.somn.feature.analytics.R
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Locale
+
+/**
+ * 3.7 (#211): SuperMemo-style sleep chart. One row per day (newest last), the
+ * 48h mode double-plotting each day with the next so a free-running sleeper's
+ * drifting bedtime reads as a continuous diagonal instead of wrapping at
+ * midnight. Natural nights, alarm-interrupted nights (marked wake edge), and
+ * naps are coded apart. Pure projection below keeps Canvas and tests honest.
+ */
+internal enum class RasterKind { NATURAL, ALARM, NAP }
+
+internal data class RasterSegment(
+    val startMinute: Float,
+    val endMinute: Float,
+    val kind: RasterKind,
+    val sessionId: Long
+)
+
+internal data class RasterRowData(
+    val date: LocalDate,
+    val segments: List<RasterSegment>
+)
+
+/**
+ * Projects sessions onto [rowCount] day rows ending at [anchorDate], each row
+ * spanning [spanHours] absolute hours from local midnight. DST-correct:
+ * window bounds and segment minutes are elapsed minutes between instants, so
+ * a spring-forward night measures 7 absolute hours into its row, not 8.
+ */
+internal fun rasterRows(
+    sessions: List<SleepSession>,
+    zone: ZoneId,
+    spanHours: Int,
+    rowCount: Int,
+    anchorDate: LocalDate
+): List<RasterRowData> {
+    require(spanHours == 24 || spanHours == 48) { "Raster span must be 24h or 48h" }
+    val completed = sessions.filter { it.isCompleted && it.endTimeMillis > it.startTimeMillis }
+    return (rowCount - 1 downTo 0).map { daysBack ->
+        val date = anchorDate.minusDays(daysBack.toLong())
+        val windowStart = date.atStartOfDay(zone)
+        val windowStartMillis = windowStart.toInstant().toEpochMilli()
+        val windowEndMillis = windowStart.plusHours(spanHours.toLong()).toInstant().toEpochMilli()
+        val segments = completed.mapNotNull { session ->
+            val overlapStart = maxOf(session.startTimeMillis, windowStartMillis)
+            val overlapEnd = minOf(session.endTimeMillis, windowEndMillis)
+            if (overlapEnd <= overlapStart) {
+                null
+            } else {
+                RasterSegment(
+                    startMinute = (overlapStart - windowStartMillis) / 60_000f,
+                    endMinute = (overlapEnd - windowStartMillis) / 60_000f,
+                    kind = when (session.sessionType) {
+                        SessionType.NAP -> RasterKind.NAP
+                        else -> if (session.alarmUsed) RasterKind.ALARM else RasterKind.NATURAL
+                    },
+                    sessionId = session.id
+                )
+            }
+        }
+        RasterRowData(date = date, segments = segments)
+    }
+}
+
+/** X position for an axis fraction, mirrored under RTL so time still reads forward. */
+internal fun rasterX(fraction: Float, widthPx: Float, rtl: Boolean): Float =
+    if (rtl) widthPx * (1f - fraction) else widthPx * fraction
+
+/** Reference links for the About sheet - external browser only, no copied text. */
+internal val SUPERMEMO_SLEEP_CHART_URLS = listOf(
+    "https://supermemo.guru/wiki/SleepChart",
+    "https://help.supermemo.org/wiki/Sleep_Chart",
+    "https://supermemo.wiki/en/supermemo/sleep-chart/"
+)
+
+@Composable
+fun SleepRasterCard(
+    sessions: List<SleepSession>,
+    freeRunning: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val zone = remember { ZoneId.systemDefault() }
+    var spanHours by rememberSaveable { mutableStateOf(48) }
+    var showTable by rememberSaveable { mutableStateOf(false) }
+    var showAbout by remember { mutableStateOf(false) }
+
+    val anchorDate = remember(sessions) {
+        sessions.maxByOrNull { it.startTimeMillis }
+            ?.let { java.time.Instant.ofEpochMilli(it.startTimeMillis).atZone(zone).toLocalDate() }
+            ?: java.time.LocalDate.now(zone)
+    }
+    val rows = remember(sessions, spanHours, anchorDate) {
+        rasterRows(sessions, zone, spanHours, rowCount = 14, anchorDate = anchorDate)
+    }
+    val driftUseCase = remember { FreeRunningDriftUseCase() }
+    val fit = remember(sessions) { driftUseCase.fit(sessions, zone) }
+    val consistencyMinutes = remember(sessions, freeRunning) {
+        driftUseCase.consistencyMinutes(sessions, freeRunning, zone)
+    }
+
+    SleepCard(modifier = modifier) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.sleep_chart_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = { showAbout = true }) {
+                    Text(stringResource(R.string.sleep_chart_about))
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(24, 48).forEach { hours ->
+                    FilterChip(
+                        selected = spanHours == hours,
+                        onClick = { spanHours = hours },
+                        label = {
+                            Text(
+                                stringResource(
+                                    if (hours == 24) R.string.sleep_chart_24h else R.string.sleep_chart_48h
+                                )
+                            )
+                        }
+                    )
+                }
+                FilterChip(
+                    selected = showTable,
+                    onClick = { showTable = !showTable },
+                    label = {
+                        Text(
+                            stringResource(
+                                if (showTable) R.string.sleep_chart_view_chart
+                                else R.string.sleep_chart_view_table
+                            )
+                        )
+                    }
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            if (showTable) {
+                RasterTable(rows = rows, spanHours = spanHours, zone = zone)
+            } else {
+                val summary = stringResource(
+                    R.string.sleep_chart_summary,
+                    rows.sumOf { it.segments.size }
+                )
+                RasterCanvas(
+                    rows = rows,
+                    spanHours = spanHours,
+                    modifier = Modifier.semantics { contentDescription = summary }
+                )
+            }
+            fit?.let { drift ->
+                Spacer(modifier = Modifier.height(8.dp))
+                val tauText = String.format(Locale.US, "%.1f", drift.tauHours)
+                Text(
+                    text = if (freeRunning) {
+                        stringResource(
+                            R.string.raster_tau_line,
+                            tauText,
+                            kotlin.math.round(drift.residualStdMinutes).toInt()
+                        )
+                    } else {
+                        stringResource(
+                            R.string.raster_consistency_fixed,
+                            kotlin.math.round(consistencyMinutes ?: drift.residualStdMinutes).toInt()
+                        )
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+
+    if (showAbout) {
+        AboutSleepChartsSheet(onDismiss = { showAbout = false })
+    }
+}
+
+@Composable
+private fun RasterCanvas(
+    rows: List<RasterRowData>,
+    spanHours: Int,
+    modifier: Modifier = Modifier
+) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val naturalColor = MaterialTheme.colorScheme.primary
+    val alarmColor = MaterialTheme.colorScheme.tertiary
+    val napColor = MaterialTheme.colorScheme.secondary
+    val wakeEdgeColor = MaterialTheme.colorScheme.error
+    val gridColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.18f)
+    val rowHeightDp = 18.dp
+    val rowHeightPx = with(androidx.compose.ui.platform.LocalDensity.current) { rowHeightDp.toPx() }
+
+    Box(modifier = modifier.height(rowHeightDp * rows.size.coerceAtLeast(1))) {
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val spanMinutes = spanHours * 60f
+            // Six-hour gridlines, mirrored with the axis under RTL.
+            var gridHour = 0
+            while (gridHour <= spanHours) {
+                val x = rasterX(gridHour * 60f / spanMinutes, size.width, rtl)
+                drawLine(
+                    color = gridColor,
+                    start = Offset(x, 0f),
+                    end = Offset(x, size.height)
+                )
+                gridHour += 6
+            }
+            rows.forEachIndexed { rowIndex, row ->
+                val top = rowIndex * rowHeightPx
+                row.segments.forEach { segment ->
+                    val color = when (segment.kind) {
+                        RasterKind.NATURAL -> naturalColor
+                        RasterKind.ALARM -> alarmColor
+                        RasterKind.NAP -> napColor
+                    }
+                    val heightPx = if (segment.kind == RasterKind.NAP) {
+                        rowHeightPx * 0.55f
+                    } else {
+                        rowHeightPx * 0.8f
+                    }
+                    val y = top + (rowHeightPx - heightPx) / 2f
+                    val startFraction = segment.startMinute / spanMinutes
+                    val endFraction = segment.endMinute / spanMinutes
+                    val left = rasterX(startFraction, size.width, rtl)
+                    val right = rasterX(endFraction, size.width, rtl)
+                    val x = minOf(left, right)
+                    val width = kotlin.math.abs(right - left).coerceAtLeast(2f)
+                    drawRect(
+                        color = color,
+                        topLeft = Offset(x, y),
+                        size = Size(width = width, height = heightPx)
+                    )
+                    if (segment.kind == RasterKind.ALARM) {
+                        // Marked wake edge: the alarm cut this night short.
+                        val edgeX = rasterX(endFraction, size.width, rtl)
+                        drawLine(
+                            color = wakeEdgeColor,
+                            start = Offset(edgeX, top),
+                            end = Offset(edgeX, top + rowHeightPx),
+                            strokeWidth = 3f
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RasterTable(rows: List<RasterRowData>, spanHours: Int, zone: ZoneId) {
+    val dateFormat = remember(zone) {
+        java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd")
+    }
+    val timeFormat = remember(zone) { java.time.format.DateTimeFormatter.ofPattern("HH:mm") }
+    val kindLabels = mapOf(
+        RasterKind.NATURAL to stringResource(R.string.raster_kind_natural),
+        RasterKind.ALARM to stringResource(R.string.raster_kind_alarm),
+        RasterKind.NAP to stringResource(R.string.raster_kind_nap)
+    )
+    Column {
+        rows.forEach { row ->
+            val windowStart = row.date.atStartOfDay(zone)
+            if (row.segments.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.raster_table_empty, row.date.format(dateFormat)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            row.segments.forEach { segment ->
+                val startTime = windowStart.plusMinutes(segment.startMinute.toLong())
+                val endTime = windowStart.plusMinutes(segment.endMinute.toLong())
+                Text(
+                    text = stringResource(
+                        R.string.raster_table_line,
+                        row.date.format(dateFormat),
+                        startTime.format(timeFormat),
+                        endTime.format(timeFormat),
+                        kindLabels.getValue(segment.kind) +
+                            if (segment.kind == RasterKind.ALARM) {
+                                " " + stringResource(R.string.raster_kind_alarm_edge)
+                            } else {
+                                ""
+                            }
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AboutSleepChartsSheet(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.about_sleep_charts_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                text = stringResource(R.string.about_sleep_charts_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            SUPERMEMO_SLEEP_CHART_URLS.forEach { url ->
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.outlinedButtonColors()
+                ) {
+                    Text(url.removePrefix("https://"))
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}

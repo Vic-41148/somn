@@ -101,6 +101,8 @@ fun HistoryScreen(
     val rangedSessions by viewModel.rangedSessions.collectAsState()
     val summary by viewModel.summary.collectAsState()
     val rangeDays by viewModel.rangeDays.collectAsState()
+    /** 3.7: drift-aware consistency label on the raster chart. */
+    val freeRunningSchedule by viewModel.freeRunningSchedule.collectAsState()
     /** Spec §6.6: off hides the score ring, best and streak, raw times/stages stay. */
     val showStreaksScores by viewModel.showStreaksScores.collectAsState()
     var selectedTypeFilter by remember { mutableStateOf<SessionType?>(null) }
@@ -221,6 +223,17 @@ fun HistoryScreen(
                         rangeLabel = rangeLabel(rangeDays, context.resources),
                         onRingClick = onNavigateToTrends,
                         showScores = showStreaksScores
+                    )
+                }
+            }
+
+            // 3.7: 48h/24h double-plotted raster (SuperMemo Sleep Chart phase 1).
+            // Anchored on all history, not the range filter, so drift reads whole.
+            if (allSessions.isNotEmpty()) {
+                item {
+                    SleepRasterCard(
+                        sessions = allSessions,
+                        freeRunning = freeRunningSchedule
                     )
                 }
             }

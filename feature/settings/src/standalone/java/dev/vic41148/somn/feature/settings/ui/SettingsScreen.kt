@@ -1036,6 +1036,17 @@ fun SettingsScreen(
                         checked = settings.healthConnectEnabled,
                         onCheckedChange = { viewModel.updateHealthConnectEnabled(it) }
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    SettingToggle(
+                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.free_running_schedule_title),
+                        checked = settings.freeRunningSchedule,
+                        onCheckedChange = { viewModel.updateFreeRunningSchedule(it) }
+                    )
+                    Text(
+                        text = stringResource(dev.vic41148.somn.feature.settings.R.string.free_running_schedule_description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
 
                     if (settings.healthConnectEnabled) {
                         Spacer(modifier = Modifier.height(8.dp))
