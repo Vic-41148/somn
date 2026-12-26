@@ -51,8 +51,7 @@ class DiarySessionUseCase {
             wakeEvents = awakenings.coerceAtLeast(0),
             sleepScore = score,
             moodRating = subjectiveQuality,
-            notes = "Diary entry: latency $latency min, ${awakenings.coerceAtLeast(0)} " +
-                "awakenings, WASO $waso min, quality $subjectiveQuality/5",
+            notes = "",
             isCompleted = true,
             timezoneId = timezoneId,
             isHomeSleep = true,
@@ -61,6 +60,13 @@ class DiarySessionUseCase {
         )
     }
 }
+
+/**
+ * D13 primary-night rule: diary nights are main overnight sleep blocks (unlike
+ * naps/commute/shift sessions) for streaks, debt, readiness, and bedtime timing.
+ */
+fun SleepSession.countsAsPrimaryNight(): Boolean =
+    sessionType == SessionType.MAIN_SLEEP || sessionType == SessionType.DIARY
 
 /**
  * D13 baseline rule: diary nights feed duration totals (debt, readiness,

@@ -54,7 +54,7 @@ class DiarySessionUseCaseTest {
         assertEquals(4, session.moodRating)
         assertEquals(startMillis + 15 * 60_000L, session.startTimeMillis)
         assertEquals(stopMillis, session.endTimeMillis)
-        assertTrue("notes carry the form: ${session.notes}", session.notes.contains("15"))
+        assertEquals("", session.notes)
     }
 
     @Test
@@ -165,5 +165,20 @@ class DiarySessionUseCaseTest {
 
         assertNotNull(result)
         assertEquals(1, result!!.nightsUsed)
+    }
+
+    @Test
+    fun diaryNightCountsTowardWeeklyRhythmStreak() {
+        val diary = build()!!
+        val wakeDate = diary.wakeDay(java.time.ZoneId.of("UTC"))
+        val rhythm = weeklyRhythm(
+            sessions = listOf(diary),
+            zone = java.time.ZoneId.of("UTC"),
+            today = wakeDate,
+            days = 7
+        )
+
+        assertNotNull(rhythm.last().second)
+        assertEquals(SessionType.DIARY, rhythm.last().second!!.sessionType)
     }
 }

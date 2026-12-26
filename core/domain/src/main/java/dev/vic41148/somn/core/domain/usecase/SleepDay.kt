@@ -46,7 +46,7 @@ fun mainSleepByWakeDay(
     val longestFirst = compareBy<SleepSession> { it.sleepDurationMinutes }
         .thenBy { it.endTimeMillis }
     return sessions
-        .filter { it.isCompleted && it.sessionType == SessionType.MAIN_SLEEP }
+        .filter { it.isCompleted && it.countsAsPrimaryNight() }
         .groupBy { it.wakeDay(zone) }
         .mapValues { (_, daySessions) -> daySessions.maxWithOrNull(longestFirst)!! }
 }

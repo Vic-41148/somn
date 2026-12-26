@@ -56,10 +56,10 @@ class TonightNeedUseCase {
         return total.coerceIn(0, MAX_NAP_CREDIT_MINUTES)
     }
 
-    /** Minutes trimmed because the most recent main night overslept. */
+    /** Minutes trimmed because the most recent primary night overslept. */
     fun oversleepRiskMinutes(sessions: List<SleepSession>): Int {
         val lastMain = sessions
-            .filter { it.isCompleted && it.sessionType == SessionType.MAIN_SLEEP }
+            .filter { it.isCompleted && it.countsAsPrimaryNight() }
             .maxByOrNull { it.startTimeMillis }
         return if (lastMain?.isOversleep == true) OVERSLEEP_RISK_MINUTES else 0
     }

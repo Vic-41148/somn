@@ -79,6 +79,11 @@ class ClinicianReportTest {
         assertTrue(allText, allText.contains(">= 10s"))
         assertTrue(allText, allText.contains("AHI"))
         assertTrue(allText, allText.contains("полисомнограф"))
+
+        val summarySection = model.sections.first { it.heading.contains("30 ноч") }
+        val rowText = summarySection.rows.joinToString(" ") { it.second }
+        assertTrue(rowText, rowText.contains("оценка 80"))
+        assertTrue(rowText, !rowText.contains("score 80"))
     }
 
     @Test

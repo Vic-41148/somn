@@ -223,7 +223,7 @@ fun toClinicianPdfModel(
             .toLocalDate().format(dateFormat)
         val value = if (includeScores) {
             "${formatDurationShort(session.sleepDurationMinutes)} · " +
-                "${session.sleepEfficiency.toInt()}% · score ${session.sleepScore}"
+                "${session.sleepEfficiency.toInt()}% · ${t("score", "оценка")} ${session.sleepScore}"
         } else {
             "${formatDurationShort(session.sleepDurationMinutes)} · " +
                 "${session.sleepEfficiency.toInt()}%"
