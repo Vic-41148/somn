@@ -1551,11 +1551,44 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     HorizontalDivider()
                     Spacer(modifier = Modifier.height(8.dp))
+                    val noCredentialMsg = stringResource(
+                        dev.vic41148.somn.feature.settings.R.string.app_lock_no_credential
+                    )
+                    var appLockWarning by remember { mutableStateOf<String?>(null) }
                     SettingToggle(
                         title = "Lock Somn on start",
                         checked = settings.appLockEnabled,
-                        onCheckedChange = { viewModel.updateAppLockEnabled(it) }
+                        onCheckedChange = { wantEnabled ->
+                            if (!wantEnabled) {
+                                appLockWarning = null
+                                viewModel.updateAppLockEnabled(false)
+                            } else {
+                                val authMask = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                                    androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                                        androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                                } else {
+                                    androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                                        androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                                }
+                                val ok = androidx.biometric.BiometricManager.from(context)
+                                    .canAuthenticate(authMask) ==
+                                    androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS
+                                if (ok) {
+                                    appLockWarning = null
+                                    viewModel.updateAppLockEnabled(true)
+                                } else {
+                                    appLockWarning = noCredentialMsg
+                                }
+                            }
+                        }
                     )
+                    appLockWarning?.let { warning ->
+                        Text(
+                            text = warning,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                     Text(
                         text = "Ask for biometrics or the device PIN before showing your sleep " +
                             "data. Tracking, alarms, and backups keep running while locked.",

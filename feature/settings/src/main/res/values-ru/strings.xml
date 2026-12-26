@@ -47,4 +47,5 @@
     <string name="nas_sync_failed_no_passphrase">Ошибка синхронизации — сначала задайте ключ восстановления в разделе «Экспорт и резервное копирование»</string>
     <string name="nas_sync_failed_incomplete_config">Ошибка синхронизации — укажите корректный адрес NAS-сервера</string>
     <string name="nas_sync_failed_generic">Ошибка синхронизации — проверьте подключение и журнал сервера</string>
+    <string name="app_lock_no_credential">Сначала настройте PIN-код, графический ключ, пароль или биометрию в настройках устройства</string>
 </resources>

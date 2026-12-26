@@ -49,4 +49,5 @@
     <string name="nas_sync_failed_no_passphrase">Sync failed — set a recovery key in Data Export &amp; Backup first</string>
     <string name="nas_sync_failed_incomplete_config">Sync failed — enter a valid NAS server host</string>
     <string name="nas_sync_failed_generic">Sync failed — check your connection and server log</string>
+    <string name="app_lock_no_credential">Set up a device PIN, pattern, password, or biometric in system settings first</string>
 </resources>
