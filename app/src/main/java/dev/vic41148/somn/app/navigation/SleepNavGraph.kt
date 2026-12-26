@@ -262,6 +262,9 @@ fun SleepNavGraph(
                         navController.navigate(Screen.Home.route) {
                             popUpTo("onboarding") { inclusive = true }
                         }
+                    },
+                    onRestoreFromBackup = {
+                        navController.navigate("data_export")
                     }
                 )
             }

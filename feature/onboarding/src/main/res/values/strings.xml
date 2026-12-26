@@ -10,6 +10,7 @@
     <string name="welcome_tagline">The first sleep app that understands\nyour body, not just your bedtime.</string>
     <string name="welcome_privacy">We will ask a few questions to personalize your experience. Your data stays on your device, always.</string>
     <string name="get_started">Get Started</string>
+    <string name="welcome_restore_backup">Restore from backup…</string>
     <string name="all_set">You are all set!</string>
     <string name="personalized_tracking">We personalized your sleep tracking for your biology.</string>
     <string name="life_stage">Life stage</string>

@@ -24,12 +24,11 @@ import javax.inject.Singleton
  * Where the mandatory pre-update snapshot lives. The snapshot itself (a real portable
  * database copy) is kept in app-private storage, which survives an in-place update.
  * When a recovery passphrase is set, an encrypted mirror is also written to visible
- * storage so a reinstall can find it — plaintext never lands in shared storage.
- * Legacy sessions-only export zips are NOT offered (RV-M3): the prompt restores
- * through the database restore, which cannot read that format, and those files
- * are the user's own exports, left untouched.
+ * `Download/Somn/` storage so the user can pick it via the system file picker after
+ * a reinstall (Android 10+ Scoped Storage restricts automatic `MediaStore` queries
+ * to the installing UID) — plaintext never lands in shared storage.
  *
- * [findLatestPreUpdateBackup] powers the "Restore from backup made on [date]?" prompt.
+ * [findLatestPreUpdateBackup] powers the in-place post-update "Restore your data?" prompt.
  */
 @Singleton
 class UpdateBackupStore @Inject constructor(
@@ -61,10 +60,10 @@ class UpdateBackupStore @Inject constructor(
     }
 
     /**
-     * Best-effort encrypted mirror of the current database in visible storage, for
-     * reinstall recovery. Only ever writes when a recovery passphrase is set (the
-     * mirror is enveloped under it); failure is logged, never fatal — the private
-     * snapshot remains the gate.
+     * Best-effort encrypted mirror of the current database in visible `Download/Somn/`
+     * storage so a reinstalling user can select it with the system file picker (`OpenDocument`).
+     * Only ever writes when a recovery passphrase is set (the mirror is enveloped under it);
+     * failure is logged, never fatal — the private snapshot remains the gate.
      */
     suspend fun mirrorEncryptedSnapshot(): Boolean = withContext(Dispatchers.IO) {
         val passphrase = preferencesRepository.getBackupPassphrase()
@@ -125,64 +124,74 @@ class UpdateBackupStore @Inject constructor(
                 false
             }
         }
-        val dir = publicLegacyDir() ?: return false
-        dir.mkdirs()
-        source.copyTo(File(dir, name), overwrite = true)
-        return true
+        return try {
+            val dir = publicLegacyDir() ?: return false
+            if (!dir.exists() && !dir.mkdirs()) return false
+            source.copyTo(File(dir, name), overwrite = true)
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Legacy external pre-update mirror unavailable (${e.javaClass.simpleName})")
+            false
+        }
     }
 
-    // ---- read-only lookup of pre-change visible copies ----
+    // ---- read-only lookup of pre-change visible copies owned by this UID ----
 
     private fun findLatestVisible(): BackupRef? {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val resolver = context.contentResolver
-            val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            val projection = arrayOf(
-                MediaStore.Downloads._ID,
-                MediaStore.Downloads.DISPLAY_NAME,
-                MediaStore.Downloads.DATE_ADDED
-            )
-            val selection = "${MediaStore.Downloads.RELATIVE_PATH} = ? OR ${MediaStore.Downloads.RELATIVE_PATH} LIKE ?"
-            val args = arrayOf(VISIBLE_DIRECTORY, "$VISIBLE_DIRECTORY%")
-            val sort = "${MediaStore.Downloads.DATE_ADDED} DESC"
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val resolver = context.contentResolver
+                val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                val projection = arrayOf(
+                    MediaStore.Downloads._ID,
+                    MediaStore.Downloads.DISPLAY_NAME,
+                    MediaStore.Downloads.DATE_ADDED
+                )
+                val selection = "${MediaStore.Downloads.RELATIVE_PATH} = ? OR ${MediaStore.Downloads.RELATIVE_PATH} LIKE ?"
+                val args = arrayOf(VISIBLE_DIRECTORY, "$VISIBLE_DIRECTORY%")
+                val sort = "${MediaStore.Downloads.DATE_ADDED} DESC"
 
-            var candidate: String? = null
-            var candidateDate = Long.MIN_VALUE
-            resolver.query(collection, projection, selection, args, sort)?.use { cursor ->
-                while (cursor.moveToNext()) {
-                    val name = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Downloads.DISPLAY_NAME))
-                    val date = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Downloads.DATE_ADDED))
-                    val isCandidate = name.startsWith(PreUpdateBackupFiles.SNAPSHOT_PREFIX)
-                    if (isCandidate && date >= candidateDate) {
-                        candidate = name
-                        candidateDate = date
+                var candidate: String? = null
+                var candidateDate = Long.MIN_VALUE
+                resolver.query(collection, projection, selection, args, sort)?.use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val name = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Downloads.DISPLAY_NAME))
+                        val date = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Downloads.DATE_ADDED))
+                        val isCandidate = name.startsWith(PreUpdateBackupFiles.SNAPSHOT_PREFIX)
+                        if (isCandidate && date >= candidateDate) {
+                            candidate = name
+                            candidateDate = date
+                        }
                     }
                 }
+                if (candidate == null) return null
+                val uri = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                val where = "${MediaStore.Downloads.DISPLAY_NAME} = ?"
+                val foundUri = resolver.query(uri, arrayOf(MediaStore.Downloads._ID), where, arrayOf(candidate), null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val id = c.getLong(c.getColumnIndexOrThrow(MediaStore.Downloads._ID))
+                        android.content.ContentUris.withAppendedId(uri, id)
+                    } else null
+                }
+                if (foundUri == null) return null
+                val cache = File(context.cacheDir, candidate)
+                resolver.openInputStream(foundUri)?.use { input ->
+                    cache.outputStream().use { output -> input.copyTo(output) }
+                }
+                if (!cache.exists()) return null
+                BackupRef(candidate, cache)
+            } else {
+                val p = publicLegacyDir() ?: return null
+                val files = p.listFiles()?.filter {
+                    it.name.startsWith(PreUpdateBackupFiles.SNAPSHOT_PREFIX)
+                }?.toList() ?: return null
+                if (files.isEmpty()) return null
+                val newest = files.maxByOrNull { it.lastModified() } ?: return null
+                BackupRef(newest.name, newest)
             }
-            if (candidate == null) return null
-            val uri = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            val where = "${MediaStore.Downloads.DISPLAY_NAME} = ?"
-            val foundUri = resolver.query(uri, arrayOf(MediaStore.Downloads._ID), where, arrayOf(candidate), null)?.use { c ->
-                if (c.moveToFirst()) {
-                    val id = c.getLong(c.getColumnIndexOrThrow(MediaStore.Downloads._ID))
-                    android.content.ContentUris.withAppendedId(uri, id)
-                } else null
-            }
-            if (foundUri == null) return null
-            val cache = File(context.cacheDir, candidate)
-            resolver.openInputStream(foundUri)?.use { input ->
-                cache.outputStream().use { output -> input.copyTo(output) }
-            }
-            if (!cache.exists()) return null
-            return BackupRef(candidate, cache)
-        } else {
-            val p = publicLegacyDir() ?: return null
-            val files = p.listFiles()?.filter {
-                it.name.startsWith(PreUpdateBackupFiles.SNAPSHOT_PREFIX)
-            }?.toList() ?: return null
-            if (files.isEmpty()) return null
-            val newest = files.maxByOrNull { it.lastModified() } ?: return null
-            return BackupRef(newest.name, newest)
+        } catch (e: Exception) {
+            Log.w(TAG, "Visible pre-update backup lookup unavailable (${e.javaClass.simpleName})")
+            null
         }
     }
 

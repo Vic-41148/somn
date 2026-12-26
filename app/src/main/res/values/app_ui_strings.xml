@@ -28,7 +28,7 @@
     <string name="update_continue">Continue Anyway</string>
     <string name="update_backup_message">You haven\'t configured NAS Sync or a recovery passphrase. A backup will still be created automatically before the update.</string>
     <string name="update_restore_title">Restore your data?</string>
-    <string name="update_restore_message">We found a backup made before your last update (%1$s). Restore it into the fresh install?</string>
+    <string name="update_restore_message">We found a backup made before your last update (%1$s). Restore it now?</string>
     <string name="update_restore_action">Restore</string>
     <string name="update_restore_encrypted_hint">This backup is encrypted. Enter your recovery key to restore it.</string>
     <string name="update_restore_key_label">Recovery key</string>
