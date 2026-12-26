@@ -8,6 +8,7 @@
     <string name="breathe_in">Breathe In</string>
     <string name="hold">Hold</string>
     <string name="exhale">Exhale</string>
+    <string name="breathing_seconds_remaining">%1$ds</string>
     <string name="cognitive_dump">Cognitive Dump</string>
     <string name="cognitive_description">Write the loop. Then release it.</string>
     <string name="cognitive_intro">Enter any lingering thoughts or worries. The app saves nothing permanently. The entry leaves your mind for now.</string>

@@ -86,8 +86,9 @@ class TrendsAndChartsF47Test {
         assertThat(pill).contains("val dragSign = if (isRtl) -1f else 1f")
 
         val breathing = File(root, "feature/winddown/src/main/java/dev/vic41148/somn/feature/winddown/ui/BreathingExerciseScreen.kt").readText()
-        assertThat(breathing).contains("durationMillis = 4000")
-        assertThat(breathing).contains("delay(7000)")
-        assertThat(breathing).contains("durationMillis = 8000")
+        assertThat(breathing).contains("BREATH_INHALE_MS = 4_000L")
+        assertThat(breathing).contains("BREATH_HOLD_MS = 7_000L")
+        assertThat(breathing).contains("BREATH_EXHALE_MS = 8_000L")
+        assertThat(breathing).contains("withFrameNanos")
     }
 }
