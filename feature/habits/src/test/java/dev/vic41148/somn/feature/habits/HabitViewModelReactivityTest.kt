@@ -15,6 +15,7 @@ import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.data.repository.TagRepository
 import dev.vic41148.somn.core.data.repository.UserProfileRepository
+import dev.vic41148.somn.core.domain.model.HabitEntry
 import dev.vic41148.somn.core.domain.usecase.CorrelationUseCase
 import dev.vic41148.somn.core.domain.usecase.SleepDebtUseCase
 import kotlinx.coroutines.runBlocking
@@ -125,5 +126,17 @@ class HabitViewModelReactivityTest {
         drainAsync()
 
         assertThat(viewModel.tagImpacts.value.map { it.tagName }).contains("Late caffeine")
+    }
+
+    @Test
+    fun logEntry_emitsLoggedFeedbackAndClearToastResetsIt() = runBlocking {
+        assertThat(viewModel.toastFeedback.value).isNull()
+        viewModel.logEntry(HabitEntry.Stress(level = 2))
+        drainAsync()
+
+        assertThat(viewModel.toastFeedback.value).isEqualTo(HabitLogFeedback.LOGGED)
+
+        viewModel.clearToast()
+        assertThat(viewModel.toastFeedback.value).isNull()
     }
 }

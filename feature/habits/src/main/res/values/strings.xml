@@ -36,4 +36,6 @@
     <string name="stress_stressed">Stressed</string>
     <string name="stress_very_stressed">Very stressed</string>
     <string name="log_stress_level">Log stress level %1$d</string>
+    <string name="habit_logged">Habit logged</string>
+    <string name="habit_save_failed">Failed to save. Please try again.</string>
 </resources>

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,10 +45,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -100,18 +106,40 @@ fun DailyLogScreen(
     val showMedication = profile?.neurodivergentProfile?.adhdMode == true ||
         profile?.neurodivergentProfile?.medicationTracking == true
     val timeFormatPref by viewModel.timeFormatPreference.collectAsState()
+    val toastFeedback by viewModel.toastFeedback.collectAsState()
+    val toastText = toastFeedback?.let { stringResource(it.messageRes) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(toastFeedback, toastText) {
+        val message = toastText ?: return@LaunchedEffect
+        try {
+            snackbarHostState.showSnackbar(
+                message = message,
+                duration = SnackbarDuration.Short
+            )
+        } finally {
+            viewModel.clearToast()
+        }
+    }
     val locale = LocalConfiguration.current.locales[0]
     val use24h = resolve24h(timeFormatPref, locale, DateFormat.is24HourFormat(LocalContext.current))
     val timeFormatter = remember(locale, use24h) {
         DateTimeFormatter.ofPattern(if (use24h) "HH:mm" else "h:mm a", locale)
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 16.dp)
-    ) {
+    Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = {
+            // Lifted clear of the floating dock overlay.
+            SnackbarHost(snackbarHostState, modifier = Modifier.padding(bottom = 96.dp))
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 16.dp)
+        ) {
         Text(
             text = stringResource(R.string.todays_log),
             style = MaterialTheme.typography.headlineSmall,
@@ -217,6 +245,7 @@ fun DailyLogScreen(
         // The floating dock overlays content (no Scaffold slot), so the column
         // ends with clearance for it instead of running underneath the pill.
         Spacer(modifier = Modifier.height(72.dp))
+        }
     }
 }
 
