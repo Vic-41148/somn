@@ -35,6 +35,8 @@ class AudioEventClassifier(
         // timeline. With it, breaths separated by short quiet gaps merge into one event
         // per bout; a lone cough still emits once its quiet tail has passed.
         private const val QUIET_BUFFERS_TO_CLOSE = 4
+        private const val SUB_WINDOW_SAMPLES = 1600 // 100ms at 16kHz for sub-second cough timing
+        private const val LOUD_THRESHOLD_DB = 45.0
     }
 
     private var loudBufferCount = 0
@@ -100,11 +102,13 @@ class AudioEventClassifier(
         val durationSec = (loudBufferCount * bufferSize.toDouble()) / AudioCollector.SAMPLE_RATE.toDouble()
         val avgZcr = if (loudBufferCount > 0) (sumZcr / loudBufferCount).toInt() else 0
         val outBuffer = currentBuffer.toShortArray()
+        val activeDurationSec = computeActiveDurationSeconds(outBuffer)
 
         val type = yamnetClassify?.invoke(outBuffer) ?: when {
             // Duration & ZCR heuristic classification (fallback when YAMNet is
-            // disabled, or returned null for this buffer)
-            durationSec < 0.8 && maxZcr < 1500 -> AudioEventType.COUGH
+            // disabled, or returned null for this buffer). Measure active 100ms sub-windows
+            // so short coughs (<0.8s) inside 1-second production buffers stay detectable (F-33).
+            activeDurationSec in 0.05..0.8 && maxZcr < 1500 -> AudioEventType.COUGH
             maxZcr > 2000 || avgZcr > 1000 -> AudioEventType.TALK
             else -> AudioEventType.SNORE
         }
@@ -126,6 +130,26 @@ class AudioEventClassifier(
 
         // Only return events > some min threshold to avoid noise
         return if (event.intensityDecibels > 50) Pair(event, outBuffer) else null
+    }
+
+    private fun computeActiveDurationSeconds(samples: ShortArray): Double {
+        if (samples.isEmpty()) return 0.0
+        var activeSubWindows = 0
+        var offset = 0
+        while (offset < samples.size) {
+            val end = minOf(samples.size, offset + SUB_WINDOW_SAMPLES)
+            var sumSq = 0.0
+            for (i in offset until end) {
+                val s = samples[i].toDouble()
+                sumSq += s * s
+            }
+            val rms = sqrt(sumSq / (end - offset))
+            if (calculateDecibels(rms) > LOUD_THRESHOLD_DB) {
+                activeSubWindows++
+            }
+            offset = end
+        }
+        return (activeSubWindows * SUB_WINDOW_SAMPLES) / AudioCollector.SAMPLE_RATE.toDouble()
     }
 
     private fun calculateRMS(buffer: ShortArray): Double {
