@@ -28,21 +28,29 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import dev.vic41148.somn.feature.alarm.AlarmViewModel
 import dev.vic41148.somn.feature.alarm.R
+import android.os.Build
 import android.text.format.DateFormat
 import androidx.compose.ui.platform.LocalContext
+import dev.vic41148.somn.core.domain.model.CaptchaType
+import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AlarmEditScreen(
     alarmId: Long = 0L,
     onSaved: () -> Unit,
     viewModel: AlarmViewModel = hiltViewModel()
 ) {
+    val context = LocalContext.current
     val editingAlarm by viewModel.editingAlarm.collectAsState()
     
     // UI state
     var label by rememberSaveable { mutableStateOf("") }
     var wakeWindow by rememberSaveable { mutableStateOf(30f) }
+    var vibrationEnabled by rememberSaveable { mutableStateOf(true) }
+    var gradualVolumeSeconds by rememberSaveable { mutableIntStateOf(60) }
+    var captchaTypeName by rememberSaveable { mutableStateOf(CaptchaType.NONE.name) }
+    var showFullScreenPrompt by remember { mutableStateOf(false) }
     var isInitialized by rememberSaveable { mutableStateOf(false) }
     var savedHour by rememberSaveable { mutableIntStateOf(7) }
     var savedMinute by rememberSaveable { mutableIntStateOf(0) }
@@ -122,6 +130,9 @@ fun AlarmEditScreen(
                     label = it.label
                     wakeWindow = it.wakeWindowMinutes.toFloat()
                     repeatDays = it.repeatDays
+                    vibrationEnabled = it.vibrationEnabled
+                    gradualVolumeSeconds = it.gradualVolumeSeconds
+                    captchaTypeName = it.captchaType.name
                     // The picker used to snapshot editingAlarm?.hour at first composition (null ->
                     // 7:00) and never sync, so editing an alarm always opened showing 7:00 AM.
                     savedHour = it.hour
@@ -331,6 +342,78 @@ fun AlarmEditScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
+            Spacer(modifier = Modifier.height(20.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = stringResource(R.string.alarm_vibration),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Switch(
+                    checked = vibrationEnabled,
+                    onCheckedChange = { vibrationEnabled = it }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(
+                text = if (gradualVolumeSeconds <= 0) {
+                    stringResource(R.string.alarm_gradual_volume_off)
+                } else {
+                    stringResource(R.string.alarm_gradual_volume_seconds, gradualVolumeSeconds)
+                },
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.Start)
+            )
+            Slider(
+                value = gradualVolumeSeconds.toFloat().coerceIn(0f, 120f),
+                onValueChange = { raw ->
+                    gradualVolumeSeconds = ((raw / 15f).roundToInt() * 15).coerceIn(0, 120)
+                },
+                valueRange = 0f..120f,
+                steps = 7,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(
+                text = stringResource(R.string.alarm_captcha_override),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.Start)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            val selectedCaptcha = runCatching { CaptchaType.valueOf(captchaTypeName) }
+                .getOrDefault(CaptchaType.NONE)
+            val captchaOptions = listOf(
+                CaptchaType.NONE to stringResource(R.string.captcha_use_default),
+                CaptchaType.MATH to stringResource(R.string.captcha_math),
+                CaptchaType.SHAKE to stringResource(R.string.captcha_shake),
+                CaptchaType.QR_SCAN to stringResource(R.string.captcha_qr),
+                CaptchaType.NFC to stringResource(R.string.captcha_nfc)
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                captchaOptions.forEach { (type, chipLabel) ->
+                    FilterChip(
+                        selected = selectedCaptcha == type,
+                        onClick = { captchaTypeName = type.name },
+                        label = { Text(chipLabel) }
+                    )
+                }
+            }
+
                 Spacer(modifier = Modifier.height(24.dp))
             }
 
@@ -343,6 +426,8 @@ fun AlarmEditScreen(
             ) {
                 Button(
                     onClick = {
+                        val chosenCaptcha = runCatching { CaptchaType.valueOf(captchaTypeName) }
+                            .getOrDefault(CaptchaType.NONE)
                         if (alarmId > 0 && editingAlarm != null) {
                             viewModel.updateAlarm(
                                 editingAlarm!!.copy(
@@ -350,7 +435,10 @@ fun AlarmEditScreen(
                                     minute = timePickerState.minute,
                                     label = label,
                                     repeatDays = repeatDays,
-                                    wakeWindowMinutes = wakeWindow.toInt()
+                                    wakeWindowMinutes = wakeWindow.toInt(),
+                                    vibrationEnabled = vibrationEnabled,
+                                    gradualVolumeSeconds = gradualVolumeSeconds,
+                                    captchaType = chosenCaptcha
                                 )
                             )
                         } else {
@@ -358,16 +446,54 @@ fun AlarmEditScreen(
                                 hour = timePickerState.hour,
                                 minute = timePickerState.minute,
                                 label = label,
+                                captchaType = chosenCaptcha.name,
                                 repeatDays = repeatDays,
-                                wakeWindowMinutes = wakeWindow.toInt()
+                                wakeWindowMinutes = wakeWindow.toInt(),
+                                vibrationEnabled = vibrationEnabled,
+                                gradualVolumeSeconds = gradualVolumeSeconds
                             )
                         }
-                        onSaved()
+                        if (needsFullScreenIntentPrompt(
+                                Build.VERSION.SDK_INT,
+                                canUseFullScreenIntentCompat(context)
+                            )
+                        ) {
+                            showFullScreenPrompt = true
+                        } else {
+                            onSaved()
+                        }
                     },
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(if (alarmId > 0) stringResource(R.string.update_alarm) else stringResource(R.string.save_alarm))
                 }
+            }
+            if (showFullScreenPrompt) {
+                AlertDialog(
+                    onDismissRequest = {
+                        showFullScreenPrompt = false
+                        onSaved()
+                    },
+                    title = { Text(stringResource(R.string.fsi_prompt_title)) },
+                    text = { Text(stringResource(R.string.fsi_prompt_body)) },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            showFullScreenPrompt = false
+                            runCatching { context.startActivity(fullScreenIntentSettingsIntent(context)) }
+                            onSaved()
+                        }) {
+                            Text(stringResource(R.string.fsi_open_settings))
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = {
+                            showFullScreenPrompt = false
+                            onSaved()
+                        }) {
+                            Text(stringResource(R.string.fsi_not_now))
+                        }
+                    }
+                )
             }
             }
         }

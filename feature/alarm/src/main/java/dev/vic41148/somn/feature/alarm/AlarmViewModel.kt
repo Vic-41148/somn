@@ -104,7 +104,9 @@ class AlarmViewModel @Inject constructor(
         // It was missing entirely. A new alarm always took the Alarm 30-minute default and silently
         // discarded whatever the user had just set on the edit screen's wake-window slider. Only
         // editing an existing alarm ever persisted the value.
-        wakeWindowMinutes: Int = 30
+        wakeWindowMinutes: Int = 30,
+        vibrationEnabled: Boolean = true,
+        gradualVolumeSeconds: Int = 60
     ) {
         viewModelScope.launch {
             val alarm = Alarm(
@@ -113,6 +115,8 @@ class AlarmViewModel @Inject constructor(
                 label = label,
                 repeatDays = repeatDays,
                 wakeWindowMinutes = wakeWindowMinutes,
+                vibrationEnabled = vibrationEnabled,
+                gradualVolumeSeconds = gradualVolumeSeconds,
                 captchaType = try {
                     CaptchaType.valueOf(captchaType.uppercase())
                 } catch (e: Exception) {
