@@ -302,8 +302,8 @@ private fun DebtBarChart(days: List<DailyDebt>) {
 
                 val barColor = when {
                     !day.hasData -> noDataColor
-                    day.hasSurplus -> surplusColor
-                    else -> deficitColor
+                    day.hasDeficit -> deficitColor
+                    else -> surplusColor
                 }
 
                 Column(

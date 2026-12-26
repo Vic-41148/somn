@@ -34,6 +34,7 @@ data class DailyDebt(
 ) {
     val debtMinutes: Int get() = targetMinutes - actualMinutes
     val hasSurplus: Boolean get() = debtMinutes < 0
+    val hasDeficit: Boolean get() = debtMinutes > 0
     val hasData: Boolean get() = actualMinutes > 0
 }
 
