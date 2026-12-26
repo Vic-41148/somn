@@ -352,12 +352,13 @@ class BackupRepository @Inject constructor(
     }
 
     /** Byte-for-byte check of a just-written copy against its source file. */
-    private fun verifyWrittenBytes(doc: DocumentFile, source: File): Boolean {
+    internal fun verifyWrittenBytes(doc: DocumentFile, source: File): Boolean {
         return try {
             val writtenDigest = context.contentResolver.openInputStream(doc.uri)?.use { input ->
                 digestOf(input)
             } ?: return false
-            writtenDigest.contentEquals(digestOf(source.inputStream()))
+            val sourceDigest = source.inputStream().use { digestOf(it) }
+            writtenDigest.contentEquals(sourceDigest)
         } catch (e: Exception) {
             Log.w(TAG, "Written copy failed byte verification (${e.javaClass.simpleName})")
             false
@@ -505,15 +506,6 @@ class BackupRepository @Inject constructor(
                 return@withContext RestoreResult.Failure(text(R.string.backup_passphrase_required))
             }
 
-            // A device-bound Keystore blob from an older Somn names its own failure: no key
-            // the user types can ever open it. Everything else stages for validation below,
-            // including raw ciphertext backups, which carry no SQLite header by design.
-            if (!encrypted && !prefix.startsWithSqliteHeader() && looksLikeLegacyKeystoreBlob(prefix)) {
-                return@withContext RestoreResult.Failure(
-                    text(R.string.backup_legacy_device_key)
-                )
-            }
-
             resolver.openInputStream(backupUri)?.use { input ->
                 staging.outputStream().use { output ->
                     // Bounded on the way in: a lying provider or a corrupt envelope must fail
@@ -536,9 +528,10 @@ class BackupRepository @Inject constructor(
             val plaintextBackup = looksLikeSqlite(staging)
             val rawCiphertextBackup = !plaintextBackup && keyManager.isEncryptedSQLite(staging, key)
             if (!plaintextBackup && !rawCiphertextBackup) {
-                return@withContext RestoreResult.Failure(
-                    text(R.string.backup_invalid)
-                )
+                // Only classify as a legacy Keystore blob after isEncryptedSQLite has failed
+                // (F-42): a valid raw SQLCipher ciphertext can legitimately start with 0x0C.
+                val failureRes = invalidBackupFailureRes(encrypted, prefix)
+                return@withContext RestoreResult.Failure(text(failureRes))
             }
             if (!keyManager.passesIntegrityCheck(staging, if (plaintextBackup) null else key)) {
                 return@withContext RestoreResult.Failure(
@@ -1065,6 +1058,13 @@ class BackupRepository @Inject constructor(
      */
     private fun looksLikeLegacyKeystoreBlob(prefix: ByteArray): Boolean =
         prefix.isNotEmpty() && prefix[0].toInt() == 12
+
+    internal fun invalidBackupFailureRes(encrypted: Boolean, prefix: ByteArray): Int =
+        if (!encrypted && looksLikeLegacyKeystoreBlob(prefix)) {
+            R.string.backup_legacy_device_key
+        } else {
+            R.string.backup_invalid
+        }
 
     /**
      * Creates a brand-new document in [tree] and writes to it (RV-M4). An existing
