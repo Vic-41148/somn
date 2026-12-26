@@ -112,6 +112,7 @@ class SleepTrackingService : Service() {
     private var stopViaActionStop = false
 
     private var wakeLock: PowerManager.WakeLock? = null
+    private var sessionJob: kotlinx.coroutines.CompletableJob? = null
     private val serviceScope = CoroutineScope(
         Dispatchers.IO + SupervisorJob() + CoroutineExceptionHandler { _, e ->
             // Any uncaught collector/loop failure (e.g. a Room write error mid-session) must
@@ -339,6 +340,27 @@ class SleepTrackingService : Service() {
 
     private fun startTracking(sessionId: Long, mode: TrackingMode) {
         initCollectorsIfNeeded()
+        // Duplicate ACTION_START for the already-active session must not stack collectors or wake locks.
+        if (_trackingState.value == TrackingState.TRACKING && _currentSessionId.value == sessionId) {
+            return
+        }
+        // Tear down any prior session resources cleanly before re-arming (crash recovery or restart).
+        sessionJob?.cancel()
+        sessionJob = null
+        collectionJob?.cancel()
+        collectionJob = null
+        audioJob?.cancel()
+        audioJob = null
+        accelerometerCollector.stop()
+        audioCollector.stop()
+        sonarCollector.stop()
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
+
+        val activeJob = kotlinx.coroutines.SupervisorJob(serviceScope.coroutineContext[Job])
+        sessionJob = activeJob
+        val activeScope = CoroutineScope(serviceScope.coroutineContext + activeJob)
+
         val recordAudioGranted = checkSelfPermission(
             android.Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
@@ -373,7 +395,7 @@ class SleepTrackingService : Service() {
             PowerManager.PARTIAL_WAKE_LOCK, "Somn::TrackingWakeLock"
         ).apply { acquire(14 * 60 * 60 * 1000L) }
 
-        serviceScope.launch {
+        activeScope.launch {
             nextAlarm = alarmRepository.getNextAlarm()
             // Honors repeatDays: a weekday-only alarm must not be watched on the wrong day.
             nextAlarmTimeMillis = nextAlarm?.nextTriggerMillis()
@@ -383,7 +405,7 @@ class SleepTrackingService : Service() {
         if (recordAudioGranted) {
             // Only start AudioCollector if NOT in sonar mode (sonar owns the mic)
             if (effectiveMode != TrackingMode.SONAR) {
-                serviceScope.launch {
+                activeScope.launch {
                     // Task 14 (AUDIO-01): rebuild the classifier per-session so a mid-session
                     // preference change does not need a service restart to take effect. Read
                     // before starting collection so no buffer races the flag on session start.
@@ -412,14 +434,14 @@ class SleepTrackingService : Service() {
                     }
 
                     audioCollector.start()
-                    audioJob = serviceScope.launch { audioCollector.collectLoop() }
-                    serviceScope.launch {
+                    audioJob = activeScope.launch { audioCollector.collectLoop() }
+                    activeScope.launch {
                         audioCollector.audioFlow.collect { buffer ->
                             handleAudioBuffer(buffer, sessionId)
                         }
                     }
                 }
-                serviceScope.launch {
+                activeScope.launch {
                     audioCollector.recordingFailed.collect {
                         android.util.Log.w("SleepTrackingService",
                             "Microphone failed to initialize - session $sessionId will have no audio events/BRPM")
@@ -431,36 +453,39 @@ class SleepTrackingService : Service() {
 
         // ── Movement collection: sonar OR accelerometer ────────────────────────
         when (effectiveMode) {
-            TrackingMode.SONAR -> startSonarCollection(sessionId)
-            TrackingMode.ACCELEROMETER -> startAccelerometerCollection(sessionId)
+            TrackingMode.SONAR -> startSonarCollection(sessionId, activeScope)
+            TrackingMode.ACCELEROMETER -> startAccelerometerCollection(sessionId, activeScope)
         }
     }
 
     // ─── Sonar movement pipeline ───────────────────────────────────────────────
 
-    private fun startSonarCollection(sessionId: Long) {
+    private fun startSonarCollection(
+        sessionId: Long,
+        activeScope: CoroutineScope = serviceScope
+    ) {
         sonarCollector.start()
 
         // Forward calibration state to companion so UI can observe
-        serviceScope.launch {
+        activeScope.launch {
             sonarCollector.calibrationFlow.collect { state ->
                 _sonarCalibrationState.value = state
             }
         }
 
         // Handle SNR fallback → switch transparently to accelerometer
-        serviceScope.launch {
+        activeScope.launch {
             sonarCollector.fallbackRequired.collect {
                 android.util.Log.w("SleepTrackingService",
                     "${SonarCollector.EVENT_TAG_FALLBACK}: switching to accelerometer")
                 sonarCollector.stop()
                 _activeTrackingMode.value = TrackingMode.ACCELEROMETER
-                startAccelerometerCollection(sessionId)
+                startAccelerometerCollection(sessionId, activeScope)
             }
         }
 
         // Collect sonar epochs (null during calibration - skip those)
-        collectionJob = serviceScope.launch {
+        collectionJob = activeScope.launch {
             sonarCollector.epochFlow.collect { sonarEpoch ->
                 sonarEpoch ?: return@collect   // null = calibration window, skip
 
@@ -476,7 +501,10 @@ class SleepTrackingService : Service() {
 
     // ─── Accelerometer movement pipeline ──────────────────────────────────────
 
-    private fun startAccelerometerCollection(sessionId: Long) {
+    private fun startAccelerometerCollection(
+        sessionId: Long,
+        activeScope: CoroutineScope = serviceScope
+    ) {
         accelerometerCollector.start()
 
         // Phone-lifted → immediate AWAKE epoch. Written raw, bypassing the stage-smoothing
@@ -491,7 +519,7 @@ class SleepTrackingService : Service() {
         // Debounce motion inserts to one per epoch window and run the smart-wake check on
         // this path too, so a motion burst inside the wake window fires early wake even
         // when its regular epoch is skipped.
-        serviceScope.launch {
+        activeScope.launch {
             accelerometerCollector.liftEvents.collect { liftEvent ->
                 val isLift = liftEvent.type == AccelerometerCollector.LiftEventType.PHONE_LIFTED
                 val isMotion = liftEvent.type == AccelerometerCollector.LiftEventType.SIGNIFICANT_MOTION
@@ -516,7 +544,7 @@ class SleepTrackingService : Service() {
             }
         }
 
-        collectionJob = serviceScope.launch {
+        collectionJob = activeScope.launch {
             accelerometerCollector.epochFlow.collect { epochData ->
                 if (skipNextEpoch) { skipNextEpoch = false; return@collect }
                 handleEpoch(epochData, sessionId)
@@ -756,9 +784,12 @@ class SleepTrackingService : Service() {
         accelerometerCollector.stop()
         audioCollector.stop()
         sonarCollector.stop()
+        sessionJob?.cancel()
+        sessionJob = null
         collectionJob?.cancel()
         audioJob?.cancel()
         wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
         _trackingState.value = TrackingState.IDLE
         notifyTrackingStateChanged(this)
         _currentSessionId.value = null
@@ -836,8 +867,7 @@ class SleepTrackingService : Service() {
         finalEpoch: SleepEpoch?
     ) {
         val id = sessionId ?: return
-        val session = sleepRepository.getActiveSession() ?: return
-        if (session.id != id) return
+        val session = sleepRepository.getSession(id)?.takeIf { !it.isCompleted } ?: return
 
         if (finalEpoch != null) {
             sleepRepository.insertEpoch(finalEpoch)

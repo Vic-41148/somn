@@ -87,6 +87,7 @@ class SleepTrackingViewModel @Inject constructor(
     private var detailLoaded = false
     @Volatile
     private var isStopping = false
+    private val isStarting = java.util.concurrent.atomic.AtomicBoolean(false)
 
     val activeSession = sleepRepository.observeActiveSession()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -313,12 +314,27 @@ class SleepTrackingViewModel @Inject constructor(
         sessionType: dev.vic41148.somn.core.domain.model.SessionType =
             dev.vic41148.somn.core.domain.model.SessionType.MAIN_SLEEP
     ) {
+        if (SleepTrackingService.trackingState.value != TrackingState.IDLE) return
+        if (!isStarting.compareAndSet(false, true)) return
         viewModelScope.launch {
-            val sessionId = sleepRepository.createSession(
-                System.currentTimeMillis(),
-                sessionType = sessionType
-            )
-            SleepTrackingService.startTracking(context, sessionId, mode)
+            try {
+                // Re-check in-flight state and reuse any fresh (< 2 epochs old) unfinalized row
+                // rather than creating duplicate active sessions on double-tap or <60s restarts.
+                val existing = sleepRepository.getActiveSession()
+                val existingId = existing?.let { active ->
+                    val latestEpoch = sleepRepository.getLatestEpoch(active.id)
+                    val refMillis = latestEpoch?.timestampMillis ?: active.startTimeMillis
+                    val isRecent = System.currentTimeMillis() - refMillis <= 2 * EPOCH_DURATION_MS
+                    if (isRecent && active.sessionType == sessionType) active.id else null
+                }
+                val sessionId = existingId ?: sleepRepository.createSession(
+                    System.currentTimeMillis(),
+                    sessionType = sessionType
+                )
+                SleepTrackingService.startTracking(context, sessionId, mode)
+            } finally {
+                isStarting.set(false)
+            }
         }
     }
 
@@ -355,9 +371,13 @@ class SleepTrackingViewModel @Inject constructor(
                 // Keep finalization atomic across TrackingScreen pop / ViewModelStore clearance
                 // so SQLCipher completion, Health Connect sync, and NAS backup never abort mid-flight.
                 kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    val runningSessionId = SleepTrackingService.currentSessionId.value
                     SleepTrackingService.stopTracking(context)
 
-                    val session = sleepRepository.getActiveSession() ?: return@withContext
+                    val session = (runningSessionId?.let { sleepRepository.getSession(it) }
+                        ?: sleepRepository.getActiveSession())
+                        ?.takeIf { !it.isCompleted }
+                        ?: return@withContext
                     completedSessionId = session.id
 
                     flushPendingFinalEpoch()

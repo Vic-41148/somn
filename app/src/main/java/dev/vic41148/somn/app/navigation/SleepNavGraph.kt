@@ -274,7 +274,11 @@ fun SleepNavGraph(
             composable(Screen.Home.route) {
                 Box {
                     HomeScreen(
-                        onNavigateToTracking = { navController.navigate("tracking") },
+                        onNavigateToTracking = {
+                            navController.navigate("tracking") {
+                                launchSingleTop = true
+                            }
+                        },
                         onNavigateToMorningReview = { sessionId ->
                             navController.navigate("morning_review/$sessionId")
                         },
