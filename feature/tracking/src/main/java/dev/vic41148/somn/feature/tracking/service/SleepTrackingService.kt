@@ -362,6 +362,7 @@ class SleepTrackingService : Service() {
         lastMotionEpochInsertMillis = 0L
         brpmSum       = 0
         brpmCount     = 0
+        breathingRateEstimator.reset()
         skipNextEpoch = false
         pendingRawEpoch = null
         prevPrevStage   = null
