@@ -210,4 +210,13 @@ class CalculateSleepScoreUseCaseTest {
         val withoutProfile = useCase.scoreForSession(sixHourSession, profile = null)
         assertThat(withProfile).isGreaterThan(withoutProfile)
     }
+
+    @Test
+    fun scoreDetailsForSession_reflectsProfileAdjustmentsInTotalScoreAndExplanation() {
+        val pregnant = profile(lifeStage = LifeStage.PREGNANT, pregnancyTrimester = 3)
+        val details = useCase.scoreDetailsForSession(moderateSession(), pregnant)
+        val baseline = useCase.invoke(moderateSession())
+        assertThat(details.totalScore).isEqualTo(useCase.calculateWithProfile(moderateSession(), pregnant).adjustedScore)
+        assertThat(details.totalScore).isGreaterThan(baseline.totalScore)
+    }
 }

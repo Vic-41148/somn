@@ -230,16 +230,42 @@ class CalculateSleepScoreUseCase {
         )
     }
 
+    fun scoreDetailsForSession(
+        session: SleepSession,
+        profile: UserProfile?,
+        cyclePhase: MenstrualCyclePhase? = null,
+        averageBedtimeVarianceMinutes: Float = 30f
+    ): SleepScore {
+        if (profile == null) {
+            return invoke(session, averageBedtimeVarianceMinutes = averageBedtimeVarianceMinutes)
+        }
+        val adjustment = calculateWithProfile(
+            session = session,
+            profile = profile,
+            cyclePhase = cyclePhase,
+            averageBedtimeVarianceMinutes = averageBedtimeVarianceMinutes
+        )
+        return SleepScore(
+            totalScore = adjustment.adjustedScore,
+            durationScore = calculateDurationScore(session.sleepDurationMinutes, profile.targetSleepHours),
+            efficiencyScore = calculateEfficiencyScore(session.sleepEfficiency, adjustEfficiencyTarget(profile)),
+            deepSleepScore = calculateDeepSleepScore(session.deepSleepPercent, profile.deepSleepTargetPercent),
+            consistencyScore = calculateConsistencyScore(
+                averageBedtimeVarianceMinutes,
+                profile.neurodivergentProfile.adhdMode
+            ),
+            wakeEventsScore = calculateWakeEventsScore(session.wakeEvents, adjustWakeExpectation(profile)),
+            explanation = adjustment.explanation,
+            russianExplanation = adjustment.russianExplanation
+        )
+    }
+
     fun scoreForSession(
         session: SleepSession,
         profile: UserProfile?,
         cyclePhase: MenstrualCyclePhase? = null,
         averageBedtimeVarianceMinutes: Float = 30f
-    ): Int = if (profile != null) {
-        calculateWithProfile(session, profile, cyclePhase, averageBedtimeVarianceMinutes).adjustedScore
-    } else {
-        invoke(session, averageBedtimeVarianceMinutes = averageBedtimeVarianceMinutes).totalScore
-    }
+    ): Int = scoreDetailsForSession(session, profile, cyclePhase, averageBedtimeVarianceMinutes).totalScore
 
     // ---- Sub-score calculations ----
 

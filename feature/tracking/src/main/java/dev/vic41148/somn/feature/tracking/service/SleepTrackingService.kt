@@ -922,7 +922,9 @@ class SleepTrackingService : Service() {
         val epochs = sleepRepository.getEpochs(session.id)
         val now = System.currentTimeMillis()
         val audioEvents = sleepRepository.getAudioEvents(session.id)
-        val targetSleepMinutes = ((userProfileRepository.getProfile()?.targetSleepHours ?: 8.0f) * 60).toInt()
+        val profile = userProfileRepository.getProfile()
+        val cyclePhase = userProfileRepository.getCurrentCyclePhase()
+        val targetSleepMinutes = ((profile?.targetSleepHours ?: 8.0f) * 60).toInt()
         val oversleepThresholdMinutes = preferencesRepository.oversleepThresholdMinutes.first()
 
         val completedSession = buildCompletedSession(
@@ -936,8 +938,9 @@ class SleepTrackingService : Service() {
             oversleepThresholdMinutes = oversleepThresholdMinutes
         )
 
-        val score = dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase()(completedSession)
-        sleepRepository.completeSession(completedSession.copy(sleepScore = score.totalScore))
+        val score = dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase()
+            .scoreForSession(completedSession, profile, cyclePhase)
+        sleepRepository.completeSession(completedSession.copy(sleepScore = score))
 
         // PR 2: notification-stop nights take the same single sync path as the ViewModel
         // stop (this path previously never reached Health Connect at all). A background

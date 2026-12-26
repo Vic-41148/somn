@@ -1108,10 +1108,12 @@ class SettingsViewModel @Inject constructor(
 
                     val result = importSleepAsAndroid(csv)
 
-                    // Score first (pure CPU), then insert atomically: a crash mid-import rolls
-                    // back to zero rows instead of a half-imported history.
+                    // Score imported sessions with current user profile context (F-35);
+                    // existing sessions already in the DB stay untouched.
+                    val profile = userProfileRepository.getProfile()
+                    val cyclePhase = userProfileRepository.getCurrentCyclePhase()
                     val scored = result.sessions.map { session ->
-                        session.copy(sleepScore = calculateScore(session).totalScore)
+                        session.copy(sleepScore = calculateScore.scoreForSession(session, profile, cyclePhase))
                     }
                     var importedCount = 0
                     var duplicateCount = 0

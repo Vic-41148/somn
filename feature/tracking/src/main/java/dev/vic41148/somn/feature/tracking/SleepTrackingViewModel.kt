@@ -286,7 +286,9 @@ class SleepTrackingViewModel @Inject constructor(
             oversleepThresholdMinutes = oversleepThresholdMinutes
         )
 
-        val score = calculateScore(partialSession)
+        val profile = userProfileRepository.getProfile()
+        val cyclePhase = userProfileRepository.getCurrentCyclePhase()
+        val score = calculateScore.scoreDetailsForSession(partialSession, profile, cyclePhase)
         sleepRepository.completeSession(partialSession.copy(sleepScore = score.totalScore))
         // PR 2: stale-recovered nights take the same single sync path as every other
         // completion (this path previously never reached Health Connect at all).
@@ -436,7 +438,9 @@ class SleepTrackingViewModel @Inject constructor(
             oversleepThresholdMinutes = oversleepThresholdMinutes
         )
 
-        val score = calculateScore(completedSession)
+        val profile = userProfileRepository.getProfile()
+        val cyclePhase = userProfileRepository.getCurrentCyclePhase()
+        val score = calculateScore.scoreDetailsForSession(completedSession, profile, cyclePhase)
         val scoredSession = completedSession.copy(sleepScore = score.totalScore)
 
         sleepRepository.completeSession(scoredSession)
