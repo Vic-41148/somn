@@ -90,8 +90,11 @@ Only if you explicitly configure it:
   sync at all if no passphrase is set, because an upload nobody can decrypt is not a backup.
   Connections use HTTPS; you can turn that off, and the app will warn you, because your NAS
   credentials would then be sent unencrypted.
-- **Health Connect** — off by default. If you enable it, Somn reads vitals from and writes sleep
-  sessions to Android's Health Connect, on-device. Somn does not send that data anywhere.
+- **Health Connect** — off by default. If you enable it, Somn writes sleep sessions to and reads
+  sleep sessions from Android's Health Connect, on-device; that sleep permission is the only one
+  sleep sync needs. Reading wearable vitals (heart rate, HRV, blood oxygen, skin temperature,
+  steps, exercise) is a separate, optional permission requested only if you ask for it — without
+  it those readings simply show no data. Somn does not send any of that data anywhere.
 
 Somn never uploads anything on its own initiative.
 
@@ -131,7 +134,12 @@ downloads at your request:
 
 ### Health Connect
 
-Health Connect integration is optional and off by default. On Android 13 and earlier it relies on
+Health Connect integration is optional and off by default. Sleep sync asks only for sleep
+read/write permission. Vitals and activity reads (heart rate, heart-rate variability, oxygen
+saturation, skin temperature, steps, exercise) are requested separately and only on request;
+refusing them leaves sleep sync fully working and those readings empty. Grants are managed in
+Health Connect's own settings (Settings → Health Connect → Open Health Connect settings) and
+can be revoked there at any time. On Android 13 and earlier it relies on
 Google's separate Health Connect app, which is proprietary; Somn works normally without it. This
 is disclosed as a non-free dependency for F-Droid purposes.
 

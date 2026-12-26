@@ -475,6 +475,8 @@ class SettingsViewModel @Inject constructor(
         // Health Connect
         val healthConnectEnabled: Boolean = false,
         val healthConnectStatus: HealthConnectStatus = HealthConnectStatus.UNAVAILABLE,
+        /** 3.4: optional vitals/activity grant held separately from required sleep. */
+        val healthConnectOptionalGranted: Boolean = false,
         /** HEALTH-04: completed sessions never written to Health Connect, unsynced or silently dedup-skipped. Only meaningful once healthConnectEnabled is true. */
         val healthConnectUnsyncedCount: Int = 0,
         /** Task 14 (AUDIO-01), off by default. Experimental YAMNet audio classification, gated so it can be A/B'd against the existing ZCR heuristic. Not accuracy-validated (AUDIO-02) or battery-soak-tested (AUDIO-03). */
@@ -1387,8 +1389,9 @@ class SettingsViewModel @Inject constructor(
 
     // ── Health Connect (HEALTH-01..04) ──────────────────────────────
 
-    /** Permission set + launcher contract for the settings screen's `rememberLauncherForActivityResult`. */
+    /** Permission sets + launcher contract for the settings screen's `rememberLauncherForActivityResult`. */
     val healthConnectRequiredPermissions get() = healthConnectRepository.requiredPermissions
+    val healthConnectOptionalPermissions get() = healthConnectRepository.optionalVitalsPermissions
     fun healthConnectPermissionsContract() = healthConnectRepository.permissionsContract()
 
     fun updateHealthConnectEnabled(enabled: Boolean) {
@@ -1417,7 +1420,16 @@ class SettingsViewModel @Inject constructor(
                 android.util.Log.e("SettingsViewModel", "Failed to query Health Connect status", e)
                 HealthConnectStatus.UNAVAILABLE
             }
-            _settings.value = _settings.value.copy(healthConnectStatus = status)
+            val optionalGranted = try {
+                healthConnectRepository.hasOptionalVitalsPermissions()
+            } catch (e: Exception) {
+                android.util.Log.e("SettingsViewModel", "Failed to query Health Connect vitals grant", e)
+                false
+            }
+            _settings.value = _settings.value.copy(
+                healthConnectStatus = status,
+                healthConnectOptionalGranted = optionalGranted
+            )
         }
     }
 }

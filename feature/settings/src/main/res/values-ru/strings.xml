@@ -86,6 +86,16 @@
     <string name="allow_sleep_detail_screenshots_description">Выключено — снимки экрана и запись экрана на экране деталей сна запрещены, а его миниатюра в переключателе приложений скрыта, чтобы аудиозаписи сна оставались приватными. Экран резервных копий всегда остаётся заблокированным.</string>
     <string name="health_connect_update_required">Health Connect нужно обновить</string>
     <string name="health_connect_update_required_action">Обновить Health Connect</string>
+    <string name="health_connect_sync_title">Синхронизировать с Health Connect</string>
+    <string name="health_connect_status_connected">Подключено</string>
+    <string name="health_connect_status_not_authorized">Не авторизовано</string>
+    <string name="health_connect_status_not_installed">Health Connect не установлен на этом устройстве</string>
+    <string name="health_connect_connect_action">Подключить Health Connect</string>
+    <string name="health_connect_vitals_optional_description">Для синхронизации сна нужно только разрешение на сон. Частота пульса, вариабельность сердечного ритма, кислород в крови, температура кожи, шаги и тренировки — необязательные дополнения для готовности и показателей здоровья: разрешайте их, только если хотите. Без них эти показания просто покажут «нет данных».</string>
+    <string name="health_connect_enable_vitals_action">Также разрешить показатели и активность (необязательно)</string>
+    <string name="health_connect_open_settings_action">Открыть настройки Health Connect</string>
+    <string name="health_connect_unsynced_one">1 сессия ещё не дошла до Health Connect — либо не синхронизирована, либо другое приложение уже записало сон за ту же ночь.</string>
+    <string name="health_connect_unsynced_many">Сеансов ещё не дошло до Health Connect: %1$d — либо они не синхронизированы, либо другое приложение уже записало сон за ту же ночь.</string>
     <string name="restore_blocked_tracking_active">Сначала остановите отслеживание сна, затем восстанавливайте резервную копию.</string>
     <string name="last_backup_success">Последняя резервная копия: %1$s</string>
     <string name="last_backup_never">Успешных резервных копий на этом устройстве ещё не было.</string>

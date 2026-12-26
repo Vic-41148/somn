@@ -151,6 +151,46 @@ class HealthConnectPartialPermissionsTest {
     }
 
     @Test
+    fun sleepOnlyGrantAuthorizesSleepSyncAndLeavesVitalsEmpty() = runBlocking {
+        // 3.4 (#114 PR A): granting only the required sleep permissions is a fully
+        // connected state - sleep sync works, and every optional read degrades to
+        // "no data" instead of failing or blocking the status.
+        val fakeManager = FakeHealthConnectManager(
+            context,
+            granted = HealthConnectManager.REQUIRED_PERMISSIONS
+        )
+        val sleepRepo = SleepRepository(
+            database = database,
+            sessionDao = database.sleepSessionDao(),
+            epochDao = database.sleepEpochDao(),
+            audioEventDao = database.audioEventDao(),
+            externalVitalsDao = database.externalVitalsDao()
+        ).apply {
+            injectHealthConnectManager(fakeManager)
+        }
+        val hcRepo = HealthConnectRepository(fakeManager, sleepRepo)
+
+        assertThat(hcRepo.requiredPermissions)
+            .isEqualTo(HealthConnectManager.REQUIRED_PERMISSIONS)
+        assertThat(hcRepo.optionalVitalsPermissions)
+            .isEqualTo(HealthConnectManager.OPTIONAL_VITALS_PERMISSIONS)
+        assertThat(hcRepo.hasOptionalVitalsPermissions()).isFalse()
+        assertThat(hcRepo.getStatus()).isEqualTo(HealthConnectStatus.AUTHORIZED)
+        assertThat(hcRepo.hasWriteSleepPermission()).isTrue()
+        assertThat(hcRepo.hasReadSleepPermission()).isTrue()
+
+        // No vitals grant: sync stores nothing, activity reads nothing.
+        val sessionId = sleepRepo.createSession(1_700_000_000_000L)
+        val start = Instant.ofEpochMilli(1_700_000_000_000L)
+        hcRepo.syncVitalsForSession(sessionId, start, start.plusSeconds(3600))
+        assertThat(sleepRepo.getExternalVitals(sessionId)).isNull()
+        assertThat(fakeManager.readTypesRequested).doesNotContain(HeartRateRecord::class)
+        assertThat(fakeManager.readTypesRequested).doesNotContain(StepsRecord::class)
+        assertThat(hcRepo.readPriorDayActivity(1_700_000_000_000L)).isNull()
+        Unit
+    }
+
+    @Test
     fun bothSettingsFlavorsRefreshHealthConnectStatusOnResume() {
         var dir: File? = File(System.getProperty("user.dir"))
         while (dir != null && !File(dir, "feature/settings/src/standalone").exists()) {
