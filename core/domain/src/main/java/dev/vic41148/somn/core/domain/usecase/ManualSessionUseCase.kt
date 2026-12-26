@@ -1,5 +1,6 @@
 package dev.vic41148.somn.core.domain.usecase
 
+import dev.vic41148.somn.core.domain.model.SessionType
 import dev.vic41148.somn.core.domain.model.SleepSession
 import java.time.ZoneId
 
@@ -22,7 +23,8 @@ class ManualSessionUseCase {
     fun createManualSession(
         startTimeMillis: Long,
         endTimeMillis: Long,
-        timezoneId: String = ZoneId.systemDefault().id
+        timezoneId: String = ZoneId.systemDefault().id,
+        sessionType: SessionType = SessionType.MAIN_SLEEP
     ): SleepSession? {
         if (endTimeMillis <= startTimeMillis) return null
 
@@ -39,6 +41,7 @@ class ManualSessionUseCase {
             timeInBedMinutes = durationMinutes,
             sleepEfficiency = 90f, // Assumed for manual entry (no sensor data)
             isCompleted = true,
+            sessionType = sessionType,
             timezoneId = safeZone
         )
     }

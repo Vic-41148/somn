@@ -40,6 +40,7 @@
     <string name="back">Назад</string>
     <string name="circadian_insights">Циркадные ритмы</string>
     <string name="add_manual_entry_title">Добавить запись вручную</string>
+    <string name="session_type_label">Тип эпизода</string>
     <string name="add_session">Добавить сеанс</string>
     <string name="trends">Динамика</string>
     <string name="contributors">Факторы</string>

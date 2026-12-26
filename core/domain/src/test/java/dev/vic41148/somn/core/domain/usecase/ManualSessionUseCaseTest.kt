@@ -38,6 +38,18 @@ class ManualSessionUseCaseTest {
     }
 
     @Test
+    fun createManualSession_explicitSessionType_isPreserved() {
+        for (type in SessionType.entries) {
+            val session = useCase.createManualSession(
+                startTimeMillis = start,
+                endTimeMillis = start + 60 * 60_000L,
+                sessionType = type
+            )
+            assertThat(session!!.sessionType).isEqualTo(type)
+        }
+    }
+
+    @Test
     fun createManualSession_endBeforeStart_returnsNull() {
         assertThat(useCase.createManualSession(start, start - 60_000)).isNull()
     }

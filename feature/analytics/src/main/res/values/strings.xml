@@ -40,6 +40,7 @@
     <string name="back">Back</string>
     <string name="circadian_insights">Circadian Insights</string>
     <string name="add_manual_entry_title">Add Manual Entry</string>
+    <string name="session_type_label">Episode type</string>
     <string name="add_session">Add Session</string>
     <string name="trends">Trends</string>
     <string name="contributors">Contributors</string>

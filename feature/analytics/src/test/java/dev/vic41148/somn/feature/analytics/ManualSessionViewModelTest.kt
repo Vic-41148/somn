@@ -9,6 +9,7 @@ import dev.vic41148.somn.core.data.database.entity.UserProfileEntity
 import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.data.repository.UserProfileRepository
+import dev.vic41148.somn.core.domain.model.SessionType
 import dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase
 import dev.vic41148.somn.core.domain.usecase.ManualSessionUseCase
 import kotlinx.coroutines.Dispatchers
@@ -93,5 +94,24 @@ class ManualSessionViewModelTest {
         val stored = sleepRepository.observeCompletedSessions().first().single()
         assertThat(stored.sleepScore).isGreaterThan(0)
         assertThat(stored.timezoneId).isEqualTo(ZoneId.systemDefault().id)
+    }
+
+    @Test
+    fun save_persistsExplicitSessionType() = runBlocking {
+        val start = 1_753_900_000_000L
+        val end = start + 2 * 3_600_000L
+
+        viewModel.save(start, end, sessionType = SessionType.NAP)
+        val deadline = System.currentTimeMillis() + 3_000L
+        while (!viewModel.saved.value && System.currentTimeMillis() < deadline) {
+            testDispatcher.scheduler.advanceUntilIdle()
+            Thread.sleep(20)
+        }
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertThat(viewModel.saved.value).isTrue()
+        val stored = sleepRepository.observeCompletedSessions().first().single()
+        assertThat(stored.sessionType).isEqualTo(SessionType.NAP)
+        assertThat(stored.sleepDurationMinutes).isEqualTo(120)
     }
 }

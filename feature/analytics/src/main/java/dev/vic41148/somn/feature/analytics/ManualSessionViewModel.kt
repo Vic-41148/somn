@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.data.repository.UserProfileRepository
+import dev.vic41148.somn.core.domain.model.SessionType
 import dev.vic41148.somn.core.domain.model.TimeFormatPreference
 import dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase
 import dev.vic41148.somn.core.domain.usecase.ManualSessionUseCase
@@ -42,9 +43,17 @@ class ManualSessionViewModel @Inject constructor(
     private val _saved = MutableStateFlow(false)
     val saved: StateFlow<Boolean> = _saved.asStateFlow()
 
-    fun save(startTimeMillis: Long, endTimeMillis: Long) {
+    fun save(
+        startTimeMillis: Long,
+        endTimeMillis: Long,
+        sessionType: SessionType = SessionType.MAIN_SLEEP
+    ) {
         viewModelScope.launch {
-            val session = manualSessionUseCase.createManualSession(startTimeMillis, endTimeMillis)
+            val session = manualSessionUseCase.createManualSession(
+                startTimeMillis = startTimeMillis,
+                endTimeMillis = endTimeMillis,
+                sessionType = sessionType
+            )
             if (session == null) {
                 android.util.Log.w("ManualSessionViewModel", "Rejected manual entry with invalid times")
             } else {
