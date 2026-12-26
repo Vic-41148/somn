@@ -43,6 +43,7 @@ the tag — keep section headers unique and tag-containing (for example
 - **Smaller per-ABI standalone release APKs (#91).** Standalone GitHub releases now ship `arm64-v8a` and `armeabi-v7a` split APKs alongside the universal fallback with ABI-aware selection in the in-app updater, while the store channel keeps a single universal APK for reproducible F-Droid builds.
 - **Sleep stage tables no longer show zero-minute rows.** A stage run shorter than one minute, such as a single awake epoch when an alarm is dismissed, no longer appears as its own row in the stage table or in the chart summary. Runs still count toward a stage total that reaches at least one minute. Recorded epochs do not change.
 - **Sleep stage classification bands no longer overlap.** REM detection now starts strictly above the deep-sleep variability ceiling, so one epoch cannot match both bands and fall through by branch order. The classifier documentation now also matches the sensor code, which computes the mean deviation from gravity, not an RMS value. Past nights do not change.
+- **You can allow screenshots of a night's details.** Settings → Privacy adds an off-by-default toggle that lifts the screenshot and screen-recording block on the sleep detail screen, so you can share a hypnogram. The screen still shows no app-switcher thumbnail while the toggle is off. The backup screen stays blocked either way, because it shows the recovery key.
 
 ## Somn v0.2.4 — bugfix release
 

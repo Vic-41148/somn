@@ -81,6 +81,11 @@ class AnalyticsViewModel @Inject constructor(
     val showStreaksScores: StateFlow<Boolean> = preferencesRepository.showStreaksScores
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
+    /** Session Detail screenshot opt-out, off by default so detail screens stay secured. */
+    val allowSleepDetailScreenshots: StateFlow<Boolean> =
+        preferencesRepository.allowSleepDetailScreenshots
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
     private val graceMonth: StateFlow<String?> = preferencesRepository.graceMonth
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 

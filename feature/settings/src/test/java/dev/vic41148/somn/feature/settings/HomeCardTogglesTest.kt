@@ -153,6 +153,25 @@ class HomeCardTogglesTest {
         assertThat(viewModel.settings.value.showHomeSmartAlarm).isFalse()
     }
 
+    @Test
+    fun `sleep detail screenshot preference defaults to false and toggles through settings`() {
+        runBlocking {
+            assertThat(preferences.allowSleepDetailScreenshots.first()).isFalse()
+        }
+
+        viewModel.updateAllowSleepDetailScreenshots(true)
+        assertThat(pumpUntil(5_000) { viewModel.settings.value.allowSleepDetailScreenshots }).isTrue()
+        runBlocking {
+            assertThat(preferences.allowSleepDetailScreenshots.first()).isTrue()
+        }
+
+        viewModel.updateAllowSleepDetailScreenshots(false)
+        assertThat(pumpUntil(5_000) { !viewModel.settings.value.allowSleepDetailScreenshots }).isTrue()
+        runBlocking {
+            assertThat(preferences.allowSleepDetailScreenshots.first()).isFalse()
+        }
+    }
+
     private fun pumpUntil(timeoutMs: Long, condition: () -> Boolean): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {

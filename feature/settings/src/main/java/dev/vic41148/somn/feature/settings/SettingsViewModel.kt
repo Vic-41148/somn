@@ -346,6 +346,9 @@ class SettingsViewModel @Inject constructor(
         collectInto(preferencesRepository.appLockEnabled) { state, enabled ->
             state.copy(appLockEnabled = enabled)
         }
+        collectInto(preferencesRepository.allowSleepDetailScreenshots) { state, enabled ->
+            state.copy(allowSleepDetailScreenshots = enabled)
+        }
     }
 
     /**
@@ -416,6 +419,8 @@ class SettingsViewModel @Inject constructor(
         val bystanderNoticeShown: Boolean = false,
         /** Opt-in cold-start lock (biometric or device credential). Off by default. */
         val appLockEnabled: Boolean = false,
+        /** Allow screenshots of Session Detail. Off by default; the backup screen stays blocked either way. */
+        val allowSleepDetailScreenshots: Boolean = false,
         val selectedCaptchaTaskId: String = "math",
         val qrCodeValue: String? = null,
         val backupUri: String? = null,
@@ -686,6 +691,11 @@ class SettingsViewModel @Inject constructor(
     /** Spec §6.6: the honest off-ramp for users who find any gamification counterproductive. */
     fun updateShowStreaksScores(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.updateShowStreaksScores(enabled) }
+    }
+
+    /** Session Detail screenshot opt-out. The backup screen ignores it and stays secured. */
+    fun updateAllowSleepDetailScreenshots(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateAllowSleepDetailScreenshots(enabled) }
     }
 
     /** Wind-down nudge: on schedules the adaptive chain, off cancels it outright. */

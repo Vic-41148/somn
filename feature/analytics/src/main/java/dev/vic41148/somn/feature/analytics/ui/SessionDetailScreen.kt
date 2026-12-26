@@ -114,6 +114,7 @@ fun SessionDetailScreen(
 
     val timeFormatPref by viewModel.timeFormatPreference.collectAsState()
     val showScores by viewModel.showStreaksScores.collectAsState()
+    val allowSleepDetailScreenshots by viewModel.allowSleepDetailScreenshots.collectAsState()
     val locale = LocalConfiguration.current.locales[0]
     val use24h = resolve24h(timeFormatPref, locale, DateFormat.is24HourFormat(LocalContext.current))
     val sessionZone = remember(session.timezoneId) {
@@ -131,8 +132,9 @@ fun SessionDetailScreen(
     }
     val context = LocalContext.current
 
-    // Sleep-talk clips live here: no screenshots, no recordings, no switcher thumbnail.
-    dev.vic41148.somn.core.ui.components.SecureScreen()
+    // Sleep-talk clips live here: no screenshots, no recordings, no switcher thumbnail,
+    // unless the user turned that protection off in Settings > Privacy to share a night.
+    dev.vic41148.somn.core.ui.components.SecureScreen(enabled = !allowSleepDetailScreenshots)
 
     var showEditTimesDialog by rememberSaveable { mutableStateOf(false) }
     var selectedAudioEventId by remember { mutableStateOf<Long?>(null) }

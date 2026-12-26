@@ -81,4 +81,7 @@
     <string name="home_card_sleep_debt">Карточка «Дефицит сна»</string>
     <string name="home_card_wind_down">Карточка подготовки ко сну</string>
     <string name="home_card_smart_alarm">Карточка «Умный будильник»</string>
+    <string name="privacy_section">Приватность</string>
+    <string name="allow_sleep_detail_screenshots">Разрешить снимки экрана с деталями сна</string>
+    <string name="allow_sleep_detail_screenshots_description">Выключено — снимки экрана и запись экрана на экране деталей сна запрещены, а его миниатюра в переключателе приложений скрыта, чтобы аудиозаписи сна оставались приватными. Экран резервных копий всегда остаётся заблокированным.</string>
 </resources>

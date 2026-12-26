@@ -55,7 +55,7 @@ fun DataExportBackupScreen(
         }
     }
     // Recovery key and passphrase fields live here: no screenshots or switcher thumbnail.
-    dev.vic41148.somn.core.ui.components.SecureScreen()
+    dev.vic41148.somn.core.ui.components.SecureScreen(enabled = true)
     LaunchedEffect(importStatus) {
         importStatus?.let {
             snackbarHostState.showSnackbar(it)
