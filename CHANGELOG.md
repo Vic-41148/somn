@@ -52,6 +52,7 @@ the tag — keep section headers unique and tag-containing (for example
 - **Internal only:** stale restore staging files older than an hour are swept when the app unlocks (no user-facing change).
 - **Internal only:** portable backup export now reads the live database inside one read transaction, so a night recorded during export cannot split the backup across two points in time (no user-facing change).
 - **Habit patterns speak more carefully with little data.** With fewer than 14 paired nights, habit insights now read as an early pattern worth testing, with no causal claims. Firmer wording starts at 14 nights. The night count still shows everywhere.
+- **Internal only:** refreshed the APK size baseline for the per-ABI splits (no user-facing change).
 
 ## Somn v0.2.4 — bugfix release
 
