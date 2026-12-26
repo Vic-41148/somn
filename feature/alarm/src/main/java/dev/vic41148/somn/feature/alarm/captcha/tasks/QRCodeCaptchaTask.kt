@@ -68,7 +68,13 @@ class QRCodeCaptchaTask : CaptchaTask {
             // AlarmActivity already verified a QR value is configured before selecting this
             // task (falling back to math otherwise), a null here just means this DataStore
             // flow has not emitted its first value yet. It is not a real "not configured" state.
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 260.dp)
+                    .height(240.dp),
+                contentAlignment = Alignment.Center
+            ) {
                 CircularProgressIndicator()
             }
             return
@@ -118,10 +124,16 @@ class QRCodeCaptchaTask : CaptchaTask {
             }
         }
 
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 260.dp)
+                .height(240.dp)
+        ) {
             AndroidView(
                 factory = { ctx ->
                     val previewView = PreviewView(ctx)
+                    val mainExecutor = ContextCompat.getMainExecutor(ctx)
                     val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
 
                     cameraProviderFuture.addListener({
@@ -141,8 +153,13 @@ class QRCodeCaptchaTask : CaptchaTask {
 
                             imageAnalysis.setAnalyzer(executor) { imageProxy ->
                                 processImageProxy(barcodeReader, imageProxy, currentExpectedValue) {
-                                    isSolved = true
-                                    onComplete()
+                                    mainExecutor.execute {
+                                        if (!isSolved) {
+                                            isSolved = true
+                                            runCatching { cameraProvider.unbindAll() }
+                                            onComplete()
+                                        }
+                                    }
                                 }
                             }
 
@@ -163,7 +180,7 @@ class QRCodeCaptchaTask : CaptchaTask {
                             Log.e("QRCodeCaptchaTask", "Camera provider failed", e)
                             fellBackToMath = true
                         }
-                    }, ContextCompat.getMainExecutor(ctx))
+                    }, mainExecutor)
                     previewView
                 },
                 modifier = Modifier.fillMaxSize()
