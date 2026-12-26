@@ -94,7 +94,9 @@ class SleepRepository @Inject constructor(
             SleepSessionEntity(
                 startTimeMillis = startTimeMillis,
                 timezoneId = timezoneId,
-                sessionType = sessionType.name
+                sessionType = sessionType.name,
+                healthConnectClientRecordId = java.util.UUID.randomUUID().toString(),
+                hcSyncState = dev.vic41148.somn.core.domain.model.HcSyncState.PENDING.name
             )
         )
     }
@@ -115,18 +117,30 @@ class SleepRepository @Inject constructor(
 
     /**
      * Persists a manually edited session and drops any recorded epochs outside `[start, end)`
-     * inside a single transaction (#144). If the session had already been synced to Health Connect,
-     * clears `healthConnectRecordId`, deletes the stale Health Connect record, and returns the
-     * cleared record ID so the caller can re-export the updated bounds.
+     * inside a single transaction (#144). Preserves/assigns a stable `healthConnectClientRecordId`,
+     * increments `healthConnectVersion`, and marks `hcSyncState = PENDING` for durable upsert (#114).
+     * When migrating a legacy pre-v16 record (no clientRecordId), clears and returns the legacy
+     * Health Connect UID so it is deleted once before re-upserting under the new client identity (D18).
      */
     suspend fun updateEditedSession(session: SleepSession): String? {
         val previousRecordId = database.withTransaction {
             val existing = sessionDao.getById(session.id)
             val prevId = existing?.healthConnectRecordId ?: session.healthConnectRecordId
-            val persisted = if (prevId != null) session.copy(healthConnectRecordId = null) else session
+            val hadLegacyOnly = existing?.healthConnectClientRecordId == null && prevId != null
+            val clientId = existing?.healthConnectClientRecordId
+                ?: session.healthConnectClientRecordId
+                ?: prevId?.let { HealthConnectSync.clientRecordIdFor(existing?.startTimeMillis ?: session.startTimeMillis) }
+                ?: java.util.UUID.randomUUID().toString()
+            val nextVersion = (existing?.healthConnectVersion ?: session.healthConnectVersion) + 1L
+            val persisted = session.copy(
+                healthConnectRecordId = if (hadLegacyOnly) null else (existing?.healthConnectRecordId ?: session.healthConnectRecordId),
+                healthConnectClientRecordId = clientId,
+                healthConnectVersion = nextVersion,
+                hcSyncState = dev.vic41148.somn.core.domain.model.HcSyncState.PENDING
+            )
             epochDao.deleteOutsideRange(persisted.id, persisted.startTimeMillis, persisted.endTimeMillis)
             sessionDao.update(persisted.toEntity())
-            prevId
+            if (hadLegacyOnly) prevId else null
         }
         if (previousRecordId != null) {
             deleteHealthConnectRecord(previousRecordId)
@@ -135,19 +149,38 @@ class SleepRepository @Inject constructor(
         return previousRecordId
     }
 
-    private suspend fun deleteHealthConnectRecord(recordId: String) {
-        val manager = healthConnectManager
-        if (manager != null && runCatching { manager.hasWritePermission() }.getOrDefault(false)) {
-            runCatching {
-                manager.deleteRecord(SleepSessionRecord::class, recordId)
-            }.onFailure { e ->
-                android.util.Log.w("SleepRepository", "Failed to delete Health Connect record $recordId", e)
-            }
-        }
+    private suspend fun deleteHealthConnectRecord(recordId: String): Boolean {
+        val manager = healthConnectManager ?: return false
+        if (!runCatching { manager.hasWritePermission() }.getOrDefault(false)) return false
+        return runCatching {
+            manager.deleteRecord(SleepSessionRecord::class, recordId)
+            true
+        }.onFailure { e ->
+            android.util.Log.w("SleepRepository", "Failed to delete Health Connect record $recordId", e)
+        }.getOrDefault(false)
+    }
+
+    private suspend fun deleteHealthConnectByClientId(clientRecordId: String): Boolean {
+        val manager = healthConnectManager ?: return false
+        if (!runCatching { manager.hasWritePermission() }.getOrDefault(false)) return false
+        return runCatching {
+            manager.deleteRecordByClientId(SleepSessionRecord::class, clientRecordId)
+            true
+        }.onFailure { e ->
+            android.util.Log.w("SleepRepository", "Failed to delete HC clientRecordId $clientRecordId", e)
+        }.getOrDefault(false)
     }
 
     suspend fun insertManualSession(session: SleepSession) {
-        sessionDao.insert(session.toEntity())
+        val prepared = if (session.healthConnectClientRecordId == null) {
+            session.copy(
+                healthConnectClientRecordId = java.util.UUID.randomUUID().toString(),
+                hcSyncState = session.hcSyncState ?: dev.vic41148.somn.core.domain.model.HcSyncState.PENDING
+            )
+        } else {
+            session
+        }
+        sessionDao.insert(prepared.toEntity())
         WidgetRefresher.notifyAll()
     }
 
@@ -161,15 +194,60 @@ class SleepRepository @Inject constructor(
                 }
             }
         }
-        // AudioEventEntity has no FK/cascade to sleep_sessions (unlike SleepEpochEntity, which
-        // does), so without this the audio_events rows for a deleted session were orphaned in
-        // the DB forever, clip files got cleaned up above, but the rows themselves never did.
-        session.healthConnectRecordId?.let { recordId ->
-            deleteHealthConnectRecord(recordId)
+        var tombstoneClientId: String? = null
+        var legacyRecordId: String? = null
+        database.withTransaction {
+            val existing = sessionDao.getById(session.id)
+            legacyRecordId = existing?.healthConnectRecordId ?: session.healthConnectRecordId
+            val clientId = existing?.healthConnectClientRecordId
+                ?: session.healthConnectClientRecordId
+                ?: legacyRecordId?.let {
+                    HealthConnectSync.clientRecordIdFor(existing?.startTimeMillis ?: session.startTimeMillis)
+                }
+            if (clientId != null) {
+                tombstoneClientId = clientId
+                database.hcTombstoneDao().upsert(
+                    dev.vic41148.somn.core.data.database.entity.HcTombstoneEntity(
+                        clientRecordId = clientId,
+                        version = (existing?.healthConnectVersion ?: session.healthConnectVersion) + 1L,
+                        deletedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+            // AudioEventEntity has no FK/cascade to sleep_sessions, remove explicitly in the same tx.
+            audioEventDao.deleteBySession(session.id)
+            sessionDao.delete(session.toEntity())
         }
-        audioEventDao.deleteBySession(session.id)
-        sessionDao.delete(session.toEntity())
+        val legacyDeleted = legacyRecordId?.let { deleteHealthConnectRecord(it) } ?: true
+        val clientDeleted = tombstoneClientId?.let { deleteHealthConnectByClientId(it) } ?: true
+        if (tombstoneClientId != null && legacyDeleted && clientDeleted) {
+            database.hcTombstoneDao().deleteByClientRecordId(tombstoneClientId!!)
+        }
         WidgetRefresher.notifyAll()
+    }
+
+    suspend fun updateHealthConnectSync(
+        sessionId: Long,
+        recordId: String?,
+        clientRecordId: String?,
+        version: Long,
+        syncState: dev.vic41148.somn.core.domain.model.HcSyncState
+    ) {
+        sessionDao.updateHealthConnectSync(sessionId, recordId, clientRecordId, version, syncState.name)
+    }
+
+    suspend fun updateHealthConnectSyncState(
+        sessionId: Long,
+        syncState: dev.vic41148.somn.core.domain.model.HcSyncState
+    ) {
+        sessionDao.updateHealthConnectSyncState(sessionId, syncState.name)
+    }
+
+    suspend fun getHcTombstones(): List<dev.vic41148.somn.core.data.database.entity.HcTombstoneEntity> =
+        database.hcTombstoneDao().getAll()
+
+    suspend fun deleteHcTombstone(clientRecordId: String) {
+        database.hcTombstoneDao().deleteByClientRecordId(clientRecordId)
     }
 
     suspend fun getSession(id: Long): SleepSession? {
