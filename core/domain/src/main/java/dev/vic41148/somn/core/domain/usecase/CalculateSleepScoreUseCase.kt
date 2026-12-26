@@ -230,6 +230,17 @@ class CalculateSleepScoreUseCase {
         )
     }
 
+    fun scoreForSession(
+        session: SleepSession,
+        profile: UserProfile?,
+        cyclePhase: MenstrualCyclePhase? = null,
+        averageBedtimeVarianceMinutes: Float = 30f
+    ): Int = if (profile != null) {
+        calculateWithProfile(session, profile, cyclePhase, averageBedtimeVarianceMinutes).adjustedScore
+    } else {
+        invoke(session, averageBedtimeVarianceMinutes = averageBedtimeVarianceMinutes).totalScore
+    }
+
     // ---- Sub-score calculations ----
 
     private fun calculateDurationScore(actualMinutes: Int, targetHours: Float): Int {
@@ -253,10 +264,11 @@ class CalculateSleepScoreUseCase {
         efficiency: Float,
         target: Float = DEFAULT_EFFICIENCY_TARGET
     ): Int {
+        val diff = efficiency - target
         return when {
-            efficiency >= 90f -> 100
-            efficiency >= 80f -> (80 + (efficiency - 80f) * 2).toInt()
-            efficiency >= 70f -> (50 + (efficiency - 70f) * 3).toInt()
+            diff >= 5f -> 100
+            diff >= -5f -> (80 + (diff + 5f) * 2).toInt()
+            diff >= -15f -> (50 + (diff + 15f) * 3).toInt()
             else -> (efficiency * 0.7f).toInt()
         }.coerceIn(0, 100)
     }

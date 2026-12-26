@@ -1,6 +1,7 @@
 package dev.vic41148.somn.core.domain.usecase
 
 import dev.vic41148.somn.core.domain.model.SleepSession
+import java.time.ZoneId
 
 /**
  * Use case for creating and editing sleep sessions manually.
@@ -15,13 +16,21 @@ class ManualSessionUseCase {
      *
      * @param startTimeMillis User-entered bed time
      * @param endTimeMillis User-entered wake time
+     * @param timezoneId IANA timezone for the session (defaults to device timezone, F-13)
      * @return A SleepSession ready to be persisted, or null if invalid
      */
-    fun createManualSession(startTimeMillis: Long, endTimeMillis: Long): SleepSession? {
+    fun createManualSession(
+        startTimeMillis: Long,
+        endTimeMillis: Long,
+        timezoneId: String = ZoneId.systemDefault().id
+    ): SleepSession? {
         if (endTimeMillis <= startTimeMillis) return null
 
         val durationMinutes = ((endTimeMillis - startTimeMillis) / 60_000).toInt()
         if (durationMinutes < 15) return null // Minimum 15 min for a valid session
+
+        val safeZone = runCatching { ZoneId.of(timezoneId).id }
+            .getOrDefault(ZoneId.systemDefault().id)
 
         return SleepSession(
             startTimeMillis = startTimeMillis,
@@ -29,7 +38,8 @@ class ManualSessionUseCase {
             sleepDurationMinutes = durationMinutes,
             timeInBedMinutes = durationMinutes,
             sleepEfficiency = 90f, // Assumed for manual entry (no sensor data)
-            isCompleted = true
+            isCompleted = true,
+            timezoneId = safeZone
         )
     }
 

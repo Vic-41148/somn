@@ -201,4 +201,13 @@ class CalculateSleepScoreUseCaseTest {
         )
         assertThat(adhdResult.rawScore - nonAdhdResult.rawScore).isEqualTo(1)
     }
+
+    @Test
+    fun scoreForSession_usesProfileTargetsWhenProfilePresent() {
+        val shortTargetProfile = UserProfile(targetSleepHours = 6.0f)
+        val sixHourSession = session(sleepDurationMinutes = 360)
+        val withProfile = useCase.scoreForSession(sixHourSession, shortTargetProfile)
+        val withoutProfile = useCase.scoreForSession(sixHourSession, profile = null)
+        assertThat(withProfile).isGreaterThan(withoutProfile)
+    }
 }

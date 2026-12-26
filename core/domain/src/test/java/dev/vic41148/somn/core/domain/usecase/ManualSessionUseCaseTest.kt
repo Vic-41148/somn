@@ -3,6 +3,7 @@ package dev.vic41148.somn.core.domain.usecase
 import com.google.common.truth.Truth.assertThat
 import dev.vic41148.somn.core.domain.model.SessionType
 import org.junit.Test
+import java.time.ZoneId
 
 class ManualSessionUseCaseTest {
 
@@ -27,7 +28,13 @@ class ManualSessionUseCaseTest {
         assertThat(session.sleepEfficiency).isEqualTo(90f)
         assertThat(session.isCompleted).isTrue()
         assertThat(session.sessionType).isEqualTo(SessionType.MAIN_SLEEP)
-        assertThat(session.timezoneId).isEqualTo("UTC")
+        assertThat(session.timezoneId).isEqualTo(ZoneId.systemDefault().id)
+    }
+
+    @Test
+    fun createManualSession_explicitTimezone_isPreserved() {
+        val session = useCase.createManualSession(start, start + 8 * hourMillis, timezoneId = "Asia/Tokyo")
+        assertThat(session!!.timezoneId).isEqualTo("Asia/Tokyo")
     }
 
     @Test
