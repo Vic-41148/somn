@@ -292,8 +292,26 @@ jobs:
           AVDMANAGER="$(command -v avdmanager || echo "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/cmdline-tools/latest/bin/avdmanager")"
           echo "no" | "$AVDMANAGER" create avd -n somn_ci -k "system-images;android-35;google_apis;x86_64" --abi x86_64 --force
           EMULATOR_BIN="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/emulator/emulator"
-          nohup "$EMULATOR_BIN" -avd somn_ci -no-window -no-audio -no-snapshot-save -gpu swiftshader_indirect -no-boot-anim > /tmp/emulator.log 2>&1 &
-          adb wait-for-device
+          nohup "$EMULATOR_BIN" -avd somn_ci -no-window -no-audio -no-snapshot-save -no-snapshot-load -no-metrics -gpu swiftshader_indirect -no-boot-anim > /tmp/emulator.log 2>&1 &
+          EMU_PID=$!
+          ATTACHED=""
+          for i in $(seq 1 36); do
+            if ! kill -0 "$EMU_PID" 2>/dev/null; then
+              echo "::error::emulator exited before attaching to adb"
+              tail -100 /tmp/emulator.log || true
+              exit 1
+            fi
+            if [ "$(adb get-state 2>/dev/null || true)" = "device" ]; then
+              ATTACHED="1"
+              break
+            fi
+            sleep 5
+          done
+          if [ "$ATTACHED" != "1" ]; then
+            echo "::error::emulator did not attach to adb within 180 seconds"
+            tail -100 /tmp/emulator.log || true
+            exit 1
+          fi
           BOOTED=""
           for i in $(seq 1 90); do
             BOOTED="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
