@@ -112,6 +112,22 @@ class SleepTrackingViewModel @Inject constructor(
     val recentSessions: StateFlow<List<SleepSession>> = sleepRepository.observeCompletedSessions()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /**
+     * 4.12 Coach v2: data-driven chronotype midpoint (minutes-of-day) for the
+     * focus-window sentence. Null until enough alarm-free nights exist.
+     */
+    val chronotypeMidpointMinutes: StateFlow<Int?> =
+        kotlinx.coroutines.flow.combine(
+            userProfileRepository.observeProfile(),
+            recentSessions
+        ) { profile, sessions ->
+            profile?.let {
+                dev.vic41148.somn.core.domain.usecase.ChronotypeAssessmentUseCase()
+                    .assess(it, sessions)
+                    .dataDrivenMidpoint
+            }?.let { it.hour * 60 + it.minute }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
     /** R1: Settings gate for the Morning Ready verdict + Today outlook cards. */
     val showReadinessCard: StateFlow<Boolean> = preferencesRepository.showReadinessCard
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)

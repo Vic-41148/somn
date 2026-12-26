@@ -181,7 +181,8 @@ fun HomeScreen(
     val cycleCoaching by viewModel.cycleCoaching.collectAsState()
     val cycleCoachingText = cycleCoaching?.localized()
     val lutealExtra by viewModel.lutealExtraMinutes.collectAsState()
-    val outlook = remember(locale, currentDateKey, readiness, sleepDebt, correlationReport, recoveryPlan, restMode, cycleCoachingText, lutealExtra, readinessActivity) {
+    val chronotypeMidpointMinutes by viewModel.chronotypeMidpointMinutes.collectAsState()
+    val outlook = remember(locale, currentDateKey, readiness, sleepDebt, correlationReport, recoveryPlan, restMode, cycleCoachingText, lutealExtra, readinessActivity, lastSession, chronotypeMidpointMinutes) {
         val topInsight = correlationReport?.availableCorrelations
             ?.maxByOrNull { kotlin.math.abs(it.correlation) }?.insightFor(locale)
         val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
@@ -195,6 +196,8 @@ fun HomeScreen(
             restMode = restMode,
             cycleCoaching = cycleCoachingText,
             activity = readinessActivity,
+            grogginessMinutes = dev.vic41148.somn.core.domain.usecase.inertiaWindowMinutes(lastSession),
+            chronotypeMidpointMinutes = chronotypeMidpointMinutes,
             locale = locale
         )
     }
