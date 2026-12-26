@@ -3,6 +3,7 @@ package dev.vic41148.somn.core.domain.usecase
 import com.google.common.truth.Truth.assertThat
 import dev.vic41148.somn.core.domain.model.DebtLevel
 import dev.vic41148.somn.core.domain.model.DebtTrend
+import dev.vic41148.somn.core.domain.model.ExternalVitalsSnapshot
 import dev.vic41148.somn.core.domain.model.SleepDebt
 import dev.vic41148.somn.core.domain.model.SleepSession
 import org.junit.Test
@@ -149,6 +150,65 @@ class ReadinessUseCaseTest {
         val activity = ActivityDeviation(priorDaySteps = 0, priorDayActiveMinutes = 0)
         val result = assessReadiness(sessions, noDebt(), activity = activity, nowMillis = nowMillis())!!
         assertThat(result.contributors.first { it.label == "Yesterday's activity" }.score).isEqualTo(0)
+    }
+
+    @Test
+    fun `vitalsDeviation matches the Home median math`() {
+        // Home (SleepTrackingViewModel.readinessVitals) compares the last snapshot with
+        // the median of the window; the widget must produce the identical deviation.
+        val snaps = listOf(
+            ExternalVitalsSnapshot(1, restingHeartRateBpm = 50f, avgHeartRateVariabilityMs = 40f, avgSkinTemperatureCelsius = 36.0f),
+            ExternalVitalsSnapshot(2, restingHeartRateBpm = 60f, avgHeartRateVariabilityMs = 50f, avgSkinTemperatureCelsius = 36.4f),
+            ExternalVitalsSnapshot(3, restingHeartRateBpm = 70f, avgHeartRateVariabilityMs = 60f, avgSkinTemperatureCelsius = 36.8f)
+        )
+        val deviation = vitalsDeviation(snaps)
+        assertThat(deviation.restingHrDeltaBpm).isEqualTo(10f)
+        assertThat(deviation.hrvDeltaMs).isEqualTo(10f)
+        assertThat(deviation.tempDeltaCelsius).isWithin(0.001f).of(0.4f)
+    }
+
+    @Test
+    fun `vitalsDeviation with no usable snapshots is empty not zero scored`() {
+        assertThat(vitalsDeviation(emptyList()).hasAnyData).isFalse()
+        assertThat(
+            vitalsDeviation(listOf(ExternalVitalsSnapshot(1))).hasAnyData
+        ).isFalse()
+    }
+
+    @Test
+    fun `real debt and vitals change the verdict the null widget inputs produced`() {
+        val today = LocalDate.now()
+        val sessions = (0..6).map {
+            sessionOn(today.minusDays(it.toLong()), score = 80, durationMinutes = 360)
+        }
+        val debt = SleepDebtUseCase().calculate(sessions, targetSleepMinutes = 480).first
+        assertThat(debt.totalDebtMinutes).isGreaterThan(0)
+        val snaps = (1..5).map { id ->
+            ExternalVitalsSnapshot(
+                id.toLong(),
+                restingHeartRateBpm = 55f,
+                avgHeartRateVariabilityMs = 45f,
+                avgSkinTemperatureCelsius = 36.5f
+            )
+        } + ExternalVitalsSnapshot(
+            6,
+            restingHeartRateBpm = 68f,
+            avgHeartRateVariabilityMs = 28f,
+            avgSkinTemperatureCelsius = 37.2f
+        )
+        val vitals = vitalsDeviation(snaps)
+        val withRealInputs = assessReadiness(sessions, debt, vitals, nowMillis = nowMillis())!!
+        val widgetOldInputs = assessReadiness(sessions, null, null, nowMillis = nowMillis())!!
+        assertThat(withRealInputs.score).isNotEqualTo(widgetOldInputs.score)
+        // The same inputs Home builds by hand must give the identical verdict.
+        val homeVitals = VitalsDeviation(
+            restingHrDeltaBpm = 68f - 55f,
+            hrvDeltaMs = 28f - 45f,
+            tempDeltaCelsius = 37.2f - 36.5f
+        )
+        val homeVerdict = assessReadiness(sessions, debt, homeVitals, nowMillis = nowMillis())!!
+        assertThat(withRealInputs.zone).isEqualTo(homeVerdict.zone)
+        assertThat(withRealInputs.score).isEqualTo(homeVerdict.score)
     }
 
     @Test

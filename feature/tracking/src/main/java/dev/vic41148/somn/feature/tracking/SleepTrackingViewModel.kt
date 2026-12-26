@@ -22,6 +22,7 @@ import dev.vic41148.somn.core.domain.usecase.ClassifySleepStageUseCase
 import dev.vic41148.somn.core.domain.usecase.LUTEAL_EXTRA_MINUTES
 import dev.vic41148.somn.core.domain.usecase.PostpartumFragmentationUseCase
 import dev.vic41148.somn.core.domain.usecase.VitalsDeviation
+import dev.vic41148.somn.core.domain.usecase.vitalsDeviation
 import dev.vic41148.somn.core.domain.usecase.lutealCoaching
 import dev.vic41148.somn.core.domain.usecase.refinePhase
 import kotlinx.coroutines.Dispatchers
@@ -174,13 +175,7 @@ class SleepTrackingViewModel @Inject constructor(
             val snaps = window.mapNotNull { session ->
                 runCatching { sleepRepository.getExternalVitals(session.id) }.getOrNull()
             }.filter { it.hasAnyData }
-            if (snaps.isEmpty()) return@withContext VitalsDeviation()
-            val last = snaps.last()
-            VitalsDeviation(
-                restingHrDeltaBpm = last.restingHeartRateBpm?.let { it - snaps.mapNotNull { s -> s.restingHeartRateBpm }.median() },
-                hrvDeltaMs = last.avgHeartRateVariabilityMs?.let { it - snaps.mapNotNull { s -> s.avgHeartRateVariabilityMs }.median() },
-                tempDeltaCelsius = last.avgSkinTemperatureCelsius?.let { it - snaps.mapNotNull { s -> s.avgSkinTemperatureCelsius }.median() }
-            )
+            vitalsDeviation(snaps)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
@@ -193,13 +188,6 @@ class SleepTrackingViewModel @Inject constructor(
     val readinessActivity: StateFlow<ActivityDeviation?> = recentSessions.mapLatest {
         runCatching { healthConnectRepository.readPriorDayActivity() }.getOrNull()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-
-    private fun List<Float>.median(): Float {
-        if (isEmpty()) return 0f
-        val sorted = sorted()
-        return if (size % 2 == 1) sorted[size / 2]
-        else (sorted[size / 2 - 1] + sorted[size / 2]) / 2f
-    }
 
     /**
      * R5 cycle coaching for the Outlook sentence. Null unless cycle tracking is on

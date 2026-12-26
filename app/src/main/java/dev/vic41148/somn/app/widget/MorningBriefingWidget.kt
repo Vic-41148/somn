@@ -14,10 +14,12 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import dev.vic41148.somn.app.MainActivity
 import dev.vic41148.somn.app.R
-import dev.vic41148.somn.core.data.database.dao.SleepSessionDao
-import dev.vic41148.somn.core.domain.model.SleepSession
+import dev.vic41148.somn.core.data.repository.SleepRepository
+import dev.vic41148.somn.core.data.repository.UserProfileRepository
+import dev.vic41148.somn.core.domain.usecase.SleepDebtUseCase
 import dev.vic41148.somn.core.domain.usecase.assessReadiness
 import dev.vic41148.somn.core.domain.usecase.buildOutlook
+import dev.vic41148.somn.core.domain.usecase.vitalsDeviation
 import dev.vic41148.somn.feature.tracking.service.SleepTrackingService
 
 /**
@@ -29,9 +31,12 @@ class MorningBriefingWidget : AppWidgetProvider() {
 
     @EntryPoint
     @InstallIn(SingletonComponent::class)
-    interface SleepSessionDaoEntryPoint {
-        fun sleepSessionDao(): SleepSessionDao
+    interface MorningBriefingEntryPoint {
+        fun sleepRepository(): SleepRepository
+        fun userProfileRepository(): UserProfileRepository
     }
+
+    private val debtUseCase = SleepDebtUseCase()
 
     override fun onUpdate(
         context: Context,
@@ -71,34 +76,37 @@ class MorningBriefingWidget : AppWidgetProvider() {
             try {
                 val entryPoint = EntryPointAccessors.fromApplication(
                     context.applicationContext,
-                    SleepSessionDaoEntryPoint::class.java
+                    MorningBriefingEntryPoint::class.java
                 )
-                val sleepSessionDao = entryPoint.sleepSessionDao()
+                val sleepRepository = entryPoint.sleepRepository()
 
                 // SESS-04: morning briefing should reflect last night's main sleep, not a stray nap.
-                // Readiness runs on lightweight domain copies (the entity→domain mapper lives
-                // private in SleepRepository) with no debt/vitals here, the engine degrades
-                // to sleep signals, which is all a 30-minute widget refresh needs.
-                val recentEntities = sleepSessionDao.getRecentMainSleepSessions(14)
-                val session = recentEntities.firstOrNull()
+                // Debt and vitals load the same way Home loads them (SleepDebtWidget debt
+                // pattern, SleepTrackingViewModel.readinessVitals window), so the widget
+                // verdict matches Home instead of degrading to sleep signals alone.
+                val sessions = sleepRepository.getRecentMainSleepSessions(14)
+                val session = sessions.firstOrNull()
 
                 if (session != null && session.isCompleted) {
                     val score = session.sleepScore
 
                     views.setTextViewText(R.id.widget_score, "$score")
 
-                    val domainSessions = recentEntities.map {
-                        SleepSession(
-                            startTimeMillis = it.startTimeMillis,
-                            sleepDurationMinutes = it.sleepDurationMinutes,
-                            sleepScore = it.sleepScore,
-                            isCompleted = it.isCompleted
-                        )
+                    val profile = entryPoint.userProfileRepository().getProfile()
+                    val targetMinutes = ((profile?.targetSleepHours ?: 8f) * 60).toInt()
+                    val debt = debtUseCase.calculate(sessions, targetMinutes).first
+                    val cutoff = System.currentTimeMillis() - 14 * 24 * 60 * 60 * 1000L
+                    val window = sessions.filter { it.isCompleted && it.startTimeMillis >= cutoff }
+                        .sortedBy { it.startTimeMillis }
+                    val snaps = window.mapNotNull { windowSession ->
+                        runCatching { sleepRepository.getExternalVitals(windowSession.id) }.getOrNull()
                     }
-                    val readiness = assessReadiness(domainSessions, null, null)
+                    val vitals = if (window.isEmpty()) null else vitalsDeviation(snaps)
+                    val locale = localized.resources.configuration.locales[0]
+                    val readiness = assessReadiness(sessions, debt, vitals, locale = locale)
                     val hour = java.util.Calendar.getInstance()
                         .get(java.util.Calendar.HOUR_OF_DAY)
-                    val insight = buildOutlook(readiness, null, null, isMorning = hour < 12, locale = localized.resources.configuration.locales[0])
+                    val insight = buildOutlook(readiness, debt, null, isMorning = hour < 12, locale = locale)
                     views.setTextViewText(R.id.widget_insight, insight)
                 } else {
                     views.setTextViewText(R.id.widget_score, "--")
