@@ -116,6 +116,11 @@ class SomnPreferencesRepository @Inject constructor(
         val TIME_FORMAT_PREFERENCE = stringPreferencesKey("time_format_preference")
         /** R1: Morning Ready verdict + Today outlook cards on Home, on by default. */
         val SHOW_READINESS_CARD = booleanPreferencesKey("show_readiness_card")
+        /** Toggleable Home cards (#210), all enabled by default. */
+        val SHOW_HOME_WEEKLY_RHYTHM = booleanPreferencesKey("show_home_weekly_rhythm")
+        val SHOW_HOME_SLEEP_DEBT = booleanPreferencesKey("show_home_sleep_debt")
+        val SHOW_HOME_WIND_DOWN = booleanPreferencesKey("show_home_wind_down")
+        val SHOW_HOME_SMART_ALARM = booleanPreferencesKey("show_home_smart_alarm")
         /** R2 Rest Mode start timestamp. Absent = off, sick nights on/after this leave baselines. */
         val REST_MODE_SINCE = longPreferencesKey("rest_mode_since")
         /** Spec §6.6: hides every streak, score ring and badge, raw stage/duration data stays. */
@@ -349,13 +354,50 @@ class SomnPreferencesRepository @Inject constructor(
         WidgetRefresher.notifyAll(context)
     }
 
-    /** R1: whether the Morning Ready verdict + Today outlook cards show on Home. */
-    val showReadinessCard: Flow<Boolean> = context.dataStore.data
+    private fun observeBoolPreference(
+        key: Preferences.Key<Boolean>,
+        default: Boolean = true
+    ): Flow<Boolean> = context.dataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
-        .map { it[PreferencesKeys.SHOW_READINESS_CARD] ?: true }
+        .map { it[key] ?: default }
+
+    /** R1: whether the Morning Ready verdict + Today outlook cards show on Home. */
+    val showReadinessCard: Flow<Boolean> = observeBoolPreference(PreferencesKeys.SHOW_READINESS_CARD)
 
     suspend fun updateShowReadinessCard(enabled: Boolean) {
         context.dataStore.edit { it[PreferencesKeys.SHOW_READINESS_CARD] = enabled }
+    }
+
+    /** Home Weekly Rhythm card visibility, on by default (#210). */
+    val showHomeWeeklyRhythm: Flow<Boolean> =
+        observeBoolPreference(PreferencesKeys.SHOW_HOME_WEEKLY_RHYTHM)
+
+    suspend fun updateShowHomeWeeklyRhythm(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.SHOW_HOME_WEEKLY_RHYTHM] = enabled }
+    }
+
+    /** Home Sleep Debt summary card visibility, on by default (#210). */
+    val showHomeSleepDebt: Flow<Boolean> =
+        observeBoolPreference(PreferencesKeys.SHOW_HOME_SLEEP_DEBT)
+
+    suspend fun updateShowHomeSleepDebt(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.SHOW_HOME_SLEEP_DEBT] = enabled }
+    }
+
+    /** Home Wind-down card visibility, on by default (#210). */
+    val showHomeWindDown: Flow<Boolean> =
+        observeBoolPreference(PreferencesKeys.SHOW_HOME_WIND_DOWN)
+
+    suspend fun updateShowHomeWindDown(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.SHOW_HOME_WIND_DOWN] = enabled }
+    }
+
+    /** Home Smart Alarm card visibility, on by default (#210). */
+    val showHomeSmartAlarm: Flow<Boolean> =
+        observeBoolPreference(PreferencesKeys.SHOW_HOME_SMART_ALARM)
+
+    suspend fun updateShowHomeSmartAlarm(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.SHOW_HOME_SMART_ALARM] = enabled }
     }
 
     /** R2: Rest Mode boundary, null when off. Set = now, clear = remove the key. */

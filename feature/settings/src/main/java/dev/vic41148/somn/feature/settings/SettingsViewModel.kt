@@ -310,6 +310,18 @@ class SettingsViewModel @Inject constructor(
         collectInto(preferencesRepository.showReadinessCard) { state, enabled ->
             state.copy(showReadinessCard = enabled)
         }
+        collectInto(preferencesRepository.showHomeWeeklyRhythm) { state, enabled ->
+            state.copy(showHomeWeeklyRhythm = enabled)
+        }
+        collectInto(preferencesRepository.showHomeSleepDebt) { state, enabled ->
+            state.copy(showHomeSleepDebt = enabled)
+        }
+        collectInto(preferencesRepository.showHomeWindDown) { state, enabled ->
+            state.copy(showHomeWindDown = enabled)
+        }
+        collectInto(preferencesRepository.showHomeSmartAlarm) { state, enabled ->
+            state.copy(showHomeSmartAlarm = enabled)
+        }
         collectInto(preferencesRepository.restModeSince) { state, since ->
             state.copy(restModeSince = since)
         }
@@ -378,6 +390,11 @@ class SettingsViewModel @Inject constructor(
         val useDynamicColor: Boolean = true,
         /** R1: whether the Morning Ready verdict + Today outlook cards show on Home. */
         val showReadinessCard: Boolean = true,
+        /** Home card visibility toggles (#210), all shown by default. */
+        val showHomeWeeklyRhythm: Boolean = true,
+        val showHomeSleepDebt: Boolean = true,
+        val showHomeWindDown: Boolean = true,
+        val showHomeSmartAlarm: Boolean = true,
         /** R2: Rest Mode start timestamp, null when off. */
         val restModeSince: Long? = null,
         /** Spec §6.6: hides streaks, score rings and badges, raw data stays. */
@@ -639,6 +656,22 @@ class SettingsViewModel @Inject constructor(
 
     fun updateShowReadinessCard(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.updateShowReadinessCard(enabled) }
+    }
+
+    fun updateShowHomeWeeklyRhythm(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateShowHomeWeeklyRhythm(enabled) }
+    }
+
+    fun updateShowHomeSleepDebt(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateShowHomeSleepDebt(enabled) }
+    }
+
+    fun updateShowHomeWindDown(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateShowHomeWindDown(enabled) }
+    }
+
+    fun updateShowHomeSmartAlarm(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateShowHomeSmartAlarm(enabled) }
     }
 
     /** R2: entering Rest Mode stamps now, leaving clears the boundary. */

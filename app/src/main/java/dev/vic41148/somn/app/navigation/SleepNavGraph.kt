@@ -289,6 +289,9 @@ fun SleepNavGraph(
                         onNavigateToMorningReview = { sessionId ->
                             navController.navigate("morning_review/$sessionId")
                         },
+                        onNavigateToSessionDetail = { sessionId ->
+                            navController.navigate("session_detail/$sessionId")
+                        },
                         onNavigateToDebt = { navController.navigate("sleep_debt") },
                         onNavigateToTrends = { navController.navigate("trends") },
                         onNavigateToWindDown = { navController.navigate("wind_down") },

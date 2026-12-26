@@ -25,7 +25,12 @@ import dev.vic41148.somn.core.domain.usecase.VitalsDeviation
 import dev.vic41148.somn.core.domain.usecase.lutealCoaching
 import dev.vic41148.somn.core.domain.usecase.refinePhase
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.withContext
 import dev.vic41148.somn.core.notifications.DeepSleepAlertNotifier
@@ -102,6 +107,35 @@ class SleepTrackingViewModel @Inject constructor(
     /** R1: Settings gate for the Morning Ready verdict + Today outlook cards. */
     val showReadinessCard: StateFlow<Boolean> = preferencesRepository.showReadinessCard
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    /** Toggleable Home cards (#210), all enabled by default. */
+    val showHomeWeeklyRhythm: StateFlow<Boolean> = preferencesRepository.showHomeWeeklyRhythm
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    val showHomeSleepDebt: StateFlow<Boolean> = preferencesRepository.showHomeSleepDebt
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    val showHomeWindDown: StateFlow<Boolean> = preferencesRepository.showHomeWindDown
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    val showHomeSmartAlarm: StateFlow<Boolean> = preferencesRepository.showHomeSmartAlarm
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    /** Compact hypnogram + audio count for the Home Last Night card (#210). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val lastSessionEpochs: StateFlow<List<SleepEpoch>> = lastSession
+        .map { it?.id }
+        .distinctUntilChanged()
+        .flatMapLatest { id ->
+            if (id == null) flowOf(emptyList()) else sleepRepository.observeEpochs(id)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val lastSessionAudioCount: StateFlow<Int> = lastSession
+        .map { it?.id }
+        .distinctUntilChanged()
+        .flatMapLatest { id ->
+            if (id == null) flowOf(0) else sleepRepository.observeAudioEvents(id).map { it.size }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     /** R2 Rest Mode boundary, null when off, sick nights leave every baseline. */
     val restModeSince: StateFlow<Long?> = preferencesRepository.restModeSince
