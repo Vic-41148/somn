@@ -38,13 +38,14 @@ class ConsistencyStreakTest {
     }
 
     @Test
-    fun `exhausted pool breaks the run and banks half the previous run`() {
-        // 10-night run, 5-day gap (pool is 3), 2-night run.
+    fun `exhausted pool breaks the run and banks half the previous run without burning grace`() {
+        // 10-night run, 5-day gap (pool is 3), 2-night run: broken gap must NOT spend grace.
         val logged = (0L..1L).map { today.minusDays(it) } +
             (7L..16L).map { today.minusDays(it) }
         val r = computeConsistency(logged.toSet(), today)
         assertThat(r.currentRun).isEqualTo(2)
-        assertThat(r.graceUsed).isEqualTo(3)
+        assertThat(r.graceUsed).isEqualTo(0)
+        assertThat(r.newlySpent).isEmpty()
         assertThat(r.bankedNights).isEqualTo(5)
         assertThat(r.streak).isEqualTo(7)
     }
@@ -138,6 +139,26 @@ class ConsistencyStreakTest {
         assertThat(w.daysLogged).hasSize(7)
         // Oldest (-6) logged, -5 and -4 missed, -3 logged, -2 missed, -1 and 0 logged.
         assertThat(w.daysLogged).containsExactly(true, false, false, true, false, true, true)
+    }
+
+    @Test
+    fun `dead streak of 4 consecutive misses does not burn monthly grace nights`() {
+        val may10 = LocalDate.of(2025, 5, 10)
+        val logged = setOf(LocalDate.of(2025, 5, 5))
+        val r = computeConsistency(logged, may10)
+        assertThat(r.currentRun).isEqualTo(0)
+        assertThat(r.graceUsed).isEqualTo(0)
+        assertThat(r.newlySpent).isEmpty()
+    }
+
+    @Test
+    fun `previous month misses do not bleed into current month grace pool`() {
+        val may2 = LocalDate.of(2025, 5, 2)
+        val logged = setOf(LocalDate.of(2025, 4, 28))
+        val r = computeConsistency(logged, may2)
+        assertThat(r.currentRun).isEqualTo(0)
+        assertThat(r.graceUsed).isEqualTo(0)
+        assertThat(r.newlySpent).isEmpty()
     }
 
     @Test

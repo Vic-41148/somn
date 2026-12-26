@@ -10,6 +10,7 @@ import dev.vic41148.somn.core.domain.usecase.ExportCsvUseCase
 import dev.vic41148.somn.core.domain.usecase.ReportSummary
 import dev.vic41148.somn.core.domain.usecase.WeeklyConsistency
 import dev.vic41148.somn.core.domain.usecase.computeConsistency
+import dev.vic41148.somn.core.domain.usecase.mainSleepByWakeDay
 import dev.vic41148.somn.core.domain.usecase.spentDatesForMonth
 import dev.vic41148.somn.core.domain.usecase.spentDatesToCsv
 import dev.vic41148.somn.core.domain.usecase.summarizeSessions
@@ -102,16 +103,13 @@ class AnalyticsViewModel @Inject constructor(
                 null
             } else {
                 val zone = java.time.ZoneId.systemDefault()
-                val today = java.time.LocalDate.now()
-                val logged = list.filter { it.isCompleted }
-                    .map {
-                        java.time.Instant.ofEpochMilli(it.startTimeMillis).atZone(zone).toLocalDate()
-                    }.toSet()
+                val today = java.time.LocalDate.now(zone)
+                val logged = mainSleepByWakeDay(list, zone).keys
                 val frozen = if (since == null) emptySet()
                 else generateSequence(
                     java.time.Instant.ofEpochMilli(since).atZone(zone).toLocalDate()
                 ) { it.plusDays(1) }.takeWhile { !it.isAfter(today) }.toSet()
-                val now = java.time.YearMonth.now()
+                val now = java.time.YearMonth.from(today)
                 val spent = spentDatesForMonth(month, csv, now)
                 val result = computeConsistency(logged, today, spent, frozen)
                 ConsistencyLedger(result, now.toGraceMonthKey(), spent)
@@ -125,12 +123,7 @@ class AnalyticsViewModel @Inject constructor(
     /** Spec §6.4: rolling 7-day ring data, oldest → newest ending today. */
     val weekly: StateFlow<WeeklyConsistency> = sessions.map { list ->
         val zone = java.time.ZoneId.systemDefault()
-        weeklyConsistency(
-            list.filter { it.isCompleted }
-                .map {
-                    java.time.Instant.ofEpochMilli(it.startTimeMillis).atZone(zone).toLocalDate()
-                }.toSet()
-        )
+        weeklyConsistency(mainSleepByWakeDay(list, zone).keys, java.time.LocalDate.now(zone))
     }.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000),
         WeeklyConsistency(0, List(7) { false })

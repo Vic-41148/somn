@@ -52,8 +52,10 @@ fun computeConsistency(
 ): ConsistencyResult {
     if (loggedDays.isEmpty()) return ConsistencyResult(0, 0, 0, 0)
     val oldest = loggedDays.minOrNull()!!
+    val currentMonth = YearMonth.from(today)
     val spend = spentDates.toMutableSet()
     val forgiven = mutableSetOf<LocalDate>()
+    val pendingGap = mutableListOf<LocalDate>()
     var run = 0
     var cursor = today
     if (cursor !in loggedDays && cursor !in frozenDays) cursor = cursor.minusDays(1)
@@ -61,12 +63,23 @@ fun computeConsistency(
         when {
             cursor in frozenDays -> cursor = cursor.minusDays(1)
             cursor in loggedDays -> {
+                if (pendingGap.isNotEmpty()) {
+                    for (gapDay in pendingGap) {
+                        spend += gapDay
+                        forgiven += gapDay
+                    }
+                    pendingGap.clear()
+                }
                 run++
                 cursor = cursor.minusDays(1)
             }
-            cursor in spend || (spend + cursor).size <= GRACE_NIGHTS_PER_MONTH -> {
-                spend += cursor
-                forgiven += cursor
+            cursor in spend -> {
+                pendingGap += cursor
+                cursor = cursor.minusDays(1)
+            }
+            YearMonth.from(cursor) == currentMonth &&
+                (spend + pendingGap + cursor).size <= GRACE_NIGHTS_PER_MONTH -> {
+                pendingGap += cursor
                 cursor = cursor.minusDays(1)
             }
             else -> break

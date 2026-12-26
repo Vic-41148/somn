@@ -120,7 +120,7 @@ class ReportSummaryTest {
             (7L..14L).map { sessionOn(today.minusDays(it)) }
         val summary = summarizeSessions(sessions, today = today)!!
         assertThat(summary.streakNights).isEqualTo(6)
-        assertThat(summary.graceUsed).isEqualTo(3)
+        assertThat(summary.graceUsed).isEqualTo(0)
         assertThat(summary.bankedNights).isEqualTo(4)
     }
 }
