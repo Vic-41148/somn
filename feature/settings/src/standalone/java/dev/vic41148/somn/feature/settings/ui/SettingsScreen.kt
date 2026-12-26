@@ -1357,12 +1357,21 @@ fun SettingsScreen(
                         // Minimal progress/completion feedback. Before this, Sync Now only
                         // produced a one-shot snackbar and the upload was invisible (K2/F4).
                         nasWorkInfo?.let { info ->
+                            val failureReason = info.outputData.getString(
+                                dev.vic41148.somn.core.data.backup.NasSyncWorker.KEY_FAILURE_REASON
+                            )
                             val label = when (info.state) {
                                 WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> "Sync queued…"
                                 WorkInfo.State.RUNNING -> "Syncing…"
                                 WorkInfo.State.SUCCEEDED -> "Sync complete"
-                                WorkInfo.State.FAILED, WorkInfo.State.CANCELLED ->
-                                    "Sync failed — check the server log"
+                                WorkInfo.State.FAILED, WorkInfo.State.CANCELLED -> when (failureReason) {
+                                    dev.vic41148.somn.core.data.backup.NasSyncWorker.FAILURE_NO_PASSPHRASE ->
+                                        stringResource(dev.vic41148.somn.feature.settings.R.string.nas_sync_failed_no_passphrase)
+                                    dev.vic41148.somn.core.data.backup.NasSyncWorker.FAILURE_NO_CONFIG ->
+                                        stringResource(dev.vic41148.somn.feature.settings.R.string.nas_sync_failed_incomplete_config)
+                                    else ->
+                                        stringResource(dev.vic41148.somn.feature.settings.R.string.nas_sync_failed_generic)
+                                }
                                 else -> null
                             }
                             if (label != null) {

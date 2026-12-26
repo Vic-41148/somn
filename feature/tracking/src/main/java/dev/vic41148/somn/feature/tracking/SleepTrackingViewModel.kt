@@ -405,10 +405,10 @@ class SleepTrackingViewModel @Inject constructor(
 
         // Trigger NAS sync (silent backup + NAS upload + prune)
         try {
-            val request = androidx.work.OneTimeWorkRequestBuilder<dev.vic41148.somn.core.data.backup.NasSyncWorker>()
-                .addTag(dev.vic41148.somn.core.data.backup.NasSyncWorker.TAG)
-                .build()
-            androidx.work.WorkManager.getInstance(appContext).enqueue(request)
+            dev.vic41148.somn.core.data.backup.NasSyncWorker.enqueue(
+                context = appContext,
+                policy = androidx.work.ExistingWorkPolicy.KEEP
+            )
         } catch (e: Exception) {
             android.util.Log.e("SleepTrackingViewModel", "Failed to enqueue NAS sync", e)
         }

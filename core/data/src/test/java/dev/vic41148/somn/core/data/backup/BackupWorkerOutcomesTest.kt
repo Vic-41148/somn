@@ -38,4 +38,13 @@ class BackupWorkerOutcomesTest {
             localBackupOutcome(BackupRepository.BackupResult.Failure("folder not writable"))
         )
     }
+
+    @Test
+    fun `nas sync retries within budget and fails once retry budget is exhausted`() {
+        assertEquals(WorkerOutcome.SUCCESS, nasSyncOutcome(hadFailure = false, runAttemptCount = 0))
+        assertEquals(WorkerOutcome.RETRY, nasSyncOutcome(hadFailure = true, runAttemptCount = 0))
+        assertEquals(WorkerOutcome.RETRY, nasSyncOutcome(hadFailure = true, runAttemptCount = MAX_NAS_RETRY_ATTEMPTS - 1))
+        assertEquals(WorkerOutcome.FAILURE, nasSyncOutcome(hadFailure = true, runAttemptCount = MAX_NAS_RETRY_ATTEMPTS))
+        assertEquals(WorkerOutcome.FAILURE, nasSyncOutcome(hadFailure = true, runAttemptCount = MAX_NAS_RETRY_ATTEMPTS + 4))
+    }
 }

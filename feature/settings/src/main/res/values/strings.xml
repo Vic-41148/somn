@@ -46,4 +46,7 @@
     <string name="profile_adhd_description">Delayed chronotype is neurological, not behavioral. We will not penalize a consistent 1 AM bedtime.</string>
     <string name="profile_asd_mode">Autism / sensory-sensitive mode</string>
     <string name="profile_asd_description">Sensory differences can affect sleep onset. We provide gentler alarms and scoring that does not penalize you.</string>
+    <string name="nas_sync_failed_no_passphrase">Sync failed — set a recovery key in Data Export &amp; Backup first</string>
+    <string name="nas_sync_failed_incomplete_config">Sync failed — enter a valid NAS server host</string>
+    <string name="nas_sync_failed_generic">Sync failed — check your connection and server log</string>
 </resources>

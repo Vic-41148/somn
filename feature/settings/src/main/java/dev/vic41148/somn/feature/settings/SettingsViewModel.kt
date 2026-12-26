@@ -1204,11 +1204,11 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun triggerNasSync(context: Context) {
-        val request = OneTimeWorkRequestBuilder<NasSyncWorker>()
-            .addTag(NasSyncWorker.TAG)
-            .build()
-        WorkManager.getInstance(context).enqueue(request)
-        _nasSyncWorkId.value = request.id
+        val workId = NasSyncWorker.enqueue(
+            context = context,
+            policy = androidx.work.ExistingWorkPolicy.REPLACE
+        )
+        _nasSyncWorkId.value = workId
         _exportStatus.value = "NAS sync queued"
     }
 

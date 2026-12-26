@@ -4,7 +4,11 @@ import android.content.Context
 import android.util.Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dev.vic41148.somn.core.data.database.dao.AudioEventDao
@@ -15,6 +19,7 @@ import dev.vic41148.somn.core.domain.model.NasProtocol
 import kotlinx.coroutines.flow.first
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.util.UUID
 
 /**
  * WorkManager worker that:
@@ -40,7 +45,22 @@ class NasSyncWorker @AssistedInject constructor(
     companion object {
         const val TAG = "NasSyncWorker"
         const val WORK_NAME = "nas_sync"
+        const val KEY_FAILURE_REASON = "failure_reason"
+        const val FAILURE_NO_CONFIG = "no_config"
+        const val FAILURE_NO_PASSPHRASE = "no_passphrase"
+        const val FAILURE_RETRY_EXHAUSTED = "retry_exhausted"
         private const val CLIP_AGE_HOURS = 24L
+
+        fun enqueue(
+            context: Context,
+            policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP
+        ): UUID {
+            val request = OneTimeWorkRequestBuilder<NasSyncWorker>()
+                .addTag(TAG)
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, policy, request)
+            return request.id
+        }
     }
 
     override suspend fun doWork(): Result {
@@ -73,12 +93,16 @@ class NasSyncWorker @AssistedInject constructor(
         val nasEnabled = preferencesRepository.nasEnabled.first()
         if (!nasEnabled) {
             Log.d(TAG, "NAS disabled, skipping remote sync")
-            return if (hadFailure) Result.retry() else Result.success()
+            return when (nasSyncOutcome(hadFailure, runAttemptCount)) {
+                WorkerOutcome.SUCCESS -> Result.success()
+                WorkerOutcome.RETRY -> Result.retry()
+                WorkerOutcome.FAILURE -> Result.failure(workDataOf(KEY_FAILURE_REASON to FAILURE_RETRY_EXHAUSTED))
+            }
         }
 
         val config = loadNasConfig() ?: run {
             Log.w(TAG, "NAS enabled but config incomplete")
-            return Result.failure()
+            return Result.failure(workDataOf(KEY_FAILURE_REASON to FAILURE_NO_CONFIG))
         }
 
         // Everything leaving the device is encrypted with the user's recovery passphrase, never with
@@ -87,7 +111,7 @@ class NasSyncWorker @AssistedInject constructor(
         val passphrase = preferencesRepository.getBackupPassphrase()
         if (passphrase == null) {
             Log.w(TAG, "NAS enabled but no backup passphrase set. Failing run (uploads would be unrecoverable).")
-            return Result.failure()
+            return Result.failure(workDataOf(KEY_FAILURE_REASON to FAILURE_NO_PASSPHRASE))
         }
         // Derived once per run: the KDF is deliberately expensive, and a night can produce dozens of
         // clips. Each file still gets its own random data key wrapped under this one.
@@ -179,12 +203,19 @@ class NasSyncWorker @AssistedInject constructor(
             hadFailure = true
         }
 
-        return if (hadFailure) {
-            Log.e(TAG, "NAS sync incomplete. Synced $successCount clips; retrying remaining work.")
-            Result.retry()
-        } else {
-            Log.d(TAG, "NAS sync complete. Synced $successCount clips.")
-            Result.success()
+        return when (nasSyncOutcome(hadFailure, runAttemptCount)) {
+            WorkerOutcome.SUCCESS -> {
+                Log.d(TAG, "NAS sync complete. Synced $successCount clips.")
+                Result.success()
+            }
+            WorkerOutcome.RETRY -> {
+                Log.e(TAG, "NAS sync incomplete. Synced $successCount clips; retrying remaining work.")
+                Result.retry()
+            }
+            WorkerOutcome.FAILURE -> {
+                Log.e(TAG, "NAS sync exhausted retry budget after $runAttemptCount retries.")
+                Result.failure(workDataOf(KEY_FAILURE_REASON to FAILURE_RETRY_EXHAUSTED))
+            }
         }
     }
 

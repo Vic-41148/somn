@@ -44,4 +44,7 @@
     <string name="profile_adhd_description">Поздний хронотип — особенность нервной системы, а не привычка. Не будем снижать оценку за стабильный отход ко сну в час ночи.</string>
     <string name="profile_asd_mode">Сенсорный режим</string>
     <string name="profile_asd_description">При сенсорных особенностях засыпать бывает сложнее. Предложим более мягкие будильники и оценку без штрафов.</string>
+    <string name="nas_sync_failed_no_passphrase">Ошибка синхронизации — сначала задайте ключ восстановления в разделе «Экспорт и резервное копирование»</string>
+    <string name="nas_sync_failed_incomplete_config">Ошибка синхронизации — укажите корректный адрес NAS-сервера</string>
+    <string name="nas_sync_failed_generic">Ошибка синхронизации — проверьте подключение и журнал сервера</string>
 </resources>

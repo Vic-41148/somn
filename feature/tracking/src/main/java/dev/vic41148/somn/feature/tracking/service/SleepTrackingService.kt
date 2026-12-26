@@ -873,10 +873,10 @@ class SleepTrackingService : Service() {
         }
 
         try {
-            val request = androidx.work.OneTimeWorkRequestBuilder<dev.vic41148.somn.core.data.backup.NasSyncWorker>()
-                .addTag(dev.vic41148.somn.core.data.backup.NasSyncWorker.TAG)
-                .build()
-            androidx.work.WorkManager.getInstance(applicationContext).enqueue(request)
+            dev.vic41148.somn.core.data.backup.NasSyncWorker.enqueue(
+                context = applicationContext,
+                policy = androidx.work.ExistingWorkPolicy.KEEP
+            )
         } catch (e: Exception) {
             android.util.Log.e("SleepTrackingService", "Failed to enqueue NAS sync after notification stop", e)
         }

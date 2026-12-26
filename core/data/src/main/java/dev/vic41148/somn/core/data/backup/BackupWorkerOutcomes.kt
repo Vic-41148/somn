@@ -5,6 +5,15 @@ import dev.vic41148.somn.core.data.repository.BackupRepository
 /** WorkManager-facing outcome of a backup step, kept Android-free so it is unit-testable. */
 internal enum class WorkerOutcome { SUCCESS, RETRY, FAILURE }
 
+internal const val MAX_NAS_RETRY_ATTEMPTS = 3
+
+internal fun nasSyncOutcome(hadFailure: Boolean, runAttemptCount: Int): WorkerOutcome =
+    when {
+        !hadFailure -> WorkerOutcome.SUCCESS
+        runAttemptCount < MAX_NAS_RETRY_ATTEMPTS -> WorkerOutcome.RETRY
+        else -> WorkerOutcome.FAILURE
+    }
+
 /**
  * Maps a silent-backup result to the worker outcome both backup workers share:
  * a written backup succeeds; "no folder configured" is a deliberate fresh-install no-op
