@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "dev.vic41148.somn.core.audio"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         minSdk = 26

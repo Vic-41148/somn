@@ -3,6 +3,11 @@
     <string name="audio_event_talk">Talk</string>
     <string name="audio_event_snore">Snore</string>
     <string name="audio_event_cough">Cough</string>
+    <string name="audio_event_sneeze">Sneeze</string>
+    <string name="audio_event_breathing">Breathing</string>
+    <string name="audio_event_movement">Movement</string>
+    <string name="audio_event_ambient">Ambient</string>
+    <string name="audio_event_device_noise">Device noise</string>
     <string name="audio_event_other">Other</string>
     <string name="audio_timeline_summary">Audio timeline: %1$s</string>
     <string name="audio_event_count">%1$s (%2$d)</string>

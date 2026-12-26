@@ -112,6 +112,19 @@ fun SessionDetailScreen(
     ) {
         value = viewModel.getExternalVitals(sessionId)
     }
+    val fusionAssessment by produceState<dev.vic41148.somn.core.domain.usecase.WearableFusionAssessment?>(
+        initialValue = null,
+        key1 = sessionId,
+        key2 = externalVitals,
+        key3 = epochs.size
+    ) {
+        val vitals = externalVitals
+        value = if (vitals != null && vitals.hasAnyData && epochs.isNotEmpty()) {
+            viewModel.assessWearableFusion(session, epochs, vitals.restingHeartRateBpm)
+        } else {
+            null
+        }
+    }
 
     val timeFormatPref by viewModel.timeFormatPreference.collectAsState()
     val showScores by viewModel.showStreaksScores.collectAsState()
@@ -391,8 +404,8 @@ fun SessionDetailScreen(
             if (audioEvents.isNotEmpty()) {
                 SleepCard(title = stringResource(R.string.audio_events)) {
                     PillRow {
-                        val snoreCount = audioEvents.count { it.type == AudioEventType.SNORE }
-                        val coughCount = audioEvents.count { it.type == AudioEventType.COUGH }
+                        val snoreCount = audioEvents.count { it.type == AudioEventType.SNORE && !it.excludedFromStats }
+                        val coughCount = audioEvents.count { it.type == AudioEventType.COUGH && !it.excludedFromStats }
                         val talkCount = audioEvents.count { it.type == AudioEventType.TALK }
                         MetricChip(label = stringResource(R.string.snoring), value = "$snoreCount", modifier = Modifier.weight(1f).fillMaxHeight())
                         MetricChip(label = stringResource(R.string.coughs), value = "$coughCount", modifier = Modifier.weight(1f).fillMaxHeight())
@@ -453,6 +466,27 @@ fun SessionDetailScreen(
                                 vitals.avgSkinTemperatureCelsius?.let {
                                     MetricChip(label = stringResource(R.string.skin_temperature), value = "${"%.1f".format(it)}°C", modifier = Modifier.weight(1f).fillMaxHeight())
                                 }
+                            }
+                        }
+                        fusionAssessment?.let { fusion ->
+                            when (fusion.status) {
+                                dev.vic41148.somn.core.domain.usecase.WearableFusionStatus.LOW_CONFIDENCE_DISAGREEMENT -> {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.vitals_fusion_low_confidence),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                                dev.vic41148.somn.core.domain.usecase.WearableFusionStatus.INSUFFICIENT_DATA -> {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.vitals_fusion_insufficient),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                dev.vic41148.somn.core.domain.usecase.WearableFusionStatus.AGREES -> Unit
                             }
                         }
                     }

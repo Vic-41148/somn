@@ -626,12 +626,45 @@ fun SettingsScreen(
                         checked = settings.snoreNudgeEnabled,
                         onCheckedChange = { viewModel.updateSnoreNudgeEnabled(it) }
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(dev.vic41148.somn.feature.settings.R.string.mic_sensitivity_title),
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = stringResource(dev.vic41148.somn.feature.settings.R.string.mic_sensitivity_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val offsetInt = settings.micSensitivityOffsetDb.toInt().coerceIn(-6, 6)
+                    SliderWithValueLabel(
+                        value = offsetInt.toFloat(),
+                        onValueChange = { viewModel.updateMicSensitivityOffsetDb(it.toInt().toFloat()) },
+                        valueRange = -6f..6f,
+                        steps = 11,
+                        valueLabel = stringResource(
+                            dev.vic41148.somn.feature.settings.R.string.mic_sensitivity_value,
+                            if (offsetInt > 0) "+$offsetInt" else "$offsetInt"
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
 
 
             // Sleep-talk recording retention. These clips are the most sensitive thing the app
             // stores, so the retention window is surfaced here rather than buried in a backup screen.
             if (showSleepTalk) SettingSection(title = "Sleep-Talk Recordings") {
+                    SettingToggle(
+                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.record_talk_anomaly_title),
+                        checked = settings.recordTalkAnomalyClips,
+                        onCheckedChange = { viewModel.updateRecordTalkAnomalyClips(it) }
+                    )
+                    Text(
+                        text = stringResource(dev.vic41148.somn.feature.settings.R.string.record_talk_anomaly_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
                     val retentionDays = settings.clipRetentionDays
                     Text(
                         text = "Somn saves a short audio clip when it detects you talking in your sleep. " +
@@ -820,6 +853,10 @@ fun SettingsScreen(
                         onThresholdChange = { viewModel.updateSmartWakeMinMagnitude(it) }
                     )
                 }
+                PhonePlacementSection(
+                    placement = settings.phonePlacement,
+                    onPlacementChange = { viewModel.updatePhonePlacement(it) }
+                )
             }
 
             }

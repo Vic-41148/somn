@@ -103,6 +103,7 @@ fun HistoryScreen(
     val rangeDays by viewModel.rangeDays.collectAsState()
     /** 3.7: drift-aware consistency label on the raster chart. */
     val freeRunningSchedule by viewModel.freeRunningSchedule.collectAsState()
+    val alertnessCheckIns by viewModel.alertnessCheckIns.collectAsState()
     /** Spec §6.6: off hides the score ring, best and streak, raw times/stages stay. */
     val showStreaksScores by viewModel.showStreaksScores.collectAsState()
     var selectedTypeFilter by remember { mutableStateOf<SessionType?>(null) }
@@ -233,7 +234,9 @@ fun HistoryScreen(
                 item {
                     SleepRasterCard(
                         sessions = allSessions,
-                        freeRunning = freeRunningSchedule
+                        freeRunning = freeRunningSchedule,
+                        latestCheckInRating = alertnessCheckIns.lastOrNull()?.rating,
+                        onLogAlertnessCheckIn = { viewModel.logAlertnessCheckIn(it) }
                     )
                 }
             }

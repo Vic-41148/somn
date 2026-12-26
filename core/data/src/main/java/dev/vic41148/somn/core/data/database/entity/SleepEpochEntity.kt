@@ -24,5 +24,9 @@ data class SleepEpochEntity(
     val timestampMillis: Long,
     val stage: String,              // SleepStage enum name
     val movementMagnitude: Float,
-    val movementVariability: Float = 0f
+    val movementVariability: Float = 0f,
+    val vecRms: Float? = null,
+    val deltaThetaMaxDeg: Float? = null,
+    val audioMarginDb: Float? = null,
+    val featureVersion: Int? = null
 )

@@ -186,6 +186,14 @@ class SomnPreferencesRepository @Inject constructor(
         /** 4.12 D10: the only two caffeine-profile inputs (half-life 3.5h / 7.9h). */
         val CAFFEINE_SMOKER = booleanPreferencesKey("caffeine_smoker")
         val HORMONAL_CONTRACEPTION = booleanPreferencesKey("hormonal_contraception")
+        /** 3.1: phone placement preset scaling accelerometer thresholds for damped beds. */
+        val PHONE_PLACEMENT = stringPreferencesKey("phone_placement")
+        /** 3.5 (#41): user mic sensitivity offset in dB (-12..+12, UI slider -6..+6). */
+        val MIC_SENSITIVITY_OFFSET_DB = floatPreferencesKey("mic_sensitivity_offset_db")
+        /** 4.3 (S5): opt-in WAV clip saving for TALK/ANOMALY events (default off; metadata only). */
+        val RECORD_TALK_ANOMALY_CLIPS = booleanPreferencesKey("record_talk_anomaly_clips")
+        /** 4.14 (#211 Phase 2): optional 1-5 subjective alertness check-ins (`ts:rating;...`). */
+        val ALERTNESS_CHECKINS = stringPreferencesKey("alertness_checkins")
     }
 
     val trackingMode: Flow<dev.vic41148.somn.core.domain.model.TrackingMode> = context.dataStore.data
@@ -437,6 +445,38 @@ class SomnPreferencesRepository @Inject constructor(
 
     suspend fun updateSmartWakeEnabled(enabled: Boolean) {
         context.dataStore.edit { it[PreferencesKeys.SMART_WAKE_ENABLED] = enabled }
+    }
+
+    /** 3.1: phone placement preset for adaptive overnight staging. */
+    val phonePlacement: Flow<dev.vic41148.somn.core.domain.model.PhonePlacement> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map {
+            dev.vic41148.somn.core.domain.model.PhonePlacement.valueOfSafe(
+                it[PreferencesKeys.PHONE_PLACEMENT]
+            )
+        }
+
+    suspend fun updatePhonePlacement(placement: dev.vic41148.somn.core.domain.model.PhonePlacement) {
+        context.dataStore.edit { it[PreferencesKeys.PHONE_PLACEMENT] = placement.name }
+    }
+
+    /** 3.5 (#41): mic sensitivity offset in dB (-12..+12, default 0). */
+    val micSensitivityOffsetDb: Flow<Float> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { (it[PreferencesKeys.MIC_SENSITIVITY_OFFSET_DB] ?: 0f).coerceIn(-12f, 12f) }
+
+    suspend fun updateMicSensitivityOffsetDb(offsetDb: Float) {
+        val clamped = offsetDb.coerceIn(-12f, 12f)
+        context.dataStore.edit { it[PreferencesKeys.MIC_SENSITIVITY_OFFSET_DB] = clamped }
+    }
+
+    /** 4.3 (S5): save WAV clips for TALK/ANOMALY events (default false: metadata only). */
+    val recordTalkAnomalyClips: Flow<Boolean> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { it[PreferencesKeys.RECORD_TALK_ANOMALY_CLIPS] ?: false }
+
+    suspend fun updateRecordTalkAnomalyClips(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.RECORD_TALK_ANOMALY_CLIPS] = enabled }
     }
 
     /** R2: Rest Mode boundary, null when off. Set = now, clear = remove the key. */
@@ -851,6 +891,24 @@ class SomnPreferencesRepository @Inject constructor(
     val freeRunningSchedule: Flow<Boolean> = observeBoolPreference(
         PreferencesKeys.FREE_RUNNING_SCHEDULE, default = false
     )
+
+    /** 4.14: optional subjective alertness check-ins (newest last, capped at 60). */
+    val alertnessCheckIns: Flow<List<dev.vic41148.somn.core.domain.usecase.AlertnessCheckIn>> =
+        context.dataStore.data
+            .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+            .map { dev.vic41148.somn.core.domain.usecase.AlertnessCheckInCodec.decode(it[PreferencesKeys.ALERTNESS_CHECKINS]) }
+
+    suspend fun logAlertnessCheckIn(rating: Int, timestampMillis: Long = System.currentTimeMillis()) {
+        context.dataStore.edit { prefs ->
+            val current = dev.vic41148.somn.core.domain.usecase.AlertnessCheckInCodec.decode(prefs[PreferencesKeys.ALERTNESS_CHECKINS])
+            val updated = current + dev.vic41148.somn.core.domain.usecase.AlertnessCheckIn(
+                timestampMillis = timestampMillis,
+                rating = rating.coerceIn(1, 5)
+            )
+            prefs[PreferencesKeys.ALERTNESS_CHECKINS] =
+                dev.vic41148.somn.core.domain.usecase.AlertnessCheckInCodec.encode(updated)
+        }
+    }
 
     suspend fun updateFreeRunningSchedule(enabled: Boolean) {
         context.dataStore.edit { it[PreferencesKeys.FREE_RUNNING_SCHEDULE] = enabled }

@@ -27,9 +27,11 @@ class HealthConnectSyncTest {
         var authorized = true
         var vitalsFailure: Throwable? = null
         var insertFailure: Throwable? = null
+        var deleteFailure: Throwable? = null
         var insertDelayMillis = 0L
         var insertCount = 0
         val inserted = mutableListOf<PreparedSleepRecord>()
+        val deletedClientIds = mutableListOf<String>()
         val existing = mutableListOf<ExistingSleepWindow>()
         val vitalsCalls = mutableListOf<Long>()
         private var nextId = 1
@@ -53,11 +55,18 @@ class HealthConnectSyncTest {
             existing += ExistingSleepWindow(id, record.clientRecordId, record.startMillis, record.endMillis, "dev.vic41148.somn")
             return id
         }
+
+        override suspend fun deleteByClientRecordId(clientRecordId: String) {
+            deleteFailure?.let { throw it }
+            deletedClientIds += clientRecordId
+            existing.removeAll { it.clientRecordId == clientRecordId }
+        }
     }
 
     private class FakeStore : HealthConnectSyncStore {
         val sessions = mutableMapOf<Long, SleepSession>()
         val epochsBySession = mutableMapOf<Long, List<SleepEpoch>>()
+        val pendingTombstones = mutableListOf<String>()
         var saveFailure: Throwable? = null
 
         /** Runs inside saveRecordId, before the write: simulates a note edited mid-sync. */
@@ -67,7 +76,13 @@ class HealthConnectSyncTest {
 
         override suspend fun pendingSessions(endedAfterMillis: Long): List<SleepSession> =
             sessions.values
-                .filter { it.isCompleted && it.healthConnectRecordId == null && it.endTimeMillis >= endedAfterMillis }
+                .filter {
+                    it.isCompleted && it.endTimeMillis >= endedAfterMillis && (
+                        it.hcSyncState == dev.vic41148.somn.core.domain.model.HcSyncState.PENDING ||
+                            it.hcSyncState == dev.vic41148.somn.core.domain.model.HcSyncState.FAILED ||
+                            (it.healthConnectRecordId == null && it.hcSyncState == null)
+                        )
+                }
                 .sortedBy { it.endTimeMillis }
 
         override suspend fun recentCompletedSessions(endedAfterMillis: Long): List<SleepSession> =
@@ -84,6 +99,38 @@ class HealthConnectSyncTest {
             saveFailure?.let { throw it }
             val current = sessions.getValue(sessionId)
             sessions[sessionId] = current.copy(healthConnectRecordId = recordId)
+        }
+
+        override suspend fun saveSyncResult(
+            sessionId: Long,
+            recordId: String?,
+            clientRecordId: String,
+            version: Long,
+            state: dev.vic41148.somn.core.domain.model.HcSyncState
+        ) {
+            beforeSaveRecordId?.invoke()
+            saveFailure?.let { throw it }
+            val current = sessions.getValue(sessionId)
+            sessions[sessionId] = current.copy(
+                healthConnectRecordId = recordId,
+                healthConnectClientRecordId = clientRecordId,
+                healthConnectVersion = version,
+                hcSyncState = state
+            )
+        }
+
+        override suspend fun saveSyncState(
+            sessionId: Long,
+            state: dev.vic41148.somn.core.domain.model.HcSyncState
+        ) {
+            val current = sessions.getValue(sessionId)
+            sessions[sessionId] = current.copy(hcSyncState = state)
+        }
+
+        override suspend fun tombstones(): List<String> = pendingTombstones.toList()
+
+        override suspend fun clearTombstone(clientRecordId: String) {
+            pendingTombstones.remove(clientRecordId)
         }
     }
 
@@ -142,7 +189,7 @@ class HealthConnectSyncTest {
         assertThat(gateway.insertCount).isEqualTo(1)
         val inserted = gateway.inserted.single()
         assertThat(inserted.clientRecordId).isEqualTo("somn-sleep-${now - hour}")
-        assertThat(inserted.clientRecordVersion).isEqualTo(now)
+        assertThat(inserted.clientRecordVersion).isEqualTo(1L)
         assertThat(inserted.startMillis).isEqualTo(now - hour)
         assertThat(inserted.endMillis).isEqualTo(now)
         assertThat(store.sessions[1]?.healthConnectRecordId).isEqualTo("hc-1")
@@ -329,5 +376,86 @@ class HealthConnectSyncTest {
 
         assertThat(gateway.insertCount).isEqualTo(1)
         assertThat(store.sessions[1]?.healthConnectRecordId).isEqualTo("hc-1")
+    }
+
+    @Test
+    fun `edited session bumps clientRecordVersion and upserts in place without foreign overlap block`() = runTest {
+        val gateway = FakeGateway()
+        val store = FakeStore()
+        val s = session(1, now - hour, now).copy(
+            healthConnectClientRecordId = "stable-uuid-1",
+            healthConnectVersion = 0L,
+            hcSyncState = dev.vic41148.somn.core.domain.model.HcSyncState.PENDING
+        )
+        seed(store, s)
+        val sync = rig(gateway, store)
+
+        sync.syncPending()
+        assertThat(store.sessions[1]?.healthConnectVersion).isEqualTo(1L)
+        assertThat(store.sessions[1]?.hcSyncState).isEqualTo(dev.vic41148.somn.core.domain.model.HcSyncState.SYNCED)
+
+        // Simulate #144 edit: mark PENDING with existing version and updated endTime.
+        store.sessions[1] = store.sessions.getValue(1).copy(
+            endTimeMillis = now + 300_000L,
+            hcSyncState = dev.vic41148.somn.core.domain.model.HcSyncState.PENDING
+        )
+        sync.syncPending()
+
+        assertThat(gateway.insertCount).isEqualTo(2)
+        assertThat(gateway.inserted.last().clientRecordId).isEqualTo("stable-uuid-1")
+        assertThat(gateway.inserted.last().clientRecordVersion).isEqualTo(2L)
+        assertThat(store.sessions[1]?.hcSyncState).isEqualTo(dev.vic41148.somn.core.domain.model.HcSyncState.SYNCED)
+    }
+
+    @Test
+    fun `tombstones reconcile before export and stay queued on failure`() = runTest {
+        val gateway = FakeGateway()
+        val store = FakeStore()
+        store.pendingTombstones += "deleted-cid-1"
+        val sync = rig(gateway, store)
+
+        gateway.deleteFailure = RuntimeException("offline")
+        sync.syncPending()
+        assertThat(store.pendingTombstones).containsExactly("deleted-cid-1")
+
+        gateway.deleteFailure = null
+        sync.syncPending()
+        assertThat(gateway.deletedClientIds).containsExactly("deleted-cid-1")
+        assertThat(store.pendingTombstones).isEmpty()
+    }
+
+    @Test
+    fun `foreign overlap marks session SKIPPED_OVERLAP instead of retrying forever`() = runTest {
+        val gateway = FakeGateway()
+        gateway.existing += ExistingSleepWindow(
+            recordId = "gb-1",
+            clientRecordId = null,
+            startMillis = now - hour,
+            endMillis = now,
+            packageName = "nodomain.freeyourgadget.gadgetbridge"
+        )
+        val store = FakeStore()
+        seed(store, session(1, now - hour, now))
+        val sync = rig(gateway, store)
+
+        sync.syncPending()
+        assertThat(store.sessions[1]?.hcSyncState)
+            .isEqualTo(dev.vic41148.somn.core.domain.model.HcSyncState.SKIPPED_OVERLAP)
+        assertThat(gateway.insertCount).isEqualTo(0)
+
+        // Second pass skips it without calling insert.
+        sync.syncPending()
+        assertThat(gateway.insertCount).isEqualTo(0)
+    }
+
+    @Test
+    fun `adjacent identical stages are coalesced before export`() = runTest {
+        val gateway = FakeGateway()
+        val store = FakeStore()
+        seed(store, session(1, now - hour, now))
+        rig(gateway, store).syncSession(1)
+
+        // Fake epochs are all LIGHT at 30s steps -> coalesced into a single window.
+        assertThat(gateway.inserted.single().stages).hasSize(1)
     }
 }
