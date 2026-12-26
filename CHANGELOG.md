@@ -57,6 +57,7 @@ the tag — keep section headers unique and tag-containing (for example
 - **Slow-breathing sounds no longer raise a night alarm.** When breathing sounds slower than 8 per minute are heard, Morning Review now notes about how many minutes that happened instead of waking you at 3 a.m. The note states plainly that it is not an apnoea count and cannot diagnose sleep apnoea.
 - **Sleep stages now say they are estimated.** Session detail, Morning Review, and the PDF report label the stage breakdown "Estimated from phone movement", so estimates never read as clinical measurements. Stored stages do not change.
 - **Sleep debt now fades with age.** Each night counts toward debt with a four-day half-life, so a short night two weeks ago weighs far less than last night. The 90-minute nightly surplus cap still applies first, and the recovery plan now says it weighs recent nights more.
+- **Restoring a backup while tracking is refused.** Restoring replaces the database file, so starting it while sleep tracking is still recording could close the database while epochs are being written. Restore now stops with a message to stop tracking first and touches nothing until tracking is idle.
 
 ## Somn v0.2.4 — bugfix release
 

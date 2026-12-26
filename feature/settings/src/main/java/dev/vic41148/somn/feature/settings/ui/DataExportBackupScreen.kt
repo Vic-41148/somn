@@ -92,7 +92,7 @@ fun DataExportBackupScreen(
     // F-R2: where the pre-restore safety copy goes when no backup folder is usable.
     val safetyCopyLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
-    ) { uri -> if (uri != null) viewModel.onSafetyCopyDestinationChosen(uri) }
+    ) { uri -> if (uri != null) viewModel.onSafetyCopyDestinationChosen(uri, context) }
 
     Scaffold(
         topBar = {
@@ -407,7 +407,7 @@ fun DataExportBackupScreen(
                         },
                         confirmButton = {
                             TextButton(onClick = {
-                                viewModel.restoreDatabase(uri, passphrase.ifBlank { null })
+                                viewModel.restoreDatabase(uri, passphrase.ifBlank { null }, context = context)
                                 pendingRestoreUriString = null
                             }) { Text("Restore") }
                         },

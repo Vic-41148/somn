@@ -76,6 +76,16 @@ internal fun restoreRequiresRestart(result: BackupRepository.RestoreResult): Boo
     }
 
 /**
+ * 1.10: restore closes Room and swaps the database file underneath the tracking
+ * service, which may still be writing epochs. Refuse while tracking is anything
+ * other than IDLE so Room is never closed mid-write; nothing is touched on refusal.
+ */
+internal fun restoreBlockedByTracking(
+    state: dev.vic41148.somn.feature.tracking.service.TrackingState
+): Boolean =
+    state != dev.vic41148.somn.feature.tracking.service.TrackingState.IDLE
+
+/**
  * F-R2: the restore attempt to retry once the user picks a safety-copy destination.
  * Holds the backup uri (as a string) and passphrase in memory only; [consume] returns
  * the attempt exactly once, [clear] drops it when the user cancels the restore.
@@ -991,9 +1001,21 @@ class SettingsViewModel @Inject constructor(
     fun restoreDatabase(
         uri: android.net.Uri,
         passphrase: String?,
-        safetyCopyDestinationUri: android.net.Uri? = null
+        safetyCopyDestinationUri: android.net.Uri? = null,
+        context: Context? = null
     ) {
         viewModelScope.launch {
+            // 1.10: never close Room while tracking may still write epochs into it.
+            // Refuse with a localized message (English fallback without a context);
+            // the live database and the pending retry stay untouched.
+            if (restoreBlockedByTracking(
+                    dev.vic41148.somn.feature.tracking.service.SleepTrackingService.trackingState.value
+                )
+            ) {
+                _exportStatus.value = context?.getString(R.string.restore_blocked_tracking_active)
+                    ?: "Stop sleep tracking before restoring a backup."
+                return@launch
+            }
             _exportStatus.value = "Restoring..."
             when (val result = backupRepository.restoreDatabase(
                 uri, passphrase, safetyCopyDestinationUri
@@ -1039,13 +1061,14 @@ class SettingsViewModel @Inject constructor(
     }
 
     /** Retries the paused restore with the user-chosen safety-copy file (F-R2). */
-    fun onSafetyCopyDestinationChosen(destinationUri: android.net.Uri) {
+    fun onSafetyCopyDestinationChosen(destinationUri: android.net.Uri, context: Context? = null) {
         val attempt = pendingRestoreRetry.consume() ?: return
         _needsSafetyCopyDestination.value = false
         restoreDatabase(
             android.net.Uri.parse(attempt.uri),
             attempt.passphrase,
-            destinationUri
+            destinationUri,
+            context
         )
     }
 

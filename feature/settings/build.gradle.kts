@@ -51,6 +51,9 @@ dependencies {
     implementation(project(":core:domain"))
     implementation(project(":core:notifications"))
     implementation(project(":core:ui"))
+    // Restore guard (1.10): SettingsViewModel reads SleepTrackingService.trackingState
+    // so a restore can refuse while tracking could still write epochs.
+    implementation(project(":feature:tracking"))
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
