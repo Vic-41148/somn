@@ -129,22 +129,15 @@ fun UpdatesSection(
                 1 to stringResource(R.string.updates_interval_daily),
                 7 to stringResource(R.string.updates_interval_weekly)
             )
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                options.forEachIndexed { index, (days, label) ->
-                    SegmentedButton(
-                        selected = intervalDays == days,
-                        onClick = {
-                            haptics.tick()
-                            viewModel.setIntervalDays(days)
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = index,
-                            count = options.size
-                        ),
-                        label = { Text(label) }
-                    )
+            dev.vic41148.somn.core.ui.components.AdaptiveSegmentedSelector(
+                options = options,
+                selectedOption = options.firstOrNull { it.first == intervalDays } ?: options.first(),
+                labelFor = { it.second },
+                onSelect = { (days, _) ->
+                    haptics.tick()
+                    viewModel.setIntervalDays(days)
                 }
-            }
+            )
         }
 
         Spacer(modifier = Modifier.height(12.dp))

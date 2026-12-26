@@ -7,8 +7,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Nightlight
 import androidx.compose.material3.Button
@@ -17,10 +20,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import dev.vic41148.somn.core.ui.components.AdaptiveSegmentedSelector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -84,6 +85,7 @@ fun LanguageScreen(onNext: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -142,31 +144,22 @@ fun LanguageScreen(onNext: () -> Unit) {
             color = MaterialTheme.colorScheme.primary
         )
         Spacer(modifier = Modifier.height(8.dp))
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            TimeFormatPreference.entries.forEachIndexed { index, pref ->
-                SegmentedButton(
-                    selected = timeFormat == pref,
-                    onClick = {
-                        scope.launch { preferencesRepository.updateTimeFormatPreference(pref) }
-                    },
-                    shape = SegmentedButtonDefaults.itemShape(
-                        index = index,
-                        count = TimeFormatPreference.entries.size
-                    ),
-                    label = {
-                        Text(
-                            stringResource(
-                                when (pref) {
-                                    TimeFormatPreference.SYSTEM -> R.string.time_format_system
-                                    TimeFormatPreference.TWELVE_HOUR -> R.string.time_format_12h
-                                    TimeFormatPreference.TWENTY_FOUR_HOUR -> R.string.time_format_24h
-                                }
-                            )
-                        )
+        AdaptiveSegmentedSelector(
+            options = TimeFormatPreference.entries,
+            selectedOption = timeFormat,
+            labelFor = { pref ->
+                stringResource(
+                    when (pref) {
+                        TimeFormatPreference.SYSTEM -> R.string.time_format_system
+                        TimeFormatPreference.TWELVE_HOUR -> R.string.time_format_12h
+                        TimeFormatPreference.TWENTY_FOUR_HOUR -> R.string.time_format_24h
                     }
                 )
+            },
+            onSelect = { pref ->
+                scope.launch { preferencesRepository.updateTimeFormatPreference(pref) }
             }
-        }
+        )
 
         Spacer(modifier = Modifier.height(32.dp))
 
@@ -174,7 +167,7 @@ fun LanguageScreen(onNext: () -> Unit) {
             onClick = onNext,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp),
+                .heightIn(min = 56.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primary
             )
@@ -199,7 +192,7 @@ private fun LanguageOption(
             onClick = onClick,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp),
+                .heightIn(min = 56.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primary
             )
@@ -215,7 +208,7 @@ private fun LanguageOption(
             onClick = onClick,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp)
+                .heightIn(min = 56.dp)
         ) {
             Text(
                 text = label,

@@ -852,24 +852,17 @@ fun SettingsScreen(
                     val languageOptions = listOf("en" to "English", "ru" to "Русский", "ko" to "한국어")
                     val currentLanguage = LocalConfiguration.current.locales[0].language
                     val selectedLanguage = if (currentLanguage in listOf("ru", "ko")) currentLanguage else "en"
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        languageOptions.forEachIndexed { index, (tag, label) ->
-                            SegmentedButton(
-                                selected = selectedLanguage == tag,
-                                onClick = {
-                                    haptics.tick()
-                                    AppCompatDelegate.setApplicationLocales(
-                                        LocaleListCompat.forLanguageTags(tag)
-                                    )
-                                },
-                                shape = SegmentedButtonDefaults.itemShape(
-                                    index = index,
-                                    count = languageOptions.size
-                                ),
-                                label = { Text(label) }
+                    dev.vic41148.somn.core.ui.components.AdaptiveSegmentedSelector(
+                        options = languageOptions,
+                        selectedOption = languageOptions.firstOrNull { it.first == selectedLanguage } ?: languageOptions.first(),
+                        labelFor = { it.second },
+                        onSelect = { (tag, _) ->
+                            haptics.tick()
+                            AppCompatDelegate.setApplicationLocales(
+                                LocaleListCompat.forLanguageTags(tag)
                             )
                         }
-                    }
+                    )
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
                         text = stringResource(dev.vic41148.somn.feature.settings.R.string.time_format),
@@ -878,35 +871,26 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        dev.vic41148.somn.core.domain.model.TimeFormatPreference.entries.forEachIndexed { index, pref ->
-                            SegmentedButton(
-                                selected = settings.timeFormatPreference == pref,
-                                onClick = {
-                                    haptics.tick()
-                                    viewModel.updateTimeFormatPreference(pref)
-                                },
-                                shape = SegmentedButtonDefaults.itemShape(
-                                    index = index,
-                                    count = dev.vic41148.somn.core.domain.model.TimeFormatPreference.entries.size
-                                ),
-                                label = {
-                                    Text(
-                                        stringResource(
-                                            when (pref) {
-                                                dev.vic41148.somn.core.domain.model.TimeFormatPreference.SYSTEM ->
-                                                    dev.vic41148.somn.feature.settings.R.string.time_format_system
-                                                dev.vic41148.somn.core.domain.model.TimeFormatPreference.TWELVE_HOUR ->
-                                                    dev.vic41148.somn.feature.settings.R.string.time_format_12h
-                                                dev.vic41148.somn.core.domain.model.TimeFormatPreference.TWENTY_FOUR_HOUR ->
-                                                    dev.vic41148.somn.feature.settings.R.string.time_format_24h
-                                            }
-                                        )
-                                    )
+                    dev.vic41148.somn.core.ui.components.AdaptiveSegmentedSelector(
+                        options = dev.vic41148.somn.core.domain.model.TimeFormatPreference.entries,
+                        selectedOption = settings.timeFormatPreference,
+                        labelFor = { pref ->
+                            stringResource(
+                                when (pref) {
+                                    dev.vic41148.somn.core.domain.model.TimeFormatPreference.SYSTEM ->
+                                        dev.vic41148.somn.feature.settings.R.string.time_format_system
+                                    dev.vic41148.somn.core.domain.model.TimeFormatPreference.TWELVE_HOUR ->
+                                        dev.vic41148.somn.feature.settings.R.string.time_format_12h
+                                    dev.vic41148.somn.core.domain.model.TimeFormatPreference.TWENTY_FOUR_HOUR ->
+                                        dev.vic41148.somn.feature.settings.R.string.time_format_24h
                                 }
                             )
+                        },
+                        onSelect = { pref ->
+                            haptics.tick()
+                            viewModel.updateTimeFormatPreference(pref)
                         }
-                    }
+                    )
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
                         text = "Theme",
@@ -915,25 +899,15 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    val themeOptions = ThemeMode.entries
-                    SingleChoiceSegmentedButtonRow(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        themeOptions.forEachIndexed { index, mode ->
-                            SegmentedButton(
-                                selected = settings.themeMode == mode,
-                                onClick = {
-                                    haptics.tick()
-                                    viewModel.updateThemeMode(mode)
-                                },
-                                shape = SegmentedButtonDefaults.itemShape(
-                                    index = index,
-                                    count = themeOptions.size
-                                ),
-                                label = { Text(themeLabel(mode)) }
-                            )
+                    dev.vic41148.somn.core.ui.components.AdaptiveSegmentedSelector(
+                        options = ThemeMode.entries,
+                        selectedOption = settings.themeMode,
+                        labelFor = { mode -> themeLabel(mode) },
+                        onSelect = { mode ->
+                            haptics.tick()
+                            viewModel.updateThemeMode(mode)
                         }
-                    }
+                    )
                     Spacer(modifier = Modifier.height(12.dp))
                     SettingToggle(
                         title = "Match My Wallpaper",
@@ -990,25 +964,15 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-                        val intensityOptions = HapticsIntensity.entries
-                        SingleChoiceSegmentedButtonRow(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            intensityOptions.forEachIndexed { index, intensity ->
-                                SegmentedButton(
-                                    selected = settings.hapticsIntensity == intensity,
-                                    onClick = {
-                                        haptics.tick()
-                                        viewModel.updateHapticsIntensity(intensity)
-                                    },
-                                    shape = SegmentedButtonDefaults.itemShape(
-                                        index = index,
-                                        count = intensityOptions.size
-                                    ),
-                                    label = { Text(intensity.label) }
-                                )
+                        dev.vic41148.somn.core.ui.components.AdaptiveSegmentedSelector(
+                            options = HapticsIntensity.entries,
+                            selectedOption = settings.hapticsIntensity,
+                            labelFor = { intensity -> intensity.label },
+                            onSelect = { intensity ->
+                                haptics.tick()
+                                viewModel.updateHapticsIntensity(intensity)
                             }
-                        }
+                        )
                         Spacer(modifier = Modifier.height(12.dp))
                         OutlinedButton(
                             onClick = { haptics.preview() },
