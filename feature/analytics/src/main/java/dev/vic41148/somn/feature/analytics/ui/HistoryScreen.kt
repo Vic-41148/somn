@@ -368,9 +368,9 @@ fun HistoryScreen(
                     }
                 }
                 // The floating dock overlays content (no Scaffold slot), trailing
-                // clearance so the last rows scroll clear of the pill.
+                // clearance so the last rows scroll clear of the pill (#214).
                 item {
-                    Spacer(modifier = Modifier.height(72.dp))
+                    Spacer(modifier = Modifier.height(96.dp))
                 }
             }
         }

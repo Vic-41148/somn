@@ -70,4 +70,21 @@ class LaunchIntentAndNavRoutesTest {
         assertTrue(hideBlock.contains("\"updates\""))
         assertTrue(navGraph.contains("activeIntent.removeExtra(SleepTrackingService.EXTRA_OPEN_TRACKING)"))
     }
+
+    @Test
+    fun allTabScreensReserveFloatingDockClearance() {
+        val root = appRoot()
+        val tabScreens = listOf(
+            "feature/tracking/src/main/java/dev/vic41148/somn/feature/tracking/ui/HomeScreen.kt" to "height(96.dp)",
+            "feature/habits/src/main/java/dev/vic41148/somn/feature/habits/ui/DailyLogScreen.kt" to "height(96.dp)",
+            "feature/analytics/src/main/java/dev/vic41148/somn/feature/analytics/ui/HistoryScreen.kt" to "height(96.dp)",
+            "feature/alarm/src/main/java/dev/vic41148/somn/feature/alarm/ui/AlarmListScreen.kt" to "height(96.dp)",
+            "feature/settings/src/standalone/java/dev/vic41148/somn/feature/settings/ui/SettingsScreen.kt" to "bottom = 96.dp",
+            "feature/settings/src/store/java/dev/vic41148/somn/feature/settings/ui/SettingsScreen.kt" to "bottom = 96.dp"
+        )
+        for ((rel, token) in tabScreens) {
+            val src = File(root, rel).readText()
+            assertTrue("$rel must clear floating dock ($token)", src.contains(token))
+        }
+    }
 }

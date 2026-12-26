@@ -743,8 +743,8 @@ fun HomeScreen(
         }
 
         // The floating dock overlays content (no Scaffold slot), trailing
-        // clearance so the last card scrolls clear of the pill.
-        Spacer(modifier = Modifier.height(72.dp))
+        // clearance so the last card scrolls clear of the pill (#214).
+        Spacer(modifier = Modifier.height(96.dp))
     }
 }
 
