@@ -102,17 +102,17 @@ class ChronotypeAssessmentUseCase {
      * 3:00–4:00 AM represent average chronotypes.
      */
     private fun chronotypeFromMidpoint(midpoint: LocalTime): Chronotype {
-        val hour = midpoint.hour
-        val minute = midpoint.minute
-        val totalMinutes = hour * 60 + minute
+        val totalMinutes = midpoint.hour * 60 + midpoint.minute
+        // Wrap late-evening midpoints (18:00..23:59) before midnight so extreme morning larks
+        // (e.g. 19:30–03:30 sleep -> 23:30 midpoint) map to DEFINITE_MORNING rather than >= 04:30.
+        val shiftedMinutes = if (totalMinutes >= 18 * 60) totalMinutes - 24 * 60 else totalMinutes
 
-        // Adjusted to minutes from midnight
         return when {
-            totalMinutes < 2 * 60              -> Chronotype.DEFINITE_MORNING   // before 2:00 AM
-            totalMinutes < 2 * 60 + 45         -> Chronotype.MODERATE_MORNING   // 2:00–2:45 AM
-            totalMinutes < 3 * 60 + 30         -> Chronotype.INTERMEDIATE        // 2:45–3:30 AM
-            totalMinutes < 4 * 60 + 30         -> Chronotype.MODERATE_EVENING   // 3:30–4:30 AM
-            else                               -> Chronotype.DEFINITE_EVENING   // after 4:30 AM
+            shiftedMinutes < 2 * 60            -> Chronotype.DEFINITE_MORNING   // before 2:00 AM
+            shiftedMinutes < 2 * 60 + 45       -> Chronotype.MODERATE_MORNING   // 2:00–2:45 AM
+            shiftedMinutes < 3 * 60 + 30       -> Chronotype.INTERMEDIATE        // 2:45–3:30 AM
+            shiftedMinutes < 4 * 60 + 30       -> Chronotype.MODERATE_EVENING   // 3:30–4:30 AM
+            else                               -> Chronotype.DEFINITE_EVENING   // 4:30 AM–18:00
         }
     }
 

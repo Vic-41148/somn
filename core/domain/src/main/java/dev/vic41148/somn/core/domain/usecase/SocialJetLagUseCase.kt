@@ -70,12 +70,14 @@ class SocialJetLagUseCase {
     // ---- Classification helpers ----
 
     /**
-     * Returns true if the session started on a weekday (Mon–Fri).
-     * Uses the session's stored timezone for correct local-time day-of-week.
+     * Returns true if this session ended on a work-day morning (Mon–Fri wake day).
+     * MCTQ classifies a night by the following morning (free days are Sat/Sun mornings, so
+     * Friday night into Saturday morning is a free/weekend night while Sunday night into
+     * Monday morning is a weekday night).
      */
     private fun isWeekday(session: SleepSession): Boolean {
         val zone = runCatching { ZoneId.of(session.timezoneId) }.getOrDefault(ZoneId.systemDefault())
-        val dow  = Instant.ofEpochMilli(session.startTimeMillis).atZone(zone).dayOfWeek
+        val dow  = session.wakeDay(zone).dayOfWeek
         return dow != DayOfWeek.SATURDAY && dow != DayOfWeek.SUNDAY
     }
 
