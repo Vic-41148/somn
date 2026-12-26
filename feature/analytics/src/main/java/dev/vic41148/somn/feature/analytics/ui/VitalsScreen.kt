@@ -85,9 +85,7 @@ fun VitalsScreen(
                 }
                 flags!!.isEmpty() -> SleepCard(title = stringResource(R.string.no_wearable_data)) {
                     Text(
-                        text = ("Connect a wearable in Settings through Health Connect. " +
-                            "Your resting heart rate, HRV, oxygen, and skin temperature " +
-                            "appear here against your own usual range.").localized(),
+                        text = stringResource(R.string.vitals_empty_hint),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -102,9 +100,7 @@ fun VitalsScreen(
                         }
                     }
                     Text(
-                        text = ("Ranges are your own last 14 nights. They are not population " +
-                            "averages. A flag means you moved from your usual. " +
-                            "It does not mean that a number is wrong.").localized(),
+                        text = stringResource(R.string.vitals_range_footnote),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -136,13 +132,34 @@ private fun VitalRow(flag: VitalFlag) {
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = flag.label.localized(),
+                text = when (flag.label) {
+                    "Resting HR" -> stringResource(R.string.resting_hr)
+                    "HRV" -> stringResource(R.string.hrv)
+                    "SpO2" -> stringResource(R.string.spo2)
+                    "Skin temp" -> stringResource(R.string.vitals_skin_temp_short)
+                    else -> flag.label
+                },
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = flag.detail.localized(),
+                text = when {
+                    flag.detail.startsWith("Usual ") -> stringResource(
+                        R.string.vitals_usual_range,
+                        flag.detail.removePrefix("Usual ")
+                    )
+                    flag.detail.startsWith("Needs ") -> {
+                        val n = Regex("""^Needs (\d+)\+ nights with vitals$""")
+                            .find(flag.detail)
+                            ?.groupValues
+                            ?.get(1)
+                            ?.toIntOrNull()
+                        if (n != null) stringResource(R.string.vitals_needs_nights, n)
+                        else flag.detail
+                    }
+                    else -> flag.detail
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -118,7 +118,7 @@ fun ManualSessionScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = "Add a missed night".localized(),
+                text = stringResource(R.string.manual_add_missed_night),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
@@ -126,9 +126,7 @@ fun ManualSessionScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = ("You forgot to start tracking. Enter the best times you remember. " +
-                    "The app stores only the bed and wake times. It has no sensor data. " +
-                    "It estimates the score from duration alone.").localized(),
+                text = stringResource(R.string.manual_missed_night_hint),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -137,7 +135,7 @@ fun ManualSessionScreen(
             Spacer(modifier = Modifier.height(32.dp))
 
             Text(
-                text = "Bed time".localized(),
+                text = stringResource(R.string.manual_bed_time),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
@@ -153,7 +151,7 @@ fun ManualSessionScreen(
             Spacer(modifier = Modifier.height(24.dp))
 
             Text(
-                text = "Wake time".localized(),
+                text = stringResource(R.string.manual_wake_time),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
@@ -176,10 +174,13 @@ fun ManualSessionScreen(
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
             )
+            val sessionTypeLabels = SessionType.entries.associateWith {
+                stringResource(sessionTypeLabelRes(it))
+            }
             AdaptiveSegmentedSelector(
                 options = SessionType.entries,
                 selectedOption = selectedSessionType,
-                labelFor = { it.displayName.localized() },
+                labelFor = { sessionTypeLabels.getValue(it) },
                 onSelect = { selectedTypeName = it.name },
                 modifier = Modifier.fillMaxWidth()
             )
@@ -187,15 +188,19 @@ fun ManualSessionScreen(
             Spacer(modifier = Modifier.height(24.dp))
 
             Text(
-                text = (when {
-                    isValid -> "Duration: ${durationMinutes / 60}h ${durationMinutes % 60}m"
+                text = when {
+                    isValid -> stringResource(
+                        R.string.manual_duration,
+                        durationMinutes / 60,
+                        durationMinutes % 60
+                    )
                     wakeMillis > System.currentTimeMillis() ->
-                        "Wake time cannot be in the future."
+                        stringResource(R.string.manual_error_future)
                     durationMinutes < 15 ->
-                        "Wake time must be at least 15 minutes after the bed time."
+                        stringResource(R.string.manual_error_short)
                     else ->
-                        "A manual night cannot be longer than 24 hours."
-                }).localized(),
+                        stringResource(R.string.manual_error_long)
+                },
                 style = MaterialTheme.typography.titleMedium,
                 color = if (isValid) {
                     MaterialTheme.colorScheme.primary
@@ -219,7 +224,7 @@ fun ManualSessionScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             Text(
-                text = "The night appears in History and Trends like any other session.".localized(),
+                text = stringResource(R.string.manual_footer),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
