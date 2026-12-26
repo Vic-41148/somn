@@ -501,11 +501,13 @@ class SleepTrackingService : Service() {
             }
         }
 
-        // Handle SNR fallback → switch transparently to accelerometer
+        // Handle SNR fallback → cancel sonar epoch collector cleanly and switch to accelerometer
         activeScope.launch {
             sonarCollector.fallbackRequired.collect {
                 android.util.Log.w("SleepTrackingService",
                     "${SonarCollector.EVENT_TAG_FALLBACK}: switching to accelerometer")
+                collectionJob?.cancel()
+                collectionJob = null
                 sonarCollector.stop()
                 _activeTrackingMode.value = TrackingMode.ACCELEROMETER
                 startAccelerometerCollection(sessionId, activeScope)

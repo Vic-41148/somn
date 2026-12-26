@@ -222,11 +222,17 @@ class SonarCollector(private val context: Context) {
                     calibrationSamples.add(bandPeak)
                     _epochChannel.trySend(null)
                 } else {
-                    // Transition to active on first post-calibration chunk
+                    // Reset epoch window and discard calibration tail when entering active tracking
+                    // so calibration duration never fires an immediate truncated epoch.
                     if (isCalibrating) {
                         baselineAmplitude = if (calibrationSamples.isNotEmpty())
                             calibrationSamples.average().toFloat() else 1f
+                        calibrationSamples.clear()
                         isCalibrating = false
+                        synchronized(epochLock) {
+                            epochBuffer.clear()
+                            epochWindowStart = nowMs
+                        }
                         _calibrationChannel.trySend(SonarCalibrationState.READY)
                         android.util.Log.i("SonarCollector",
                             "Calibration done - baseline=${baselineAmplitude}")
@@ -297,30 +303,9 @@ class SonarCollector(private val context: Context) {
         )
     }
 
-    /** Returns the peak amplitude in the [BAND_LOW_HZ]-[BAND_HIGH_HZ] band for one chunk. */
-    private fun extractBandPeak(chunk: FloatArray): Float {
-        val n       = nextPow2(chunk.size)
-        // JTransforms complex FFT requires interleaved re/im pairs
-        val fftData = FloatArray(n * 2)
-        for (i in chunk.indices) {
-            fftData[i * 2]     = chunk[i]
-            fftData[i * 2 + 1] = 0f
-        }
-        FloatFFT_1D(n.toLong()).complexForward(fftData)
-
-        val freqRes = SAMPLE_RATE.toFloat() / n
-        val binLow  = (BAND_LOW_HZ  / freqRes).toInt().coerceIn(0, n - 1)
-        val binHigh = (BAND_HIGH_HZ / freqRes).toInt().coerceIn(0, n - 1)
-
-        var peak = 0f
-        for (bin in binLow..binHigh) {
-            val re  = fftData[bin * 2]
-            val im  = fftData[bin * 2 + 1]
-            val amp = sqrt((re * re + im * im).toDouble()).toFloat()
-            if (amp > peak) peak = amp
-        }
-        return peak
-    }
+    /** Returns the normalized single-sided peak amplitude in [BAND_LOW_HZ]..[BAND_HIGH_HZ]. */
+    private fun extractBandPeak(chunk: FloatArray): Float =
+        extractBandPeakNormalized(chunk)
 
     private fun generateToneBuffer(freqHz: Float, sampleRate: Int, samples: Int): FloatArray {
         val buf         = FloatArray(samples)
@@ -349,4 +334,40 @@ class SonarCollector(private val context: Context) {
     )
 
     enum class SonarCalibrationState { IDLE, CALIBRATING, READY }
+}
+
+/**
+ * Computes normalized single-sided FFT peak amplitude in the 18.5–19.5 kHz sonar band.
+ * Dividing by `(chunk.size / 2f)` ensures calibration chunks and 1-second epoch windows
+ * share the exact same amplitude scale regardless of buffer size.
+ */
+internal fun extractBandPeakNormalized(
+    chunk: FloatArray,
+    sampleRate: Int = 44_100,
+    bandLowHz: Float = 18_500f,
+    bandHighHz: Float = 19_500f
+): Float {
+    if (chunk.isEmpty()) return 0f
+    var n = 1
+    while (n < chunk.size) n = n shl 1
+    val fftData = FloatArray(n * 2)
+    for (i in chunk.indices) {
+        fftData[i * 2] = chunk[i]
+        fftData[i * 2 + 1] = 0f
+    }
+    FloatFFT_1D(n.toLong()).complexForward(fftData)
+
+    val freqRes = sampleRate.toFloat() / n
+    val binLow = (bandLowHz / freqRes).toInt().coerceIn(0, n - 1)
+    val binHigh = (bandHighHz / freqRes).toInt().coerceIn(0, n - 1)
+    val scale = chunk.size / 2f
+
+    var peak = 0f
+    for (bin in binLow..binHigh) {
+        val re = fftData[bin * 2]
+        val im = fftData[bin * 2 + 1]
+        val amp = sqrt((re * re + im * im).toDouble()).toFloat() / scale
+        if (amp > peak) peak = amp
+    }
+    return peak
 }

@@ -68,6 +68,8 @@ class SleepTrackingViewModel @Inject constructor(
     val sonarCalibrationState = SleepTrackingService.sonarCalibrationState
     val activeTrackingMode    = SleepTrackingService.activeTrackingMode
     val audioRecordingFailed  = SleepTrackingService.audioRecordingFailed
+    val trackingMode: StateFlow<TrackingMode> = preferencesRepository.trackingMode
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TrackingMode.ACCELEROMETER)
 
     private val _lastSession = MutableStateFlow<SleepSession?>(null)
     val lastSession: StateFlow<SleepSession?> = _lastSession.asStateFlow()
@@ -311,7 +313,7 @@ class SleepTrackingViewModel @Inject constructor(
 
     fun startTracking(
         context: android.content.Context,
-        mode: TrackingMode = TrackingMode.ACCELEROMETER,
+        mode: TrackingMode? = null,
         sessionType: dev.vic41148.somn.core.domain.model.SessionType =
             dev.vic41148.somn.core.domain.model.SessionType.MAIN_SLEEP
     ) {
@@ -319,6 +321,7 @@ class SleepTrackingViewModel @Inject constructor(
         if (!isStarting.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
+                val resolvedMode = mode ?: preferencesRepository.trackingMode.first()
                 // Re-check in-flight state and reuse any fresh (< 2 epochs old) unfinalized row
                 // rather than creating duplicate active sessions on double-tap or <60s restarts.
                 val existing = sleepRepository.getActiveSession()
@@ -332,7 +335,7 @@ class SleepTrackingViewModel @Inject constructor(
                     System.currentTimeMillis(),
                     sessionType = sessionType
                 )
-                SleepTrackingService.startTracking(context, sessionId, mode)
+                SleepTrackingService.startTracking(context, sessionId, resolvedMode)
             } finally {
                 isStarting.set(false)
             }

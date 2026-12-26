@@ -590,77 +590,13 @@ fun SettingsScreen(
             SettingCategory(title = "Tracking", forceExpand = searchQuery.isNotBlank()) {
 
             // Tracking (sensor selection + standby control)
+            // F-30: Sonar option hidden until ultrasonic acoustics are verified on physical hardware.
             if (showSensor) SettingSection(title = "Sensor Mode") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Accelerometer button
-                        Button(
-                            onClick = {
-                                haptics.tick()
-                                viewModel.updateTrackingMode(TrackingMode.ACCELEROMETER)
-                            },
-                            modifier = Modifier.weight(1f),
-                            colors = if (settings.trackingMode == TrackingMode.ACCELEROMETER)
-                                ButtonDefaults.buttonColors()
-                            else
-                                ButtonDefaults.outlinedButtonColors()
-                        ) {
-                            Text(
-                                "Accelerometer",
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(modifier = Modifier.padding(horizontal = 4.dp))
-                        // Sonar button
-                        Button(
-                            onClick = {
-                                haptics.tick()
-                                viewModel.updateTrackingMode(TrackingMode.SONAR)
-                            },
-                            modifier = Modifier.weight(1f),
-                            colors = if (settings.trackingMode == TrackingMode.SONAR)
-                                ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.tertiary
-                                )
-                            else
-                                ButtonDefaults.outlinedButtonColors()
-                        ) {
-                            Text(
-                                "Sonar (Beta)",
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    if (settings.trackingMode == TrackingMode.ACCELEROMETER) {
-                        Text(
-                            text = "Accelerometer - phone on the bed, low battery usage.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        Text(
-                            text = "Sonar (Beta) - contactless, phone on nightstand. "
-                                + "Uses speaker + mic continuously. Significantly higher battery drain.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        Text(
-                            text = "Pets and partners moving may affect accuracy. "
-                                + "Test on a physical device only.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (!settings.bystanderNoticeShown) {
-                            BystanderNoticeDialog(onDismiss = { viewModel.dismissBystanderNotice() })
-                        }
-                    }
+                    Text(
+                        text = "Accelerometer - phone on the bed, low battery usage.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Spacer(modifier = Modifier.height(8.dp))
                     HorizontalDivider()
                     Spacer(modifier = Modifier.height(4.dp))

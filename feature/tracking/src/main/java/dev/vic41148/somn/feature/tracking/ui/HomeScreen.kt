@@ -92,12 +92,12 @@ fun HomeScreen(
     onNavigateToTrends: () -> Unit = {},
     onNavigateToWindDown: () -> Unit = {},
     onNavigateToAlarms: () -> Unit = {},
-    trackingMode: dev.vic41148.somn.core.domain.model.TrackingMode = dev.vic41148.somn.core.domain.model.TrackingMode.ACCELEROMETER,
     viewModel: SleepTrackingViewModel = hiltViewModel(),
     habitViewModel: HabitViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
     val trackingState by viewModel.trackingState.collectAsState()
+    val trackingMode by viewModel.trackingMode.collectAsState()
     // Home-screen widget tap-through (SleepTrackingService.EXTRA_START_TRACKING): one-tap
     // sleep with moon defaults, then land on tracking. Consumed immediately so warm intents
     // and recompositions never double-start; MainActivity already drops this extra until
@@ -108,7 +108,7 @@ fun HomeScreen(
         if (intent.getBooleanExtra(SleepTrackingService.EXTRA_START_TRACKING, false)) {
             intent.removeExtra(SleepTrackingService.EXTRA_START_TRACKING)
             if (trackingState == TrackingState.IDLE) {
-                viewModel.startTracking(context, trackingMode)
+                viewModel.startTracking(context, mode = null)
             }
             onNavigateToTracking()
         }
