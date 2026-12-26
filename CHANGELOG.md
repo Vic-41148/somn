@@ -46,6 +46,7 @@ the tag — keep section headers unique and tag-containing (for example
 - **You can allow screenshots of a night's details.** Settings → Privacy adds an off-by-default toggle that lifts the screenshot and screen-recording block on the sleep detail screen, so you can share a hypnogram. The screen still shows no app-switcher thumbnail while the toggle is off. The backup screen stays blocked either way, because it shows the recovery key.
 - **Internal only:** exact-alarm permissions are now declared once, in the alarm feature, with the pre-Android-13 permission capped at API 32 (no user-facing change).
 - **Morning Briefing widget now matches Home.** The widget loads the same sleep debt and wearable vitals as Home, so its readiness insight no longer disagrees when debt or last night's vitals are poor.
+- **Health Connect says when it needs an update.** Settings now tell apart an outdated Health Connect provider from a missing one, and offer an update button, instead of claiming Health Connect is not installed.
 
 ## Somn v0.2.4 — bugfix release
 

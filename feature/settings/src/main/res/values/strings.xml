@@ -86,4 +86,6 @@
     <string name="privacy_section">Privacy</string>
     <string name="allow_sleep_detail_screenshots">Allow screenshots of sleep details</string>
     <string name="allow_sleep_detail_screenshots_description">Off blocks screenshots and screen recording on the sleep detail screen and blanks its app-switcher thumbnail, so sleep-talk clips stay private. The backup screen always stays blocked.</string>
+    <string name="health_connect_update_required">Health Connect needs an update</string>
+    <string name="health_connect_update_required_action">Update Health Connect</string>
 </resources>

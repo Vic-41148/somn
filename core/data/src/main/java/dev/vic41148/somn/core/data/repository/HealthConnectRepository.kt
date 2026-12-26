@@ -12,6 +12,7 @@ import androidx.health.connect.client.records.StepsRecord
 import dev.vic41148.somn.core.domain.model.ExternalVitalsSnapshot
 import dev.vic41148.somn.core.domain.model.HealthConnectStatus
 import dev.vic41148.somn.core.domain.usecase.ActivityDeviation
+import dev.vic41148.somn.core.health.HealthConnectAvailability
 import dev.vic41148.somn.core.health.HealthConnectManager
 import java.time.Instant
 import java.time.ZoneId
@@ -33,14 +34,17 @@ class HealthConnectRepository @Inject constructor(
 ) {
 
     /** HEALTH-03: re-checked live on every call, never trust a cached "was connected" flag. */
-    suspend fun getStatus(): HealthConnectStatus {
-        if (!healthConnectManager.isAvailable()) return HealthConnectStatus.UNAVAILABLE
-        return if (healthConnectManager.hasAllPermissions()) {
-            HealthConnectStatus.AUTHORIZED
-        } else {
-            HealthConnectStatus.NOT_AUTHORIZED
+    suspend fun getStatus(): HealthConnectStatus =
+        when (healthConnectManager.availability()) {
+            HealthConnectAvailability.AVAILABLE ->
+                if (healthConnectManager.hasAllPermissions()) {
+                    HealthConnectStatus.AUTHORIZED
+                } else {
+                    HealthConnectStatus.NOT_AUTHORIZED
+                }
+            HealthConnectAvailability.UPDATE_REQUIRED -> HealthConnectStatus.UPDATE_REQUIRED
+            HealthConnectAvailability.NOT_INSTALLED -> HealthConnectStatus.UNAVAILABLE
         }
-    }
 
     suspend fun hasWriteSleepPermission(): Boolean =
         healthConnectManager.isAvailable() && healthConnectManager.hasWritePermission()

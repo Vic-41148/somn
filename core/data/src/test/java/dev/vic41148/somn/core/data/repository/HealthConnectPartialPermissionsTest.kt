@@ -60,6 +60,8 @@ class HealthConnectPartialPermissionsTest {
 
         override fun isAvailable(): Boolean = true
 
+        override fun availability() = dev.vic41148.somn.core.health.HealthConnectAvailability.AVAILABLE
+
         override suspend fun getGrantedPermissions(): Set<String> = granted
 
         override suspend fun readSteps(start: Instant, end: Instant): Int {

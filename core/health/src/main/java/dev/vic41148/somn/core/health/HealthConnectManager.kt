@@ -50,9 +50,12 @@ open class HealthConnectManager @Inject constructor(
         val ALL_PERMISSIONS: Set<String> = READ_PERMISSIONS + WRITE_PERMISSIONS
     }
 
-    /** True when the Health Connect provider (platform-builtin on 14+, or the standalone app pre-14) is installed. */
-    open fun isAvailable(): Boolean =
-        HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE
+    /** True when the Health Connect provider (platform-builtin on 14+, or the standalone app pre-14) is installed and current. */
+    open fun isAvailable(): Boolean = availability() == HealthConnectAvailability.AVAILABLE
+
+    /** Provider state from the SDK status code, kept distinct so "update required" never reads as "not installed". */
+    open fun availability(): HealthConnectAvailability =
+        availabilityForSdkStatus(HealthConnectClient.getSdkStatus(context))
 
     private fun clientOrNull(): HealthConnectClient? =
         if (isAvailable()) HealthConnectClient.getOrCreate(context) else null
@@ -121,6 +124,20 @@ open class HealthConnectManager @Inject constructor(
         val client = clientOrNull() ?: return
         client.deleteRecords(recordType = recordType, recordIdsList = listOf(recordId), clientRecordIdsList = emptyList())
     }
+}
+
+/** Provider states the SDK status codes collapse to. Unknown codes read as not installed. */
+enum class HealthConnectAvailability {
+    AVAILABLE,
+    UPDATE_REQUIRED,
+    NOT_INSTALLED
+}
+
+internal fun availabilityForSdkStatus(status: Int): HealthConnectAvailability = when (status) {
+    HealthConnectClient.SDK_AVAILABLE -> HealthConnectAvailability.AVAILABLE
+    HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED ->
+        HealthConnectAvailability.UPDATE_REQUIRED
+    else -> HealthConnectAvailability.NOT_INSTALLED
 }
 
 /**

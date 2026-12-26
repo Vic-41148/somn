@@ -1043,6 +1043,7 @@ fun SettingsScreen(
                         val (statusText, statusColor) = when (settings.healthConnectStatus) {
                             HealthConnectStatus.AUTHORIZED -> "Connected" to MaterialTheme.colorScheme.primary
                             HealthConnectStatus.NOT_AUTHORIZED -> "Not authorized" to MaterialTheme.colorScheme.error
+                            HealthConnectStatus.UPDATE_REQUIRED -> stringResource(dev.vic41148.somn.feature.settings.R.string.health_connect_update_required) to MaterialTheme.colorScheme.error
                             HealthConnectStatus.UNAVAILABLE -> "Health Connect is not installed on this device" to MaterialTheme.colorScheme.error
                         }
                         Text(
@@ -1058,6 +1059,23 @@ fun SettingsScreen(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text("Connect Health Connect")
+                            }
+                        }
+
+                        if (settings.healthConnectStatus == HealthConnectStatus.UPDATE_REQUIRED) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                onClick = {
+                                    val opened = runCatching {
+                                        context.startActivity(healthConnectUpdateIntent())
+                                    }.isSuccess
+                                    if (!opened) {
+                                        runCatching { context.startActivity(healthConnectAppDetailsIntent()) }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(stringResource(dev.vic41148.somn.feature.settings.R.string.health_connect_update_required_action))
                             }
                         }
 
