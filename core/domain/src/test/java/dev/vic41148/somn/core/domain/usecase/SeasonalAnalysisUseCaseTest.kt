@@ -62,4 +62,53 @@ class SeasonalAnalysisUseCaseTest {
         )
         assertThat(result.seasonalPatterns).isEmpty()
     }
+
+    @Test
+    fun autoDetectsNorthernZonesAcrossAmericasEuropeAndAsia() {
+        val northernZones = listOf(
+            "America/New_York",
+            "America/Los_Angeles",
+            "America/Chicago",
+            "America/Toronto",
+            "Europe/London",
+            "Asia/Tokyo",
+            "Africa/Cairo"
+        )
+        for (zone in northernZones) {
+            val result = useCase.analyze(juneSessions(zone), deviceTimezoneId = zone)
+            assertThat(result.seasonalPatterns.map { it.season })
+                .containsExactly(Season.SUMMER)
+        }
+    }
+
+    @Test
+    fun autoDetectsSouthernZonesAcrossOceaniaAfricaAndSouthAmerica() {
+        val southernZones = listOf(
+            "Australia/Sydney",
+            "Australia/Perth",
+            "Pacific/Auckland",
+            "Africa/Johannesburg",
+            "America/Sao_Paulo",
+            "America/Argentina/Buenos_Aires",
+            "America/Santiago"
+        )
+        for (zone in southernZones) {
+            val result = useCase.analyze(juneSessions(zone), deviceTimezoneId = zone)
+            assertThat(result.seasonalPatterns.map { it.season })
+                .containsExactly(Season.WINTER)
+        }
+    }
+
+    private fun juneSessions(zoneId: String): List<SleepSession> =
+        (0 until MIN_SESSIONS_PER_SEASON).map { i ->
+            val start = LocalDate.of(2025, 6, 15)
+                .atStartOfDay(ZoneId.of(zoneId))
+                .toInstant().toEpochMilli() + i * 86_400_000L
+            SleepSession(
+                startTimeMillis = start,
+                endTimeMillis = start + 28_800_000L,
+                timezoneId = zoneId,
+                isCompleted = true
+            )
+        }
 }
