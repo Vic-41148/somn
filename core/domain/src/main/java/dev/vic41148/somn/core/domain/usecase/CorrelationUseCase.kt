@@ -17,7 +17,10 @@ import kotlin.math.sqrt
  *   4. Exercise that day   → sleep score (higher = better)
  *
  * Requires a minimum of [MIN_DATA_POINTS] paired data points for statistical validity.
- * Returns null for any correlation that lacks sufficient data.
+ * Returns null for any correlation that lacks sufficient data. Below
+ * [CorrelationConfidence.MEDIUM] (14 paired nights) insights use cautious
+ * early-pattern wording with no causal claims, because small-sample r values are
+ * too unstable to state as findings.
  */
 class CorrelationUseCase {
 
@@ -214,7 +217,21 @@ class CorrelationUseCase {
     private fun buildCaffeineInsight(r: Float, pairs: List<Pair<Float, Float>>, russian: Boolean): String {
         val avgWithCaffeine = pairs.filter { it.first > 0 }.map { it.second }.average()
         val avgWithout = pairs.filter { it.first == 0f }.map { it.second }.average()
+        val diffMinutes = (avgWithCaffeine - avgWithout).toInt()
+        val early = pairs.size < CorrelationConfidence.MEDIUM.minNights
         return when {
+            early && r > 0.15f ->
+                if (russian) {
+                    if (avgWithCaffeine.isFinite() && avgWithout.isFinite() && diffMinutes > 0) {
+                        "Ранняя закономерность (${pairs.size} ночей): после позднего кофеина засыпание в среднем было примерно на $diffMinutes мин дольше. Стоит проверить на большем числе ночей."
+                    } else {
+                        "Ранняя закономерность (${pairs.size} ночей): после позднего кофеина засыпание в среднем было дольше. Стоит проверить на большем числе ночей."
+                    }
+                } else if (avgWithCaffeine.isFinite() && avgWithout.isFinite() && diffMinutes > 0) {
+                    "Early pattern so far (${pairs.size} nights): nights after late caffeine averaged about $diffMinutes min longer sleep onset. Worth testing with more nights."
+                } else {
+                    "Early pattern so far (${pairs.size} nights): nights after late caffeine averaged longer sleep onset so far. Worth testing with more nights."
+                }
             r > 0.3f && avgWithCaffeine.isFinite() && avgWithout.isFinite() ->
                 if (russian) "По вашим записям кофеин после 14:00 связан с более долгим засыпанием: примерно на ${(avgWithCaffeine - avgWithout).toInt()} мин."
                 else "Caffeine after 2 PM is associated with ${(avgWithCaffeine - avgWithout).toInt()} min longer sleep onset for you."
@@ -228,7 +245,11 @@ class CorrelationUseCase {
     }
 
     private fun buildAlcoholInsight(r: Float, pairs: List<Pair<Float, Float>>, russian: Boolean): String {
+        val early = pairs.size < CorrelationConfidence.MEDIUM.minNights
         return when {
+            early && r < -0.15f ->
+                if (russian) "Ранняя закономерность (${pairs.size} ночей): после алкоголя эффективность сна в среднем была ниже. Стоит проверить на большем числе ночей."
+                else "Early pattern so far (${pairs.size} nights): nights with alcohol averaged lower sleep efficiency so far. Worth testing with more nights."
             r < -0.3f ->
                 if (russian) "По вашим записям алкоголь связан с заметным снижением эффективности сна."
                 else "Alcohol is associated with noticeably lower sleep efficiency in your data."
@@ -242,7 +263,11 @@ class CorrelationUseCase {
     }
 
     private fun buildStressInsight(r: Float, pairs: List<Pair<Float, Float>>, russian: Boolean): String {
+        val early = pairs.size < CorrelationConfidence.MEDIUM.minNights
         return when {
+            early && r > 0.15f ->
+                if (russian) "Ранняя закономерность (${pairs.size} ночей): в дни с более высоким стрессом пробуждений в среднем было больше. Стоит проверить на большем числе ночей."
+                else "Early pattern so far (${pairs.size} nights): higher-stress days averaged more wake events so far. Worth testing with more nights."
             r > 0.3f ->
                 if (russian) "В дни с более высоким стрессом вы чаще просыпались ночью. Попробуйте спокойную подготовку ко сну."
                 else "Higher stress days are linked to more wake events in your data. Wind-down practices may help."
@@ -256,7 +281,11 @@ class CorrelationUseCase {
     }
 
     private fun buildExerciseInsight(r: Float, pairs: List<Pair<Float, Float>>, russian: Boolean): String {
+        val early = pairs.size < CorrelationConfidence.MEDIUM.minNights
         return when {
+            early && r > 0.15f ->
+                if (russian) "Ранняя закономерность (${pairs.size} ночей): в дни с физической нагрузкой оценки сна в среднем были выше. Стоит проверить на большем числе ночей."
+                else "Early pattern so far (${pairs.size} nights): exercise days averaged higher sleep scores so far. Worth testing with more nights."
             r > 0.3f ->
                 if (russian) "В дни с физической нагрузкой ваши оценки сна в среднем выше."
                 else "Days with exercise are associated with higher sleep scores for you. Keep it up!"

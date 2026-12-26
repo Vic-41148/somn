@@ -51,6 +51,7 @@ the tag — keep section headers unique and tag-containing (for example
 - **Recovery keys accept hand-typed variations.** Restore and key verification now also accept a recovery key typed in lowercase, without dashes, with stray spaces, or with O, I, or L in place of 0 or 1. Your own passphrase still matches exactly as typed, first. A key that opens nothing now says the key is wrong or the file is damaged.
 - **Internal only:** stale restore staging files older than an hour are swept when the app unlocks (no user-facing change).
 - **Internal only:** portable backup export now reads the live database inside one read transaction, so a night recorded during export cannot split the backup across two points in time (no user-facing change).
+- **Habit patterns speak more carefully with little data.** With fewer than 14 paired nights, habit insights now read as an early pattern worth testing, with no causal claims. Firmer wording starts at 14 nights. The night count still shows everywhere.
 
 ## Somn v0.2.4 — bugfix release
 
