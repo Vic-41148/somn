@@ -3,14 +3,16 @@ package dev.vic41148.somn.feature.tracking.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.FilledTonalButton
@@ -90,7 +92,7 @@ fun TrackingScreen(
     LaunchedEffect(activeSession?.id) {
         activeSession?.id?.let { lastActiveSessionId = it }
     }
-    LaunchedEffect(trackingState) {
+    LaunchedEffect(trackingState, lastActiveSessionId, hasSeenTracking, handledStop) {
         if (trackingState == TrackingState.TRACKING) hasSeenTracking = true
         if (hasSeenTracking && !handledStop && trackingState == TrackingState.IDLE) {
             val id = lastActiveSessionId ?: return@LaunchedEffect
@@ -103,112 +105,127 @@ fun TrackingScreen(
         modifier = Modifier
             .fillMaxSize()
             .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Tracking indicator
-        Text(
-            text = if (isCalibrating) "Calibrating Sonar…".localized() else "Tracking Your Sleep".localized(),
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = if (isCalibrating) MaterialTheme.colorScheme.tertiary
-                    else MaterialTheme.colorScheme.primary
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        if (isCalibrating) {
+        // Scrollable upper area keeps timer, hypnogram, and epoch table accessible at
+        // font scale 2.0 or landscape without pushing the Wake Up control off-screen (F-14).
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            // Tracking indicator
             Text(
-                text = "We set the acoustic baseline (60s). Keep still…".localized(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = if (isCalibrating) "Calibrating Sonar…".localized() else "Tracking Your Sleep".localized(),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (isCalibrating) MaterialTheme.colorScheme.tertiary
+                        else MaterialTheme.colorScheme.primary,
                 textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(12.dp))
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+
             Spacer(modifier = Modifier.height(8.dp))
+
+            if (isCalibrating) {
+                Text(
+                    text = "We set the acoustic baseline (60s). Keep still…".localized(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Sonar mode: high battery usage".localized(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            } else if (isSonar) {
+                Text(
+                    text = "Sonar active: contactless sensing".localized(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "Sonar mode: high battery usage".localized(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            } else {
+                Text(
+                    text = "Place your phone on the bed. Then relax.".localized(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            if (!micGranted) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = ("Microphone is off — audio events, snoring and breathing " +
+                        "analysis are disabled for this session.").localized(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            Spacer(modifier = Modifier.height(32.dp))
+
+            // It is isolated in its own composable with its own 1Hz-ticking state. The per-second
+            // recomposition this timer requires does not cascade into the rest of the screen
+            // (hypnogram, epoch count) below it.
+            ElapsedTimeText(startTimeMillis = activeSession?.startTimeMillis)
+
+            Spacer(modifier = Modifier.height(16.dp))
+
             Text(
-                text = "Sonar mode: high battery usage".localized(),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.error
-            )
-        } else if (isSonar) {
-            Text(
-                text = "Sonar active: contactless sensing".localized(),
+                text = "${epochs.size} epochs recorded".localized(),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.tertiary,
-                textAlign = TextAlign.Center
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Text(
-                text = "Sonar mode: high battery usage".localized(),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.error
-            )
-        } else {
-            Text(
-                text = "Place your phone on the bed. Then relax.".localized(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // Live hypnogram (last 60 epochs = ~30 min)
+            if (epochs.isNotEmpty() && !isCalibrating) {
+                Text(
+                    text = "Live Movement".localized(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                val liveStages = remember(epochs) { epochs.takeLast(60).map { it.stage } }
+                HypnogramWithTable(
+                    stages = liveStages,
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 80.dp
+                )
+            }
         }
-
-        if (!micGranted) {
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = ("Microphone is off — audio events, snoring and breathing " +
-                    "analysis are disabled for this session.").localized(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                textAlign = TextAlign.Center
-            )
-        }
-
-        Spacer(modifier = Modifier.height(40.dp))
-
-        // It is isolated in its own composable with its own 1Hz-ticking state. The per-second
-        // recomposition this timer requires does not cascade into the rest of the screen
-        // (hypnogram, epoch count) below it.
-        ElapsedTimeText(startTimeMillis = activeSession?.startTimeMillis)
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        Text(
-            text = "${epochs.size} epochs recorded".localized(),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        Spacer(modifier = Modifier.height(32.dp))
-
-        // Live hypnogram (last 60 epochs = ~30 min)
-        if (epochs.isNotEmpty() && !isCalibrating) {
-            Text(
-                text = "Live Movement".localized(),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            val liveStages = remember(epochs) { epochs.takeLast(60).map { it.stage } }
-            HypnogramWithTable(
-                stages = liveStages,
-                modifier = Modifier.fillMaxWidth(),
-                height = 80.dp
-            )
-        }
-
-        Spacer(modifier = Modifier.height(48.dp))
-
-        // Stop button
+        // Stop button stays pinned at the bottom so Wake Up is always reachable.
         FilledTonalButton(
             onClick = {
                 if (handledStop) return@FilledTonalButton
                 val sessionId = activeSession?.id ?: lastActiveSessionId
-                handledStop = true
                 viewModel.stopTracking(context)
-                sessionId?.let { onTrackingStopped(it) }
+                if (sessionId != null) {
+                    handledStop = true
+                    onTrackingStopped(sessionId)
+                }
             },
-            modifier = Modifier.size(width = 200.dp, height = 56.dp)
+            modifier = Modifier
+                .navigationBarsPadding()
+                .size(width = 200.dp, height = 56.dp)
         ) {
             Icon(
                 imageVector = Icons.Default.Stop,
