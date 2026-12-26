@@ -145,4 +145,11 @@
     <string name="smart_wake_test_motion_waiting">Резкое движение: пока нет — поднимите или встряхните телефон</string>
     <string name="smart_wake_test_motion_wake">Резкое движение: %1$s м/с² — разбудит</string>
     <string name="smart_wake_test_motion_hold">Резкое движение: %1$s м/с² — ниже порога</string>
+    <string name="placement_title">Размещение телефона</string>
+    <string name="placement_body">Подстраивает масштаб ночного движения под место, где лежит телефон. Применяется только к новым ночам.</string>
+    <string name="placement_mattress">Матрас</string>
+    <string name="placement_on_pillow">На подушке</string>
+    <string name="placement_under_pillow">Под подушкой</string>
+    <string name="placement_nightstand">Тумбочка</string>
+    <string name="placement_nightstand_hint">На тумбочке телефон почти не ощущает движений кровати. Используйте проверку датчиков, чтобы оценить уровень звука.</string>
 </resources>

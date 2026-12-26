@@ -37,6 +37,7 @@ import dev.vic41148.somn.core.audio.sensor.AccelerometerCollector
 import dev.vic41148.somn.core.audio.sensor.overlapsMotionSpike
 import dagger.hilt.android.AndroidEntryPoint
 import dev.vic41148.somn.feature.tracking.buildCompletedSession
+import dev.vic41148.somn.feature.tracking.finalizeEpochsAdaptively
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -202,6 +203,14 @@ class SleepTrackingService : Service() {
         val lowBreathMinutesCounter = LowBreathMinutesCounter()
         private val _lowBreathRateSummary = MutableStateFlow<LowBreathRateSummary?>(null)
         val lowBreathRateSummary: StateFlow<LowBreathRateSummary?> = _lowBreathRateSummary.asStateFlow()
+
+        // 3.1: set when adaptive finalization detects a flat, nightstand-like signal.
+        private val _lowMovementSignalSessionId = MutableStateFlow<Long?>(null)
+        val lowMovementSignalSessionId: StateFlow<Long?> = _lowMovementSignalSessionId.asStateFlow()
+
+        internal fun reportLowMovementSignal(sessionId: Long) {
+            _lowMovementSignalSessionId.value = sessionId
+        }
 
         private val _activeTrackingMode = MutableStateFlow(TrackingMode.ACCELEROMETER)
         val activeTrackingMode: StateFlow<TrackingMode> = _activeTrackingMode.asStateFlow()
@@ -980,7 +989,16 @@ class SleepTrackingService : Service() {
             _finalEpoch.value = null
         }
 
-        val epochs = sleepRepository.getEpochs(session.id)
+        val rawEpochs = sleepRepository.getEpochs(session.id)
+        val placement = runCatching { preferencesRepository.phonePlacement.first() }
+            .getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
+        val epochs = finalizeEpochsAdaptively(
+            sessionId = session.id,
+            epochs = rawEpochs,
+            sleepRepository = sleepRepository,
+            mode = _activeTrackingMode.value,
+            placement = placement
+        )
         val now = System.currentTimeMillis()
         val audioEvents = sleepRepository.getAudioEvents(session.id)
         val profile = userProfileRepository.getProfile()

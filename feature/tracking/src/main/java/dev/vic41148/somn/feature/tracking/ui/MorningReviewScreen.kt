@@ -71,6 +71,7 @@ fun MorningReviewScreen(
     val epochs by viewModel.epochs.collectAsState()
     val audioEvents by viewModel.audioEvents.collectAsState()
     val lowBreathRateSummary by viewModel.lowBreathRateSummary.collectAsState()
+    val lowMovementSignalSessionId by viewModel.lowMovementSignalSessionId.collectAsState()
 
     var selectedMood by rememberSaveable { mutableIntStateOf(0) }
     var notes by rememberSaveable { mutableStateOf("") }
@@ -152,6 +153,20 @@ fun MorningReviewScreen(
                     text = stringResource(R.string.low_breath_rate_morning_review, lowBreathSummary.minutes),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+
+        if (lowMovementSignalSessionId == session.id) {
+            SleepCard(
+                title = stringResource(R.string.low_movement_signal_title),
+                containerColor = MaterialTheme.colorScheme.secondaryContainer
+            ) {
+                Text(
+                    text = stringResource(R.string.low_movement_signal_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
             }
             Spacer(modifier = Modifier.height(16.dp))

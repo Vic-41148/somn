@@ -282,6 +282,11 @@ class SleepRepository @Inject constructor(
         epochDao.insertAll(epochs.map { it.toEntity() })
     }
 
+    suspend fun updateEpochs(epochs: List<SleepEpoch>) {
+        if (epochs.isEmpty()) return
+        epochDao.updateAll(epochs.map { it.toEntity() })
+    }
+
     fun observeEpochs(sessionId: Long): Flow<List<SleepEpoch>> {
         return epochDao.observeBySession(sessionId).map { list ->
             list.map { it.toDomain() }

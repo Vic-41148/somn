@@ -76,6 +76,7 @@ class SleepTrackingViewModel @Inject constructor(
     val activeTrackingMode    = SleepTrackingService.activeTrackingMode
     val audioRecordingFailed  = SleepTrackingService.audioRecordingFailed
     val lowBreathRateSummary  = SleepTrackingService.lowBreathRateSummary
+    val lowMovementSignalSessionId = SleepTrackingService.lowMovementSignalSessionId
     val trackingMode: StateFlow<TrackingMode> = preferencesRepository.trackingMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TrackingMode.ACCELEROMETER)
 
@@ -288,7 +289,16 @@ class SleepTrackingViewModel @Inject constructor(
     ) {
         flushPendingFinalEpoch()
 
-        val epochs = sleepRepository.getEpochs(session.id)
+        val rawEpochs = sleepRepository.getEpochs(session.id)
+        val placement = runCatching { preferencesRepository.phonePlacement.first() }
+            .getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
+        val epochs = finalizeEpochsAdaptively(
+            sessionId = session.id,
+            epochs = rawEpochs,
+            sleepRepository = sleepRepository,
+            mode = SleepTrackingService.activeTrackingMode.value,
+            placement = placement
+        )
         val audioEventsForSession = sleepRepository.getAudioEvents(session.id)
         _audioEvents.value = audioEventsForSession
         val endTimeMillis = maxOf(
@@ -315,7 +325,16 @@ class SleepTrackingViewModel @Inject constructor(
         // includes every epoch this process still could write.
         flushPendingFinalEpoch()
 
-        val epochs = sleepRepository.getEpochs(session.id)
+        val rawEpochs = sleepRepository.getEpochs(session.id)
+        val placement = runCatching { preferencesRepository.phonePlacement.first() }
+            .getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
+        val epochs = finalizeEpochsAdaptively(
+            sessionId = session.id,
+            epochs = rawEpochs,
+            sleepRepository = sleepRepository,
+            mode = SleepTrackingService.activeTrackingMode.value,
+            placement = placement
+        )
         val audioEventsForSession = sleepRepository.getAudioEvents(session.id)
         val endTimeMillis = epochs.maxOfOrNull { it.timestampMillis } ?: session.startTimeMillis
         val (targetSleepMinutes, oversleepThresholdMinutes) = loadOversleepInputs()
@@ -471,10 +490,19 @@ class SleepTrackingViewModel @Inject constructor(
         isPartial: Boolean
     ) {
         val (targetSleepMinutes, oversleepThresholdMinutes) = loadOversleepInputs()
+        val placement = runCatching { preferencesRepository.phonePlacement.first() }
+            .getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
+        val finalizedEpochs = finalizeEpochsAdaptively(
+            sessionId = session.id,
+            epochs = epochs,
+            sleepRepository = sleepRepository,
+            mode = SleepTrackingService.activeTrackingMode.value,
+            placement = placement
+        )
 
         val completedSession = buildCompletedSession(
             session = session,
-            epochs = epochs,
+            epochs = finalizedEpochs,
             coughCount = audioEvents.count { it.type == dev.vic41148.somn.core.domain.model.AudioEventType.COUGH },
             endTimeMillis = endTimeMillis,
             avgBrpm = avgBrpm,

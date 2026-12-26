@@ -186,6 +186,8 @@ class SomnPreferencesRepository @Inject constructor(
         /** 4.12 D10: the only two caffeine-profile inputs (half-life 3.5h / 7.9h). */
         val CAFFEINE_SMOKER = booleanPreferencesKey("caffeine_smoker")
         val HORMONAL_CONTRACEPTION = booleanPreferencesKey("hormonal_contraception")
+        /** 3.1: phone placement preset scaling accelerometer thresholds for damped beds. */
+        val PHONE_PLACEMENT = stringPreferencesKey("phone_placement")
     }
 
     val trackingMode: Flow<dev.vic41148.somn.core.domain.model.TrackingMode> = context.dataStore.data
@@ -437,6 +439,19 @@ class SomnPreferencesRepository @Inject constructor(
 
     suspend fun updateSmartWakeEnabled(enabled: Boolean) {
         context.dataStore.edit { it[PreferencesKeys.SMART_WAKE_ENABLED] = enabled }
+    }
+
+    /** 3.1: phone placement preset for adaptive overnight staging. */
+    val phonePlacement: Flow<dev.vic41148.somn.core.domain.model.PhonePlacement> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map {
+            dev.vic41148.somn.core.domain.model.PhonePlacement.valueOfSafe(
+                it[PreferencesKeys.PHONE_PLACEMENT]
+            )
+        }
+
+    suspend fun updatePhonePlacement(placement: dev.vic41148.somn.core.domain.model.PhonePlacement) {
+        context.dataStore.edit { it[PreferencesKeys.PHONE_PLACEMENT] = placement.name }
     }
 
     /** R2: Rest Mode boundary, null when off. Set = now, clear = remove the key. */

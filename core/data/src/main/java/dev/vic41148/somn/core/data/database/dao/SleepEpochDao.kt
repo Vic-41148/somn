@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Update
 import dev.vic41148.somn.core.data.database.entity.SleepEpochEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -15,6 +16,9 @@ interface SleepEpochDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(epochs: List<SleepEpochEntity>)
+
+    @Update
+    suspend fun updateAll(epochs: List<SleepEpochEntity>)
 
     @Query("SELECT * FROM sleep_epochs WHERE sessionId = :sessionId ORDER BY timestampMillis ASC")
     fun observeBySession(sessionId: Long): Flow<List<SleepEpochEntity>>

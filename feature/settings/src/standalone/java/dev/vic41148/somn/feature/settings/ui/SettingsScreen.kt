@@ -863,6 +863,10 @@ fun SettingsScreen(
                         onThresholdChange = { viewModel.updateSmartWakeMinMagnitude(it) }
                     )
                 }
+                PhonePlacementSection(
+                    placement = settings.phonePlacement,
+                    onPlacementChange = { viewModel.updatePhonePlacement(it) }
+                )
             }
 
             }
