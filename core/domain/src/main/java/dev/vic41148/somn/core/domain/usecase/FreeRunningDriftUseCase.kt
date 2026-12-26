@@ -32,7 +32,7 @@ class FreeRunningDriftUseCase {
      * Weighted least-squares fit of unwrapped onset minutes against calendar
      * day. Alarm-interrupted nights carry [ALARM_WEIGHT] so a pinned-by-alarm
      * onset bends the line a quarter as much as a natural one. Needs at least
-     * [MIN_NIGHTS] usable main-sleep blocks (completed MAIN_SLEEP, at least
+     * [MIN_NIGHTS] usable blocks (completed MAIN_SLEEP/DIARY, at least
      * [MIN_DURATION_MINUTES] long); null when the fit is meaningless.
      */
     fun fit(
@@ -96,10 +96,12 @@ class FreeRunningDriftUseCase {
         sessions: List<SleepSession>,
         zone: ZoneId
     ): List<OnsetPoint> {
+        // Diary onsets are self-reported bedtimes (4.8): valid drift signal for
+        // free-runners who often log by tapping, unlike sensor baselines.
         val usable = sessions
             .filter {
                 it.isCompleted &&
-                    it.sessionType == SessionType.MAIN_SLEEP &&
+                    (it.sessionType == SessionType.MAIN_SLEEP || it.sessionType == SessionType.DIARY) &&
                     it.sleepDurationMinutes >= MIN_DURATION_MINUTES
             }
             .sortedBy { it.startTimeMillis }

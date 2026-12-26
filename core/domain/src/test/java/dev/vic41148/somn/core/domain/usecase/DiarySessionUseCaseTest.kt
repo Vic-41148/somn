@@ -1,0 +1,169 @@
+package dev.vic41148.somn.core.domain.usecase
+
+import dev.vic41148.somn.core.domain.model.SessionType
+import dev.vic41148.somn.core.domain.model.SleepSession
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 4.8 (#40, D13): diary nights are user-tapped blocks with a morning form.
+ * Duration counts toward debt and readiness; stage/audio/sensor baselines
+ * must never see a diary night (it has no epochs and no mic audio).
+ */
+class DiarySessionUseCaseTest {
+
+    private val useCase = DiarySessionUseCase()
+
+    // 2026-01-05 23:00 UTC -> 2026-01-06 07:00 UTC.
+    private val startMillis = 1_767_841_200_000L
+    private val stopMillis = startMillis + 8 * 60 * 60 * 1000L
+
+    private fun build(
+        latency: Int = 15,
+        awakenings: Int = 2,
+        waso: Int = 20,
+        quality: Int = 4,
+        stop: Long = stopMillis
+    ) = useCase.build(
+        startMillis = startMillis,
+        stopMillis = stop,
+        latencyMinutes = latency,
+        awakenings = awakenings,
+        wasoMinutes = waso,
+        subjectiveQuality = quality,
+        targetMinutes = 480,
+        timezoneId = "UTC"
+    )
+
+    @Test
+    fun buildsDiarySessionWithFormAdjustedDuration() {
+        val session = build()
+
+        assertNotNull(session)
+        // 480 in bed - 15 latency - 20 WASO = 445 asleep.
+        assertEquals(445, session!!.sleepDurationMinutes)
+        assertEquals(480, session.timeInBedMinutes)
+        assertEquals(SessionType.DIARY, session.sessionType)
+        assertTrue(session.isCompleted)
+        assertEquals(false, session.alarmUsed)
+        assertEquals(15, session.sleepOnsetMinutes)
+        assertEquals(2, session.wakeEvents)
+        assertEquals(4, session.moodRating)
+        assertEquals(startMillis + 15 * 60_000L, session.startTimeMillis)
+        assertEquals(stopMillis, session.endTimeMillis)
+        assertTrue("notes carry the form: ${session.notes}", session.notes.contains("15"))
+    }
+
+    @Test
+    fun rejectsStopAtOrBeforeStart() {
+        assertNull(build(stop = startMillis))
+        assertNull(build(stop = startMillis - 1))
+    }
+
+    @Test
+    fun rejectsWhenLatencyAndWasoConsumeTheBlock() {
+        assertNull(build(latency = 400, waso = 200))
+    }
+
+    @Test
+    fun rejectsOutOfRangeQuality() {
+        assertNull(build(quality = 0))
+        assertNull(build(quality = 6))
+    }
+
+    @Test
+    fun scoreIsDurationBasedAndBounded() {
+        val fullNight = build(latency = 0, waso = 0, quality = 5)!!
+        val shortNight = build(latency = 0, waso = 0, quality = 5, stop = startMillis + 3 * 60 * 60 * 1000L)!!
+
+        assertTrue(fullNight.sleepScore in 0..100)
+        assertTrue(shortNight.sleepScore in 0..100)
+        assertTrue(
+            "full ${fullNight.sleepScore} must beat short ${shortNight.sleepScore}",
+            fullNight.sleepScore > shortNight.sleepScore
+        )
+    }
+
+    // ---- D13: duration counts, baselines exclude ----
+
+    private fun trackedNight(
+        startMillisValue: Long,
+        durationMinutes: Int,
+        deepPercent: Float = 20f,
+        score: Int = 80
+    ): SleepSession = SleepSession(
+        startTimeMillis = startMillisValue,
+        endTimeMillis = startMillisValue + durationMinutes * 60_000L,
+        sleepDurationMinutes = durationMinutes,
+        sleepEfficiency = 90f,
+        deepSleepPercent = deepPercent,
+        lightSleepPercent = 50f,
+        remSleepPercent = 25f,
+        sleepScore = score,
+        isCompleted = true,
+        sessionType = SessionType.MAIN_SLEEP
+    )
+
+    @Test
+    fun summarizeCountsDiaryDurationButNotItsStagesOrScore() {
+        val tracked = trackedNight(startMillis, 480, deepPercent = 24f, score = 90)
+        val diary = build()!!.copy(deepSleepPercent = 0f, sleepScore = 40)
+
+        val summary = summarizeSessions(listOf(tracked, diary))!!
+
+        assertEquals(2, summary.nights)
+        assertEquals(480 + 445, summary.totalSleepMinutes)
+        // Stage/score averages stay over tracked nights only.
+        assertEquals(24, summary.avgDeepPercent)
+        assertEquals(90, summary.avgScore)
+        assertEquals(90, summary.bestScore)
+    }
+
+    @Test
+    fun diaryOnlyHistoryHasZeroStageAndScoreAveragesNotZerosFromDiary() {
+        val summary = summarizeSessions(listOf(build()!!))!!
+
+        assertEquals(1, summary.nights)
+        assertEquals(445, summary.totalSleepMinutes)
+        assertEquals(0, summary.avgDeepPercent)
+        assertEquals(0, summary.avgScore)
+    }
+
+    @Test
+    fun shortDiaryNightCountsTowardSleepDebt() {
+        // SleepDebtUseCase windows on today, so the diary block is relative to now.
+        val now = System.currentTimeMillis()
+        val diaryStart = now - 5 * 60 * 60 * 1000L
+        val diary = useCase.build(
+            startMillis = diaryStart,
+            stopMillis = now,
+            latencyMinutes = 0,
+            awakenings = 0,
+            wasoMinutes = 0,
+            subjectiveQuality = 3,
+            targetMinutes = 480,
+            timezoneId = "UTC"
+        )!!
+
+        val (debt, _) = SleepDebtUseCase().calculate(listOf(diary), targetSleepMinutes = 480)
+
+        assertTrue("5h diary night vs 8h target must register debt: $debt", debt.totalDebtMinutes > 0)
+    }
+
+    @Test
+    fun diaryNightCountsTowardReadinessNightsUsed() {
+        val diary = build()!!.copy(sleepScore = 70)
+
+        val result = assessReadiness(
+            sessions = listOf(diary),
+            debt = null,
+            nowMillis = stopMillis
+        )
+
+        assertNotNull(result)
+        assertEquals(1, result!!.nightsUsed)
+    }
+}

@@ -176,6 +176,8 @@ class SomnPreferencesRepository @Inject constructor(
         val LAST_BACKUP_FAILURE_ALERT_MILLIS = longPreferencesKey("last_backup_failure_alert_millis")
         /** 3.7: free-running schedule - consistency measured against the fitted drift line. */
         val FREE_RUNNING_SCHEDULE = booleanPreferencesKey("free_running_schedule")
+        /** 4.8: open diary entry start (epoch millis), absent when no diary block is open. */
+        val DIARY_START_MILLIS = longPreferencesKey("diary_start_millis")
     }
 
     val trackingMode: Flow<dev.vic41148.somn.core.domain.model.TrackingMode> = context.dataStore.data
@@ -825,6 +827,18 @@ class SomnPreferencesRepository @Inject constructor(
 
     suspend fun updateFreeRunningSchedule(enabled: Boolean) {
         context.dataStore.edit { it[PreferencesKeys.FREE_RUNNING_SCHEDULE] = enabled }
+    }
+
+    /** 4.8: open diary block start, null when idle. Survives process death by design. */
+    val diaryStartMillis: Flow<Long?> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { it[PreferencesKeys.DIARY_START_MILLIS] }
+
+    suspend fun setDiaryStartMillis(millis: Long?) {
+        context.dataStore.edit { prefs ->
+            if (millis == null) prefs.remove(PreferencesKeys.DIARY_START_MILLIS)
+            else prefs[PreferencesKeys.DIARY_START_MILLIS] = millis
+        }
     }
 
     /** One-shot read for BackupRepository's status transition; never throws on IO error. */
