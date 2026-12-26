@@ -19,6 +19,10 @@ interface HabitLogDao {
     @Query("SELECT * FROM habit_logs WHERE date BETWEEN :from AND :to ORDER BY date DESC, id DESC")
     fun getLogsInRange(from: String, to: String): Flow<List<HabitLogEntity>>
 
+    /** All entries on or after [from] with no frozen upper-date bound across midnight. */
+    @Query("SELECT * FROM habit_logs WHERE date >= :from ORDER BY date DESC, id DESC")
+    fun getLogsFrom(from: String): Flow<List<HabitLogEntity>>
+
     /** All entries of a specific type across all time (for correlation analysis). */
     @Query("SELECT * FROM habit_logs WHERE entryType = :type ORDER BY date DESC")
     fun getLogsByType(type: String): Flow<List<HabitLogEntity>>

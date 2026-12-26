@@ -22,11 +22,13 @@ import dev.vic41148.somn.core.domain.usecase.TaggedNight
 import dev.vic41148.somn.core.domain.usecase.detectShifts
 import dev.vic41148.somn.core.domain.usecase.tagImpact
 import dev.vic41148.somn.core.domain.usecase.SleepDebtUseCase
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -49,8 +51,17 @@ class HabitViewModel @Inject constructor(
 
     // --- Today's habits ---
 
-    val todayLogs: StateFlow<List<HabitLog>> = habitLogRepository
-        .getLogsForDate(LocalDate.now())
+    private val currentDate = MutableStateFlow(LocalDate.now())
+
+    fun refreshDate(now: LocalDate = LocalDate.now()) {
+        if (currentDate.value != now) {
+            currentDate.value = now
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val todayLogs: StateFlow<List<HabitLog>> = currentDate
+        .flatMapLatest { date -> habitLogRepository.getLogsForDate(date) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     // --- Medication log (ADHD-gated) ---

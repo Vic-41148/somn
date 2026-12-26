@@ -98,6 +98,29 @@ fun HomeScreen(
     val context = LocalContext.current
     val trackingState by viewModel.trackingState.collectAsState()
     val trackingMode by viewModel.trackingMode.collectAsState()
+    var currentDateKey by remember { mutableStateOf(java.time.LocalDate.now()) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                val now = java.time.LocalDate.now()
+                if (currentDateKey != now) currentDateKey = now
+                habitViewModel.refreshDate(now)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(60_000L)
+            val now = java.time.LocalDate.now()
+            if (currentDateKey != now) {
+                currentDateKey = now
+                habitViewModel.refreshDate(now)
+            }
+        }
+    }
     // Home-screen widget tap-through (SleepTrackingService.EXTRA_START_TRACKING): one-tap
     // sleep with moon defaults, then land on tracking. Consumed immediately so warm intents
     // and recompositions never double-start; MainActivity already drops this extra until
@@ -147,7 +170,7 @@ fun HomeScreen(
     val cycleCoaching by viewModel.cycleCoaching.collectAsState()
     val cycleCoachingText = cycleCoaching?.localized()
     val lutealExtra by viewModel.lutealExtraMinutes.collectAsState()
-    val outlook = remember(locale, readiness, sleepDebt, correlationReport, recoveryPlan, restMode, cycleCoachingText, lutealExtra, readinessActivity) {
+    val outlook = remember(locale, currentDateKey, readiness, sleepDebt, correlationReport, recoveryPlan, restMode, cycleCoachingText, lutealExtra, readinessActivity) {
         val topInsight = correlationReport?.availableCorrelations
             ?.maxByOrNull { kotlin.math.abs(it.correlation) }?.insightFor(locale)
         val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
@@ -636,7 +659,7 @@ fun HomeScreen(
         }
 
         // Spec §5 Smart Alarm card: next enabled alarm plus its smart window.
-        val nextAlarmToday = remember(alarms, locale) {
+        val nextAlarmToday = remember(alarms, locale, currentDateKey) {
             val nowMillis = System.currentTimeMillis()
             // Next firing honors repeatDays via Alarm.nextTriggerMillis (shared with the
             // scheduler and smart-wake watching); the card only adds Today/Tomorrow.

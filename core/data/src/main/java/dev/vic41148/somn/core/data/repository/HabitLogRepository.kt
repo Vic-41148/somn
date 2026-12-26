@@ -38,7 +38,9 @@ class HabitLogRepository @Inject constructor(
 
     fun getAllLogs(): Flow<List<HabitLog>> {
         val earliest = LocalDate.now().minusYears(2)
-        return getLogsInRange(earliest, LocalDate.now())
+        return dao.getLogsFrom(earliest.format(dateFormatter)).map { entities ->
+            entities.mapNotNull { it.toDomain() }
+        }
     }
 
     fun getMedicationLogs(limit: Int = 30): Flow<List<HabitLog>> =

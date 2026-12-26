@@ -86,6 +86,16 @@ fun DailyLogScreen(
     viewModel: HabitViewModel = hiltViewModel()
 ) {
     val todayLogs by viewModel.todayLogs.collectAsState()
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshDate()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val profile by viewModel.userProfile.collectAsState()
     val showMedication = profile?.neurodivergentProfile?.adhdMode == true ||
         profile?.neurodivergentProfile?.medicationTracking == true
