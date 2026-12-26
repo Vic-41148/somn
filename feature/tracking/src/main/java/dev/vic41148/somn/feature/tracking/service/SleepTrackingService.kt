@@ -78,6 +78,7 @@ class SleepTrackingService : Service() {
     // ZCR-only so there is never a window where this is uninitialized.
     private var audioEventClassifier = AudioEventClassifier()
     private var yamnetClassifier: YamnetAudioClassifier? = null
+    private val yamnetLock = Any()
     private val breathingRateEstimator = BreathingRateEstimator()
     private lateinit var accelerometerCollector: AccelerometerCollector
     private lateinit var audioCollector: AudioCollector
@@ -428,8 +429,10 @@ class SleepTrackingService : Service() {
                     // Task 14 (AUDIO-01): rebuild the classifier per-session so a mid-session
                     // preference change does not need a service restart to take effect. Read
                     // before starting collection so no buffer races the flag on session start.
-                    yamnetClassifier?.close()
-                    yamnetClassifier = null
+                    synchronized(yamnetLock) {
+                        yamnetClassifier?.close()
+                        yamnetClassifier = null
+                    }
                     val useYamnet = try {
                         preferencesRepository.yamnetClassificationEnabled.first()
                     } catch (e: Exception) {
@@ -446,8 +449,14 @@ class SleepTrackingService : Service() {
                     }
                     audioEventClassifier = if (yamnetModelFile != null) {
                         val classifier = YamnetAudioClassifier(yamnetModelFile)
-                        yamnetClassifier = classifier
-                        AudioEventClassifier(yamnetClassify = classifier::classify)
+                        synchronized(yamnetLock) {
+                            yamnetClassifier = classifier
+                        }
+                        AudioEventClassifier(yamnetClassify = { pcm ->
+                            synchronized(yamnetLock) {
+                                yamnetClassifier?.classify(pcm)
+                            }
+                        })
                     } else {
                         AudioEventClassifier()
                     }
@@ -953,9 +962,11 @@ class SleepTrackingService : Service() {
         // reintroducing the race this fix eliminates. When the service is destroyed without an
         // ACTION_STOP (e.g. system-initiated), flush as best-effort like the old code did.
         stopTracking(flushFinalEpochHere = !stopViaActionStop)
-        yamnetClassifier?.close()
-        yamnetClassifier = null
         serviceScope.cancel()
+        synchronized(yamnetLock) {
+            yamnetClassifier?.close()
+            yamnetClassifier = null
+        }
         super.onDestroy()
     }
 }

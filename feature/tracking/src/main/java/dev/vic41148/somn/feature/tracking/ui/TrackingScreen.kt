@@ -54,6 +54,7 @@ fun TrackingScreen(
     val activeMode          by viewModel.activeTrackingMode.collectAsState()
     val calibrationState    by viewModel.sonarCalibrationState.collectAsState()
     val trackingState       by viewModel.trackingState.collectAsState()
+    val audioRecordingFailed by viewModel.audioRecordingFailed.collectAsState()
     // This screen owns its own ViewModel instance (hiltViewModel() is scoped to the tracking
     // destination), so the Home instance's collection started by startTracking() never feeds
     // this screen. Start observing the active session's epochs here; the full list is emitted
@@ -172,6 +173,16 @@ fun TrackingScreen(
                 Text(
                     text = ("Microphone is off — audio events, snoring and breathing " +
                         "analysis are disabled for this session.").localized(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center
+                )
+            } else if (audioRecordingFailed) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = androidx.compose.ui.res.stringResource(
+                        dev.vic41148.somn.feature.tracking.R.string.mic_capture_interrupted_warning
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                     textAlign = TextAlign.Center

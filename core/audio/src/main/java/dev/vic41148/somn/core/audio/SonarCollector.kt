@@ -177,11 +177,40 @@ class SonarCollector(private val context: Context) {
                 return@Thread
             }
             val localBuf = FloatArray(bufSize)
+            var consecutiveReadErrors = 0
 
             while (running && !Thread.currentThread().isInterrupted) {
-                val read = audioRecord?.read(
-                    localBuf, 0, localBuf.size, AudioRecord.READ_BLOCKING) ?: -1
-                if (read <= 0) continue
+                val read = recorder.read(
+                    localBuf, 0, localBuf.size, AudioRecord.READ_BLOCKING)
+                if (read < 0) {
+                    consecutiveReadErrors++
+                    val fatal = read == AudioRecord.ERROR_DEAD_OBJECT ||
+                        read == AudioRecord.ERROR_INVALID_OPERATION ||
+                        read == AudioRecord.ERROR_BAD_VALUE
+                    if (fatal || consecutiveReadErrors >= 5) {
+                        android.util.Log.e(
+                            "SonarCollector",
+                            "AudioRecord read failed (code=$read); requesting accelerometer fallback"
+                        )
+                        _fallbackChannel.trySend(Unit)
+                        return@Thread
+                    }
+                    try {
+                        Thread.sleep(50)
+                    } catch (_: InterruptedException) {
+                        return@Thread
+                    }
+                    continue
+                }
+                if (read == 0) {
+                    try {
+                        Thread.sleep(20)
+                    } catch (_: InterruptedException) {
+                        return@Thread
+                    }
+                    continue
+                }
+                consecutiveReadErrors = 0
 
                 val chunk    = localBuf.copyOf(read)
                 val bandPeak = extractBandPeak(chunk)

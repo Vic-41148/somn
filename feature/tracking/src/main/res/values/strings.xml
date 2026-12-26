@@ -9,4 +9,5 @@
     <string name="tracking_active">Sleep Tracking Active</string>
     <string name="tracking_active_message">Monitoring your sleep… Tap to open</string>
     <string name="stop">Stop</string>
+    <string name="mic_capture_interrupted_warning">Microphone input stopped — audio events and breathing analysis are paused for this session.</string>
 </resources>

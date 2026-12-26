@@ -67,6 +67,7 @@ class SleepTrackingViewModel @Inject constructor(
     val trackingState: StateFlow<TrackingState> = SleepTrackingService.trackingState
     val sonarCalibrationState = SleepTrackingService.sonarCalibrationState
     val activeTrackingMode    = SleepTrackingService.activeTrackingMode
+    val audioRecordingFailed  = SleepTrackingService.audioRecordingFailed
 
     private val _lastSession = MutableStateFlow<SleepSession?>(null)
     val lastSession: StateFlow<SleepSession?> = _lastSession.asStateFlow()

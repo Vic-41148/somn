@@ -9,4 +9,5 @@
     <string name="tracking_active">Отслеживание сна включено</string>
     <string name="tracking_active_message">Отслеживаем ваш сон. Нажмите, чтобы открыть</string>
     <string name="stop">Остановить</string>
+    <string name="mic_capture_interrupted_warning">Запись с микрофона прервана — обнаружение звуков и анализ дыхания для этого сна отключены.</string>
 </resources>
