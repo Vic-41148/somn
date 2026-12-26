@@ -41,6 +41,7 @@ the tag — keep section headers unique and tag-containing (for example
 - **Correct recorded sleep times after the fact (#144).** Session detail now includes an **Edit times** action using the session's recorded timezone, trims sleep stages outside the corrected `[start, end)` window (or scales duration on manual/imported sessions), recomputes duration, efficiency, onset, wake events, and sleep score, marks corrected sessions as **Edited** (Room schema v14 → v15 + JSON export), and replaces stale Health Connect exports.
 - **Home screen clarity and toggleable cards (#210).** The Last Night card now shows a compact hypnogram preview and a direct link to sleep stages and audio recordings, Sleep Debt shrinks to a single summary row, and Settings → Appearance adds independent toggles for Weekly Rhythm, Sleep Debt, Wind-Down, and Smart Alarm cards.
 - **Smaller per-ABI standalone release APKs (#91).** Standalone GitHub releases now ship `arm64-v8a` and `armeabi-v7a` split APKs alongside the universal fallback with ABI-aware selection in the in-app updater, while the store channel keeps a single universal APK for reproducible F-Droid builds.
+- **Sleep stage tables no longer show zero-minute rows.** A stage run shorter than one minute, such as a single awake epoch when an alarm is dismissed, no longer appears as its own row in the stage table or in the chart summary. Runs still count toward a stage total that reaches at least one minute. Recorded epochs do not change.
 
 ## Somn v0.2.4 — bugfix release
 
