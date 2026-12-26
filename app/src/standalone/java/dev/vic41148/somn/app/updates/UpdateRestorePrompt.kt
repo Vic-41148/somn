@@ -60,7 +60,7 @@ fun UpdateRestorePrompt(
     if (currentOffer != null) {
         var enteredPassphrase by remember(currentOffer) { mutableStateOf("") }
         AlertDialog(
-            onDismissRequest = { viewModel.decline() },
+            onDismissRequest = { if (!restoring) viewModel.decline() },
             title = { Text(stringResource(R.string.update_restore_title)) },
             text = {
                 if (restoring) {
@@ -70,6 +70,13 @@ fun UpdateRestorePrompt(
                         Text(
                             stringResource(R.string.update_restore_message, currentOffer.name)
                         )
+                        resultMessage?.let { errorText ->
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = errorText,
+                                color = androidx.compose.material3.MaterialTheme.colorScheme.error
+                            )
+                        }
                         if (needsPassphrase) {
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(stringResource(R.string.update_restore_encrypted_hint))
@@ -104,21 +111,21 @@ fun UpdateRestorePrompt(
                 }
             }
         )
-    }
-
-    resultMessage?.let { message ->
-        AlertDialog(
-            onDismissRequest = { viewModel.dismissResult() },
-            title = { Text(message) },
-            confirmButton = {
-                if (restartRequired) {
-                    TextButton(onClick = { restartApp(context) }) {
-                        Text(stringResource(R.string.update_restore_restart_action))
+    } else {
+        resultMessage?.let { message ->
+            AlertDialog(
+                onDismissRequest = { viewModel.dismissResult() },
+                title = { Text(message) },
+                confirmButton = {
+                    if (restartRequired) {
+                        TextButton(onClick = { restartApp(context) }) {
+                            Text(stringResource(R.string.update_restore_restart_action))
+                        }
+                    } else {
+                        TextButton(onClick = { viewModel.dismissResult() }) { Text("OK") }
                     }
-                } else {
-                    TextButton(onClick = { viewModel.dismissResult() }) { Text("OK") }
                 }
-            }
-        )
+            )
+        }
     }
 }

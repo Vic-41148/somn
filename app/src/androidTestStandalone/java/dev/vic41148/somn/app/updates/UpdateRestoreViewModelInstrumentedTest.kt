@@ -178,6 +178,60 @@ class UpdateRestoreViewModelInstrumentedTest {
         Unit
     }
 
+    @Test
+    fun wrongPassphrase_keepsOfferRetryableAndPromptsForPassphrase() = runBlocking {
+        // F-12: typing a wrong passphrase must keep _offer non-null and set needsPassphrase = true.
+        val backupDir = File(context.filesDir, "update_backups").apply { mkdirs() }
+        val snapshot = File(backupDir, "somn-preupdate-20261225-120000.db.enc").apply { delete() }
+        insertMarkerAndEncryptedSnapshot(snapshot, "CORRECT-KEY-1234")
+        database.clearAllTables()
+
+        viewModel.checkForBackup()
+        withTimeout(10_000) {
+            while (viewModel.offer.value == null) {
+                instrumentation.runOnMainSync { }
+                delay(50)
+            }
+        }
+        val offer = viewModel.offer.value!!
+        viewModel.restore(offer, "WRONG-KEY-TYPO")
+        awaitResultMessage()
+
+        assertThat(viewModel.offer.value).isNotNull()
+        assertThat(viewModel.needsPassphrase.value).isTrue()
+        assertThat(viewModel.restartRequired.value).isFalse()
+
+        viewModel.restore(offer, "CORRECT-KEY-1234")
+        withTimeout(30_000) {
+            while (!viewModel.restartRequired.value) {
+                instrumentation.runOnMainSync { }
+                delay(50)
+            }
+        }
+        assertThat(viewModel.offer.value).isNull()
+        assertThat(snapshot.exists()).isFalse()
+        Unit
+    }
+
+    @Test
+    fun mismatchedStoredPassphrase_promptsUserInsteadOfFailingSilently() = runBlocking {
+        // F-12: when stored backup passphrase cannot decrypt an encrypted snapshot, prompt
+        // for the snapshot's passphrase so the user can enter it without restarting.
+        val snapshot = File(context.cacheDir, "vm-mismatch-key.db.enc").apply { delete() }
+        insertMarkerAndEncryptedSnapshot(snapshot, "OLD-BACKUP-KEY-9999")
+        database.clearAllTables()
+        preferences.updateBackupPassphrase("NEW-DIFFERENT-KEY-0000")
+
+        val offer = UpdateRestoreViewModel.RestoreOffer(snapshot.name, snapshot)
+        viewModel.restore(offer, enteredPassphrase = null)
+        awaitResultMessage()
+
+        assertThat(viewModel.needsPassphrase.value).isTrue()
+        assertThat(viewModel.restartRequired.value).isFalse()
+        snapshot.delete()
+        Unit
+    }
+
     private suspend fun insertMarkerAndEncryptedSnapshot(snapshot: File, passphrase: String) {
         database.sleepSessionDao().insert(
             SleepSessionEntity(

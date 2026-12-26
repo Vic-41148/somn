@@ -53,7 +53,7 @@ internal fun updateRestoreOutcomeFor(
         UpdateRestoreOutcome(
             deleteOfferFile = false,
             markPromptShown = false,
-            clearOffer = true,
+            clearOffer = result.databaseClosed,
             restartRequired = result.databaseClosed
         )
 }
@@ -123,6 +123,7 @@ class UpdateRestoreViewModel @Inject constructor(
     fun restore(offer: RestoreOffer, enteredPassphrase: String? = null) {
         if (_restoring.value) return
         _restoring.value = true
+        _resultMessage.value = null
         viewModelScope.launch {
             val encrypted = offer.file.name.endsWith(".enc", ignoreCase = true)
             val effectivePassphrase = enteredPassphrase?.takeIf { it.isNotBlank() }
@@ -132,7 +133,6 @@ class UpdateRestoreViewModel @Inject constructor(
                 _restoring.value = false
                 return@launch
             }
-            _needsPassphrase.value = false
             val result = backupRepository.restoreDatabase(
                 Uri.fromFile(offer.file),
                 if (encrypted) effectivePassphrase else null
@@ -142,6 +142,7 @@ class UpdateRestoreViewModel @Inject constructor(
             when (result) {
                 is BackupRepository.RestoreResult.SuccessRestartRequired -> {
                     hapticsManager.backgroundComplete()
+                    _needsPassphrase.value = false
                     // RV-M5: adopt a key the user entered for this restore (when it
                     // differs from the stored one) BEFORE showing the result, so the
                     // restart it demands can never strand future backups in plaintext.
@@ -154,9 +155,7 @@ class UpdateRestoreViewModel @Inject constructor(
                     // RV-M3: the offer file may be deleted only after a verified
                     // successful restore — never on failure or decline.
                     if (outcome.deleteOfferFile &&
-                        PreUpdateBackupFiles.shouldDeleteAfterRestore(
-                            result is BackupRepository.RestoreResult.SuccessRestartRequired
-                        )
+                        PreUpdateBackupFiles.shouldDeleteAfterRestore(true)
                     ) {
                         offer.file.delete()
                     }
@@ -177,6 +176,13 @@ class UpdateRestoreViewModel @Inject constructor(
                 }
                 is BackupRepository.RestoreResult.Failure -> {
                     hapticsManager.reject()
+                    // Keep the offer retryable and prompt for a recovery passphrase when an
+                    // encrypted restore fails before DB close (wrong typo or mismatched stored key, F-12).
+                    if (!result.databaseClosed && encrypted) {
+                        _needsPassphrase.value = true
+                    } else {
+                        _needsPassphrase.value = false
+                    }
                     _restartRequired.value = outcome.restartRequired
                     _offer.value = if (outcome.clearOffer) null else _offer.value
                     _resultMessage.value = buildString {
@@ -208,6 +214,7 @@ class UpdateRestoreViewModel @Inject constructor(
         }
         _offer.value = if (outcome.clearOffer) null else _offer.value
         _needsPassphrase.value = false
+        _resultMessage.value = null
     }
 
     fun dismissResult() {

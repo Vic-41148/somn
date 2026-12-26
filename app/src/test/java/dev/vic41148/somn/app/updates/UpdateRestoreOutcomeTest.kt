@@ -24,25 +24,26 @@ class UpdateRestoreOutcomeTest {
     }
 
     @Test
-    fun failedRestoreBeforeSwapKeepsFileAndDoesNotMarkShown() {
+    fun failedRestoreBeforeSwapKeepsFileOfferRetryableAndDoesNotMarkShown() {
         val outcome = updateRestoreOutcomeFor(
             BackupRepository.RestoreResult.Failure("boom", databaseClosed = false)
         )
 
         assertFalse(outcome.deleteOfferFile)
         assertFalse(outcome.markPromptShown)
-        assertTrue(outcome.clearOffer)
+        assertFalse(outcome.clearOffer)
         assertFalse(outcome.restartRequired)
     }
 
     @Test
-    fun failedRestoreAfterCloseKeepsFileButRequiresRestart() {
+    fun failedRestoreAfterCloseKeepsFileClearsOfferAndRequiresRestart() {
         val outcome = updateRestoreOutcomeFor(
             BackupRepository.RestoreResult.Failure("boom", databaseClosed = true)
         )
 
         assertFalse(outcome.deleteOfferFile)
         assertFalse(outcome.markPromptShown)
+        assertTrue(outcome.clearOffer)
         assertTrue(outcome.restartRequired)
     }
 
