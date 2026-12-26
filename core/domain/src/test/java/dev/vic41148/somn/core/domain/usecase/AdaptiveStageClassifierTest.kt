@@ -89,4 +89,77 @@ class AdaptiveStageClassifierTest {
         assertThat(result.lowMovementSignal).isFalse()
         assertThat(result.epochs.map { it.stage }).isEqualTo(shortEpochs.map { it.stage })
     }
+
+    @Test
+    fun emptyCorroborationLeavesPostProcessedStagesUnchanged() {
+        val epochs = List(60) { i -> epoch(i, 0.03f, 0.01f, stage = if (i < 40) SleepStage.DEEP else SleepStage.LIGHT) }
+
+        val baseline = classifier.postProcessStages(epochs)
+        val withEmpty = classifier.postProcessStages(epochs, corroboration = emptyMap())
+
+        assertThat(withEmpty).isEqualTo(baseline)
+    }
+
+    @Test
+    fun nonExcludedArousalBurstsDemoteDeepWhileExcludedEventsAreIgnored() {
+        val epochs = List(40) { i -> epoch(i, 0.02f, 0.005f, stage = SleepStage.DEEP) }
+        val activeSnore = dev.vic41148.somn.core.domain.model.AudioEvent(
+            sessionId = 1L,
+            timestampMillis = epochs[20].timestampMillis,
+            durationSeconds = 60,
+            type = dev.vic41148.somn.core.domain.model.AudioEventType.SNORE,
+            intensityDecibels = 62,
+            excludedFromStats = false
+        )
+        val excludedSnore = activeSnore.copy(excludedFromStats = true)
+
+        val withActive = classifier.postProcessStages(
+            epochs,
+            corroboration = AdaptiveStageClassifier.buildCorroborationMap(epochs, listOf(activeSnore))
+        )
+        val withExcluded = classifier.postProcessStages(
+            epochs,
+            corroboration = AdaptiveStageClassifier.buildCorroborationMap(epochs, listOf(excludedSnore))
+        )
+
+        assertThat(withActive[20].stage).isEqualTo(SleepStage.LIGHT)
+        assertThat(withExcluded[20].stage).isEqualTo(SleepStage.DEEP)
+    }
+
+    @Test
+    fun slowSteadyBreathingReinforcesSustainedDeepRun() {
+        val epochs = List(40) { i -> epoch(i, 0.04f, 0.01f, stage = SleepStage.LIGHT) }
+        val corroboration = epochs.associate { e ->
+            e.timestampMillis to EpochCorroborationSignal(
+                timestampMillis = e.timestampMillis,
+                breathingRateBrpm = 12f,
+                breathingIntervalCv = 0.06f,
+                breathingConfidence = 0.70f
+            )
+        }
+
+        val result = classifier.postProcessStages(epochs, onsetMillis = epochs.first().timestampMillis, corroboration = corroboration)
+
+        assertThat(result.count { it.stage == SleepStage.DEEP }).isAtLeast(30)
+    }
+
+    @Test
+    fun irregularBreathingSupportsRemOnlyAfterEarlyRemSuppressionWindow() {
+        // 150 epochs = 75 min; first 55 min = 110 epochs.
+        val epochs = List(150) { i -> epoch(i, 0.04f, 0.01f, stage = SleepStage.LIGHT) }
+        val onset = epochs.first().timestampMillis
+        val corroboration = epochs.associate { e ->
+            e.timestampMillis to EpochCorroborationSignal(
+                timestampMillis = e.timestampMillis,
+                breathingRateBrpm = 16f,
+                breathingIntervalCv = 0.28f,
+                breathingConfidence = 0.60f
+            )
+        }
+
+        val result = classifier.postProcessStages(epochs, onsetMillis = onset, corroboration = corroboration)
+
+        assertThat(result.take(110).none { it.stage == SleepStage.REM }).isTrue()
+        assertThat(result.drop(110).all { it.stage == SleepStage.REM }).isTrue()
+    }
 }

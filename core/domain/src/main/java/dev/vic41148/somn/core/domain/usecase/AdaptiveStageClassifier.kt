@@ -1,5 +1,7 @@
 package dev.vic41148.somn.core.domain.usecase
 
+import dev.vic41148.somn.core.domain.model.AudioEvent
+import dev.vic41148.somn.core.domain.model.AudioEventType
 import dev.vic41148.somn.core.domain.model.PhonePlacement
 import dev.vic41148.somn.core.domain.model.SleepEpoch
 import dev.vic41148.somn.core.domain.model.SleepStage
@@ -7,6 +9,18 @@ import dev.vic41148.somn.core.domain.model.TrackingMode
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
+
+/**
+ * Per-epoch multimodal corroboration inputs (4.6): audio breathing regularity
+ * and non-excluded snore/arousal bursts used inside [AdaptiveStageClassifier.postProcessStages].
+ */
+data class EpochCorroborationSignal(
+    val timestampMillis: Long,
+    val breathingRateBrpm: Float? = null,
+    val breathingIntervalCv: Float? = null,
+    val breathingConfidence: Float? = null,
+    val hasSnoreOrArousalBurst: Boolean = false
+)
 
 data class AdaptiveClassificationResult(
     val epochs: List<SleepEpoch>,
@@ -47,6 +61,48 @@ class AdaptiveStageClassifier {
         private const val MIN_REM_RUN_EPOCHS = 4 // 2 min at 30 s
         private const val MIN_DEEP_RUN_EPOCHS = 30 // 15 min at 30 s
         private const val MICRO_AROUSAL_MAX_SLEEP_GAP = 10 // < 5 min at 30 s
+
+        private val AROUSAL_EVENT_TYPES = setOf(
+            AudioEventType.SNORE,
+            AudioEventType.COUGH,
+            AudioEventType.MOVEMENT,
+            AudioEventType.TALK
+        )
+
+        /**
+         * Combines per-epoch breathing signals with non-excluded audio events overlapping
+         * each 30-second epoch window (4.6). Events marked `excludedFromStats` are ignored.
+         */
+        fun buildCorroborationMap(
+            epochs: List<SleepEpoch>,
+            audioEvents: List<AudioEvent>,
+            epochBreathing: Map<Long, EpochCorroborationSignal> = emptyMap()
+        ): Map<Long, EpochCorroborationSignal> {
+            val activeEvents = audioEvents.filter {
+                !it.excludedFromStats && it.type in AROUSAL_EVENT_TYPES
+            }
+            if (activeEvents.isEmpty() && epochBreathing.isEmpty()) return emptyMap()
+            val out = mutableMapOf<Long, EpochCorroborationSignal>()
+            for (epoch in epochs) {
+                val epochStart = epoch.timestampMillis
+                val epochEnd = epochStart + EPOCH_DURATION_MS
+                val base = epochBreathing[epochStart]
+                val hasBurst = base?.hasSnoreOrArousalBurst == true || activeEvents.any { ev ->
+                    val evEnd = ev.timestampMillis + ev.durationSeconds * 1_000L
+                    ev.timestampMillis < epochEnd && evEnd > epochStart
+                }
+                if (base != null || hasBurst) {
+                    out[epochStart] = EpochCorroborationSignal(
+                        timestampMillis = epochStart,
+                        breathingRateBrpm = base?.breathingRateBrpm,
+                        breathingIntervalCv = base?.breathingIntervalCv,
+                        breathingConfidence = base?.breathingConfidence,
+                        hasSnoreOrArousalBurst = hasBurst
+                    )
+                }
+            }
+            return out
+        }
     }
 
     /**
@@ -56,12 +112,17 @@ class AdaptiveStageClassifier {
     fun finalizeTrackedEpochs(
         epochs: List<SleepEpoch>,
         mode: TrackingMode = TrackingMode.ACCELEROMETER,
-        placement: PhonePlacement = PhonePlacement.MATTRESS
+        placement: PhonePlacement = PhonePlacement.MATTRESS,
+        corroboration: Map<Long, EpochCorroborationSignal> = emptyMap()
     ): AdaptiveClassificationResult {
         val adaptive = classifyAdaptive(epochs, mode, placement)
         if (adaptive.lowMovementSignal) return adaptive
         val onset = adaptive.onsetMillis ?: detectOnsetMillis(adaptive.epochs)
-        val processed = postProcessStages(adaptive.epochs, onsetMillis = onset)
+        val processed = postProcessStages(
+            epochs = adaptive.epochs,
+            onsetMillis = onset,
+            corroboration = corroboration
+        )
         return adaptive.copy(epochs = processed, onsetMillis = onset)
     }
 
@@ -135,11 +196,48 @@ class AdaptiveStageClassifier {
      */
     fun postProcessStages(
         epochs: List<SleepEpoch>,
-        onsetMillis: Long? = null
+        onsetMillis: Long? = null,
+        corroboration: Map<Long, EpochCorroborationSignal> = emptyMap()
     ): List<SleepEpoch> {
         if (epochs.isEmpty()) return epochs
         val stages = epochs.map { it.stage }.toMutableList()
         val resolvedOnset = onsetMillis ?: detectOnsetMillis(epochs)
+
+        // 0. Multimodal corroboration (4.6): snore/arousal bursts pull DEEP -> LIGHT;
+        // slow steady breathing reinforces DEEP; irregular breathing + stillness supports REM.
+        if (corroboration.isNotEmpty()) {
+            val earlyRemEnd = resolvedOnset?.plus(EARLY_REM_SUPPRESS_MS)
+            for (i in epochs.indices) {
+                val ts = epochs[i].timestampMillis
+                val sig = corroboration[ts] ?: continue
+                if (sig.hasSnoreOrArousalBurst && stages[i] == SleepStage.DEEP) {
+                    stages[i] = SleepStage.LIGHT
+                    continue
+                }
+                val afterOnset = resolvedOnset == null || ts >= resolvedOnset
+                if (afterOnset && stages[i] == SleepStage.LIGHT && !sig.hasSnoreOrArousalBurst) {
+                    val brpm = sig.breathingRateBrpm
+                    val cv = sig.breathingIntervalCv
+                    val conf = sig.breathingConfidence
+                    val neighborDeep = (i > 0 && stages[i - 1] == SleepStage.DEEP) ||
+                        (i < stages.lastIndex && stages[i + 1] == SleepStage.DEEP)
+                    val steadyDeep = brpm != null && brpm in 8f..15f &&
+                        cv != null && cv <= 0.12f &&
+                        conf != null && conf >= 0.55f &&
+                        (epochs[i].movementMagnitude <= 0.06f || neighborDeep)
+                    val remAllowed = earlyRemEnd == null || ts >= earlyRemEnd
+                    val irregularRem = remAllowed &&
+                        cv != null && cv >= 0.22f &&
+                        conf != null && conf >= 0.45f &&
+                        epochs[i].movementMagnitude <= 0.08f
+                    if (steadyDeep) {
+                        stages[i] = SleepStage.DEEP
+                    } else if (irregularRem) {
+                        stages[i] = SleepStage.REM
+                    }
+                }
+            }
+        }
 
         // 1. Pre-onset epochs cannot be DEEP; suppress spurious REM in the first 55 min.
         if (resolvedOnset != null) {

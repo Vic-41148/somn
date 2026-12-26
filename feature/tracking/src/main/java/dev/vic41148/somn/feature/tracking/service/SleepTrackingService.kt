@@ -92,6 +92,15 @@ class SleepTrackingService : Service() {
 
     private var brpmSum = 0
     private var brpmCount = 0
+
+    // 4.6: per-epoch breathing estimates buffered between epochs for corroboration.
+    private val epochBreathLock = Any()
+    private var epochBrpmSum = 0.0
+    private var epochBrpmCount = 0
+    private var epochCvSum = 0.0
+    private var epochCvCount = 0
+    private var epochConfSum = 0.0
+    private var epochConfCount = 0
     private var lastMotionEpochInsertMillis = 0L
     private var skipNextEpoch = false
 
@@ -210,6 +219,27 @@ class SleepTrackingService : Service() {
 
         internal fun reportLowMovementSignal(sessionId: Long) {
             _lowMovementSignalSessionId.value = sessionId
+        }
+
+        // 4.6: per-epoch breathing corroboration snapshots collected during tracking.
+        private val epochCorroborationBySession =
+            java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.ConcurrentHashMap<Long, dev.vic41148.somn.core.domain.usecase.EpochCorroborationSignal>>()
+
+        internal fun recordEpochCorroboration(
+            sessionId: Long,
+            signal: dev.vic41148.somn.core.domain.usecase.EpochCorroborationSignal
+        ) {
+            epochCorroborationBySession
+                .computeIfAbsent(sessionId) { java.util.concurrent.ConcurrentHashMap() }[signal.timestampMillis] = signal
+        }
+
+        internal fun consumeEpochCorroboration(
+            sessionId: Long
+        ): Map<Long, dev.vic41148.somn.core.domain.usecase.EpochCorroborationSignal> =
+            epochCorroborationBySession.remove(sessionId)?.toMap() ?: emptyMap()
+
+        internal fun clearEpochCorroboration(sessionId: Long) {
+            epochCorroborationBySession.remove(sessionId)
         }
 
         private val _activeTrackingMode = MutableStateFlow(TrackingMode.ACCELEROMETER)
@@ -438,6 +468,12 @@ class SleepTrackingService : Service() {
         lastMotionEpochInsertMillis = 0L
         brpmSum       = 0
         brpmCount     = 0
+        synchronized(epochBreathLock) {
+            epochBrpmSum = 0.0; epochBrpmCount = 0
+            epochCvSum = 0.0; epochCvCount = 0
+            epochConfSum = 0.0; epochConfCount = 0
+        }
+        clearEpochCorroboration(sessionId)
         breathingRateEstimator.reset()
         skipNextEpoch = false
         pendingRawEpoch = null
@@ -649,6 +685,25 @@ class SleepTrackingService : Service() {
 
     private suspend fun handleEpoch(epochData: AccelerometerCollector.EpochData, sessionId: Long) {
         val stage = classifyStage(epochData.movementMagnitude, epochData.movementVariability)
+        val breathingSnapshot = synchronized(epochBreathLock) {
+            val sig = if (epochBrpmCount > 0 || epochCvCount > 0) {
+                dev.vic41148.somn.core.domain.usecase.EpochCorroborationSignal(
+                    timestampMillis = epochData.timestampMillis,
+                    breathingRateBrpm = if (epochBrpmCount > 0) (epochBrpmSum / epochBrpmCount).toFloat() else null,
+                    breathingIntervalCv = if (epochCvCount > 0) (epochCvSum / epochCvCount).toFloat() else null,
+                    breathingConfidence = if (epochConfCount > 0) (epochConfSum / epochConfCount).toFloat() else null
+                )
+            } else {
+                null
+            }
+            epochBrpmSum = 0.0; epochBrpmCount = 0
+            epochCvSum = 0.0; epochCvCount = 0
+            epochConfSum = 0.0; epochConfCount = 0
+            sig
+        }
+        if (breathingSnapshot != null) {
+            recordEpochCorroboration(sessionId, breathingSnapshot)
+        }
         val rawEpoch = SleepEpoch(
             sessionId           = sessionId,
             timestampMillis     = epochData.timestampMillis,
@@ -786,6 +841,16 @@ class SleepTrackingService : Service() {
             val brpm = estimate.brpm
             brpmSum   += brpm
             brpmCount++
+            synchronized(epochBreathLock) {
+                epochBrpmSum += brpm
+                epochBrpmCount++
+                estimate.intervalCv?.let {
+                    epochCvSum += it
+                    epochCvCount++
+                }
+                epochConfSum += estimate.confidence
+                epochConfCount++
+            }
             _currentAvgBrpm.value = brpmSum.toFloat() / brpmCount
             android.util.Log.i(
                 "SleepTrackingService",
@@ -1035,6 +1100,7 @@ class SleepTrackingService : Service() {
         }
 
         val rawEpochs = sleepRepository.getEpochs(session.id)
+        val audioEvents = sleepRepository.getAudioEvents(session.id)
         val placement = runCatching { preferencesRepository.phonePlacement.first() }
             .getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
         val epochs = finalizeEpochsAdaptively(
@@ -1042,10 +1108,11 @@ class SleepTrackingService : Service() {
             epochs = rawEpochs,
             sleepRepository = sleepRepository,
             mode = if (_sessionUsedSonar.value) TrackingMode.SONAR else TrackingMode.ACCELEROMETER,
-            placement = placement
+            placement = placement,
+            audioEvents = audioEvents,
+            breathingCorroboration = consumeEpochCorroboration(session.id)
         )
         val now = System.currentTimeMillis()
-        val audioEvents = sleepRepository.getAudioEvents(session.id)
         val profile = userProfileRepository.getProfile()
         val cyclePhase = userProfileRepository.getCurrentCyclePhase()
         val targetSleepMinutes = ((profile?.targetSleepHours ?: 8.0f) * 60).toInt()
