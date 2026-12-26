@@ -35,17 +35,18 @@ class SleepDebtUseCaseTest {
 
     @Test
     fun calculate_consistentShortfall_accumulatesDebtAndBuildsRecoveryPlan() {
-        // 60min shortfall every night for 14 nights = 840min total debt.
+        // 60min shortfall every night for 14 nights, decay-weighted (4-day half-life):
+        // 60 * sum(0.5^(d/4) for d in 0..13) = 343.8 -> 344min weighted debt.
         val sessions = buildWindow { 420 }
         val (debt, plan) = useCase.calculate(sessions, targetSleepMinutes = 480)
 
-        assertThat(debt.totalDebtMinutes).isEqualTo(840)
+        assertThat(debt.totalDebtMinutes).isEqualTo(344)
         assertThat(debt.level).isEqualTo(DebtLevel.SEVERE)
         assertThat(debt.trend).isEqualTo(DebtTrend.STABLE)
 
-        // additionalPerNight = min(90, 840) rounded to nearest 15 = 90, recoveryDays = ceil(840/90) = 10
+        // additionalPerNight = min(90, 344) rounded to nearest 15 = 90, recoveryDays = ceil(344/90) = 4
         assertThat(plan.additionalMinutesPerNight).isEqualTo(90)
-        assertThat(plan.estimatedRecoveryDays).isEqualTo(10)
+        assertThat(plan.estimatedRecoveryDays).isEqualTo(4)
         assertThat(plan.suggestedBedtimeShiftMinutes).isEqualTo(90)
     }
 
@@ -118,6 +119,44 @@ class SleepDebtUseCaseTest {
         // Exact target night (night 2) has 0 debt -> not marked as a deficit.
         val todayRow = debt.dailyBreakdown.first { it.date == today }
         assertThat(todayRow.hasDeficit).isFalse()
-        assertThat(debt.totalDebtMinutes).isEqualTo(120)
+        // Yesterday's 120min deficit decay-weights (1 day, 4-day half-life) to 101min.
+        assertThat(debt.totalDebtMinutes).isEqualTo(101)
+    }
+
+    @Test
+    fun calculate_recentDeficitOutweighsSameDeficitThirteenDaysAgo() {
+        val recent = useCase.calculate(
+            listOf(sessionOnDate(today, durationMinutes = 420)), targetSleepMinutes = 480
+        ).first
+        val older = useCase.calculate(
+            listOf(sessionOnDate(today.minusDays(13), durationMinutes = 420)), targetSleepMinutes = 480
+        ).first
+
+        assertThat(recent.totalDebtMinutes).isEqualTo(60)
+        assertThat(older.totalDebtMinutes).isEqualTo(6)
+        assertThat(recent.totalDebtMinutes).isGreaterThan(older.totalDebtMinutes)
+    }
+
+    @Test
+    fun calculate_surplusCapAppliesBeforeDecayWeighting() {
+        // Today oversleeps by 320min, capped to a 90min surplus credit at weight 1.
+        // Yesterday is 200min short, weighted to about 168min. Net weighted debt 78,
+        // where the old flat sum after capping would have been 110.
+        val sessions = listOf(
+            sessionOnDate(today, durationMinutes = 800),
+            sessionOnDate(today.minusDays(1), durationMinutes = 280)
+        )
+        val (debt, _) = useCase.calculate(sessions, targetSleepMinutes = 480)
+
+        assertThat(debt.totalDebtMinutes).isEqualTo(78)
+    }
+
+    @Test
+    fun calculate_recoveryExplanationNamesTheRecencyWeightingInBothLanguages() {
+        val sessions = buildWindow { 420 }
+        val (_, plan) = useCase.calculate(sessions, targetSleepMinutes = 480)
+
+        assertThat(plan.explanation).contains("weighted toward recent nights")
+        assertThat(plan.russianExplanation).contains("недавние ночи весят больше")
     }
 }

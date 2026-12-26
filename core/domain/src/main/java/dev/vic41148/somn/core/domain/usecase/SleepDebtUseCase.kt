@@ -9,6 +9,7 @@ import dev.vic41148.somn.core.domain.model.SleepSession
 import java.time.LocalDate
 import kotlin.math.ceil
 import kotlin.math.min
+import kotlin.math.pow
 
 /**
  * Calculates 14-day rolling sleep debt and produces a personalised recovery plan.
@@ -18,6 +19,9 @@ import kotlin.math.min
  *   • Negative debt = surplus (used to offset previously accumulated debt)
  *   • Surplus is capped per night: cannot recover more than 90 min beyond target
  *     (to avoid disrupting circadian rhythm)
+ *   • Each night's capped debt decays with age at [HALF_LIFE_DAYS] (D9): a deficit
+ *     from 13 days ago weighs far less than last night's, instead of the old flat
+ *     14-day sum where both counted the same. The cap applies before weighting.
  *
  * Recovery plan:
  *   • Recommends sleeping an additional ≤90 min/night
@@ -30,6 +34,9 @@ class SleepDebtUseCase {
         private const val WINDOW_DAYS = 14
         private const val MAX_SURPLUS_MINUTES = 90   // max recoverable per night
         private const val MAX_ADDITIONAL_PER_NIGHT = 90
+
+        /** D9: age in days at which a night's debt contribution halves. */
+        const val HALF_LIFE_DAYS = 4.0
     }
 
     /**
@@ -66,11 +73,18 @@ class SleepDebtUseCase {
             )
         }
 
-        // Calculate effective total debt, surpluses can offset deficits, capped per night
-        val totalDebtMinutes = dailyBreakdown.sumOf { day ->
-            if (!day.hasData) 0
-            else day.debtMinutes.coerceAtLeast(-MAX_SURPLUS_MINUTES) // cap surplus recovery
-        }
+        // Effective debt: surplus-capped per night first (cap holds before weighting),
+        // then decay-weighted by age. dailyBreakdown is oldest first, so the last
+        // entry is today at weight 1 and each earlier day halves every HALF_LIFE_DAYS.
+        val totalDebtMinutes = dailyBreakdown.withIndex().sumOf { (index, day) ->
+            if (!day.hasData) {
+                0.0
+            } else {
+                val daysAgo = (dailyBreakdown.lastIndex - index).toDouble()
+                val capped = day.debtMinutes.coerceAtLeast(-MAX_SURPLUS_MINUTES)
+                capped * 0.5.pow(daysAgo / HALF_LIFE_DAYS)
+            }
+        }.let { kotlin.math.round(it).toInt() }
 
         // Trend: compare average debt of last 7 days vs prior 7 days
         val recent7 = dailyBreakdown.takeLast(7).filter { it.hasData }
@@ -151,7 +165,7 @@ class SleepDebtUseCase {
         val newTargetH = newTargetMinutes / 60
         val newTargetM = newTargetMinutes % 60
 
-        return "You've built up $debtStr of sleep debt over the last 14 days. " +
+        return "You've built up $debtStr of sleep debt over the last 14 days, weighted toward recent nights. " +
             "Try sleeping $addStr extra per night (aiming for ${newTargetH}h ${newTargetM}m instead of " +
             "${targetH}h ${targetM}m) for about $recoveryDays night${if (recoveryDays > 1) "s" else ""} " +
             "to fully recover. Go to bed $addStr earlier than usual."
@@ -166,7 +180,7 @@ class SleepDebtUseCase {
         val debt = russianDuration(debtMinutes)
         val extra = russianDuration(additionalMinutes)
         val newTarget = targetMinutes + additionalMinutes
-        return "За последние 14 дней накопился дефицит сна $debt. Добавьте $extra сна каждую ночь. " +
+        return "За последние 14 дней (недавние ночи весят больше) накопился дефицит сна $debt. Добавьте $extra сна каждую ночь. " +
             "Цель: ${newTarget / 60} ч ${newTarget % 60} мин вместо ${targetMinutes / 60} ч " +
             "${targetMinutes % 60} мин — примерно за ${russianNights(recoveryDays)} дефицит закроется. " +
             "Ложитесь на $extra раньше обычного."
