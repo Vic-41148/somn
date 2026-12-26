@@ -66,9 +66,12 @@ import dev.vic41148.somn.core.ui.components.SleepCard
 import dev.vic41148.somn.core.ui.components.label
 import dev.vic41148.somn.feature.analytics.R
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -129,19 +132,38 @@ class AudioClipPlayer(
         )
     }
     private var tempFile: File? = null
+    private var loadJob: Job? = null
+    @Volatile
+    private var released = false
 
     fun play(event: AudioEvent) {
+        if (released) return
         if ((state as? ClipPlayback.Loading)?.eventId == event.id) return
-        scope.launch {
+        loadJob?.cancel()
+        loadJob = scope.launch {
             stopInternal()
             state = ClipPlayback.Loading(event.id)
+            var resolvedTemp: File? = null
             try {
-                val file = withContext(Dispatchers.IO) { resolveFile(event.clipPath ?: "") }
+                val file = withContext(Dispatchers.IO) {
+                    val resolved = resolveFile(event.clipPath ?: "")
+                    if (!isActive || released) {
+                        if (resolved.name.startsWith("play_")) resolved.delete()
+                    } else if (resolved.name.startsWith("play_")) {
+                        resolvedTemp = resolved
+                    }
+                    resolved
+                }
+                if (!isActive || released) {
+                    resolvedTemp?.delete()
+                    return@launch
+                }
                 if (!file.exists()) {
+                    resolvedTemp?.delete()
                     state = ClipPlayback.Failed(event.id, "Recording file is missing.")
                     return@launch
                 }
-                if (file.name.startsWith("play_")) tempFile = file
+                tempFile = resolvedTemp
                 mediaPlayer.reset()
                 mediaPlayer.setOnCompletionListener {
                     val next = queue.getOrNull(currentIndex + 1)
@@ -156,6 +178,7 @@ class AudioClipPlayer(
                 }
                 mediaPlayer.setDataSource(file.path)
                 mediaPlayer.setOnPreparedListener {
+                    if (released || !isActive) return@setOnPreparedListener
                     applySpeed()
                     it.start()
                     state = ClipPlayback.Active(
@@ -167,7 +190,13 @@ class AudioClipPlayer(
                     )
                 }
                 mediaPlayer.prepareAsync()
+            } catch (e: CancellationException) {
+                clearTemp()
+                resolvedTemp?.delete()
+                throw e
             } catch (e: Exception) {
+                clearTemp()
+                resolvedTemp?.delete()
                 // No throwable and no path: setDataSource embeds the clip path in the
                 // exception, and Log.e survives release stripping.
                 Log.e(TAG, "Failed to play clip (${e.javaClass.simpleName})")
@@ -192,7 +221,9 @@ class AudioClipPlayer(
     }
 
     fun stop() {
-        scope.launch { stopInternal() }
+        loadJob?.cancel()
+        loadJob = null
+        stopInternal()
         state = ClipPlayback.Idle
     }
 
@@ -243,6 +274,9 @@ class AudioClipPlayer(
     }
 
     fun release() {
+        released = true
+        loadJob?.cancel()
+        loadJob = null
         runCatching { mediaPlayer.release() }
         clearTemp()
     }

@@ -1,0 +1,122 @@
+package dev.vic41148.somn.feature.analytics.ui
+
+import android.content.Context
+import android.os.Looper
+import androidx.test.core.app.ApplicationProvider
+import com.google.common.truth.Truth.assertThat
+import dev.vic41148.somn.core.domain.model.AudioEvent
+import dev.vic41148.somn.core.domain.model.AudioEventType
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+@LooperMode(LooperMode.Mode.PAUSED)
+class AudioClipPlayerTest {
+
+    private lateinit var context: Context
+    private lateinit var scope: CoroutineScope
+    private lateinit var tempDir: File
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+        tempDir = File(context.cacheDir, "player_test_${System.nanoTime()}").apply { mkdirs() }
+    }
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+        tempDir.deleteRecursively()
+    }
+
+    private fun drain() {
+        repeat(6) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(25)
+        }
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    fun switchingClipsMidDecryptCancelsPreviousJobAndCleansUpTempFile() {
+        val started1 = CountDownLatch(1)
+        val release1 = CountDownLatch(1)
+        val finished1 = CountDownLatch(1)
+        val clip1Temp = File(tempDir, "play_1.wav").apply { writeBytes(byteArrayOf(0)) }
+        val clip2Missing = File(tempDir, "missing_2.wav")
+
+        val player = AudioClipPlayer(scope) { path ->
+            if (path == "clip1") {
+                started1.countDown()
+                release1.await(5, TimeUnit.SECONDS)
+                finished1.countDown()
+                clip1Temp
+            } else {
+                clip2Missing
+            }
+        }
+
+        val event1 = AudioEvent(id = 1L, sessionId = 1L, timestampMillis = 100L, durationSeconds = 2, type = AudioEventType.TALK, intensityDecibels = 50, clipPath = "clip1")
+        val event2 = AudioEvent(id = 2L, sessionId = 1L, timestampMillis = 200L, durationSeconds = 2, type = AudioEventType.SNORE, intensityDecibels = 55, clipPath = "clip2")
+
+        player.play(event1)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertThat(started1.await(5, TimeUnit.SECONDS)).isTrue()
+
+        // Immediately switch to clip2 while clip1 decrypt is blocked on IO.
+        player.play(event2)
+        drain()
+        release1.countDown()
+        assertThat(finished1.await(5, TimeUnit.SECONDS)).isTrue()
+        drain()
+
+        // Clip1 must not hijack state after clip2 took over, and clip1's temp copy is cleaned up.
+        val currentState = player.state
+        assertThat(currentState).isInstanceOf(ClipPlayback.Failed::class.java)
+        assertThat((currentState as ClipPlayback.Failed).eventId).isEqualTo(2L)
+        assertThat(clip1Temp.exists()).isFalse()
+        player.release()
+    }
+
+    @Test
+    fun releaseMidDecryptCancelsLoadAndCleansUpTempFile() {
+        val started = CountDownLatch(1)
+        val releaseGate = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        val clipTemp = File(tempDir, "play_release.wav").apply { writeBytes(byteArrayOf(0)) }
+        val player = AudioClipPlayer(scope) {
+            started.countDown()
+            releaseGate.await(5, TimeUnit.SECONDS)
+            finished.countDown()
+            clipTemp
+        }
+        val event = AudioEvent(id = 9L, sessionId = 1L, timestampMillis = 100L, durationSeconds = 2, type = AudioEventType.COUGH, intensityDecibels = 60, clipPath = "clip9")
+
+        player.play(event)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertThat(started.await(5, TimeUnit.SECONDS)).isTrue()
+
+        player.release()
+        releaseGate.countDown()
+        assertThat(finished.await(5, TimeUnit.SECONDS)).isTrue()
+        drain()
+
+        assertThat(player.state).isNotInstanceOf(ClipPlayback.Active::class.java)
+        assertThat(clipTemp.exists()).isFalse()
+    }
+}

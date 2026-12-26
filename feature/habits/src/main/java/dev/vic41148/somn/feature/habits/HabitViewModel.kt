@@ -118,8 +118,11 @@ class HabitViewModel @Inject constructor(
             try {
                 combine(
                     habitLogRepository.getAllLogs(),
-                    userProfileRepository.observeProfile()
-                ) { habitLogs, profile ->
+                    userProfileRepository.observeProfile(),
+                    sleepRepository.observeCompletedSessions(),
+                    tagRepository.observeAllTags(),
+                    tagRepository.observeSessionTagCount()
+                ) { habitLogs, profile, _, _, _ ->
                     Pair(habitLogs, profile)
                 }.collect { result ->
                     val habitLogs = result.first

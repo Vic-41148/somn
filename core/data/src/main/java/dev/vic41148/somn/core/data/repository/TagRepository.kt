@@ -71,6 +71,10 @@ class TagRepository @Inject constructor(
         return tagDao.observeTagsForSession(sessionId)
     }
 
+    fun observeSessionTagCount(): Flow<Int> {
+        return tagDao.observeSessionTagCount()
+    }
+
     suspend fun getTagsForSession(sessionId: Long): List<TagEntity> {
         return tagDao.getTagsForSession(sessionId)
     }

@@ -45,12 +45,18 @@ class AudioClipStore @Inject constructor(
      * original file for legacy clips. The caller deletes the temp copy when done.
      */
     fun playableCopy(path: String): File {
-        if (!isEncrypted(path)) return File(path)
+        val src = File(path)
+        if (!src.exists() || !isEncrypted(path)) return src
         val tmp = File.createTempFile("play_", ".wav", context.cacheDir)
-        tmp.outputStream().use { o ->
-            File(path).inputStream().use { i -> encryption.decrypt(i, o) }
+        return try {
+            tmp.outputStream().use { o ->
+                src.inputStream().use { i -> encryption.decrypt(i, o) }
+            }
+            tmp
+        } catch (t: Throwable) {
+            tmp.delete()
+            throw t
         }
-        return tmp
     }
 
     companion object {

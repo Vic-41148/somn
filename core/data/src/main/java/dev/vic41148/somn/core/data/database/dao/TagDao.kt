@@ -38,6 +38,9 @@ interface TagDao {
     @Query("DELETE FROM session_tags WHERE sessionId = :sessionId AND tagId = :tagId")
     suspend fun removeSessionTag(sessionId: Long, tagId: Long)
 
+    @Query("SELECT COUNT(*) FROM session_tags")
+    fun observeSessionTagCount(): Flow<Int>
+
     @Query("""
         SELECT t.* FROM tags t 
         INNER JOIN session_tags st ON t.id = st.tagId 
