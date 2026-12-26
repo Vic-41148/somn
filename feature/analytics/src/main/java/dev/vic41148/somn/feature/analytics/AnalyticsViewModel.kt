@@ -46,7 +46,8 @@ class AnalyticsViewModel @Inject constructor(
     private val manualSessionUseCase: ManualSessionUseCase,
     private val userProfileRepository: UserProfileRepository,
     private val calculateSleepScoreUseCase: CalculateSleepScoreUseCase,
-    private val healthConnectSync: HealthConnectSync
+    private val healthConnectSync: HealthConnectSync,
+    private val healthConnectRepository: dev.vic41148.somn.core.data.repository.HealthConnectRepository
 ) : ViewModel() {
 
     val sessions = sleepRepository.observeCompletedSessions()
@@ -395,6 +396,26 @@ class AnalyticsViewModel @Inject constructor(
 
     /** HEALTH-01: one-shot fetch. An external sync writes external vitals once per sync, so the screen needs no live-updating Flow. */
     suspend fun getExternalVitals(sessionId: Long) = sleepRepository.getExternalVitals(sessionId)
+
+    /** 4.7 (F09/D6): retrospective HR/HRV confidence check; never mutates stored stages. */
+    suspend fun assessWearableFusion(
+        session: SleepSession,
+        epochs: List<dev.vic41148.somn.core.domain.model.SleepEpoch>,
+        restingHeartRateBpm: Float?
+    ): dev.vic41148.somn.core.domain.usecase.WearableFusionAssessment? {
+        if (epochs.isEmpty() || session.endTimeMillis <= session.startTimeMillis) return null
+        val samples = runCatching {
+            healthConnectRepository.readTimestampedVitalsForSession(
+                start = java.time.Instant.ofEpochMilli(session.startTimeMillis),
+                end = java.time.Instant.ofEpochMilli(session.endTimeMillis)
+            )
+        }.getOrDefault(emptyList())
+        return dev.vic41148.somn.core.domain.usecase.WearableVitalsFusionUseCase.assess(
+            epochs = epochs,
+            samples = samples,
+            restingHeartRateBpm = restingHeartRateBpm
+        )
+    }
 
     fun deleteSession(session: SleepSession) {
         viewModelScope.launch {

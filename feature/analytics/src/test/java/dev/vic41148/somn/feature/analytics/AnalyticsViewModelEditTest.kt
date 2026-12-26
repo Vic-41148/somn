@@ -78,7 +78,8 @@ class AnalyticsViewModelEditTest {
                 HealthConnectGatewayImpl(hcManager, hcRepo),
                 sleepRepository,
                 preferences
-            )
+            ),
+            healthConnectRepository = hcRepo
         )
     }
 

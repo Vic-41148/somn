@@ -112,6 +112,19 @@ fun SessionDetailScreen(
     ) {
         value = viewModel.getExternalVitals(sessionId)
     }
+    val fusionAssessment by produceState<dev.vic41148.somn.core.domain.usecase.WearableFusionAssessment?>(
+        initialValue = null,
+        key1 = sessionId,
+        key2 = externalVitals,
+        key3 = epochs.size
+    ) {
+        val vitals = externalVitals
+        value = if (vitals != null && vitals.hasAnyData && epochs.isNotEmpty()) {
+            viewModel.assessWearableFusion(session, epochs, vitals.restingHeartRateBpm)
+        } else {
+            null
+        }
+    }
 
     val timeFormatPref by viewModel.timeFormatPreference.collectAsState()
     val showScores by viewModel.showStreaksScores.collectAsState()
@@ -453,6 +466,27 @@ fun SessionDetailScreen(
                                 vitals.avgSkinTemperatureCelsius?.let {
                                     MetricChip(label = stringResource(R.string.skin_temperature), value = "${"%.1f".format(it)}°C", modifier = Modifier.weight(1f).fillMaxHeight())
                                 }
+                            }
+                        }
+                        fusionAssessment?.let { fusion ->
+                            when (fusion.status) {
+                                dev.vic41148.somn.core.domain.usecase.WearableFusionStatus.LOW_CONFIDENCE_DISAGREEMENT -> {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.vitals_fusion_low_confidence),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                                dev.vic41148.somn.core.domain.usecase.WearableFusionStatus.INSUFFICIENT_DATA -> {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.vitals_fusion_insufficient),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                dev.vic41148.somn.core.domain.usecase.WearableFusionStatus.AGREES -> Unit
                             }
                         }
                     }

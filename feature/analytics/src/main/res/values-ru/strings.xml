@@ -178,6 +178,8 @@
     <string name="report_empty_explainer_week">Отслеживайте сон — отчёт появится здесь. Отчёты доступны, пока сохраняются данные.</string>
     <string name="report_empty_explainer_month">Отслеживайте сон — отчёт появится здесь. Отчёты доступны, пока сохраняются данные.</string>
     <string name="report_empty_explainer_year">Отслеживайте сон — отчёт появится здесь. Отчёты доступны, пока сохраняются данные.</string>
+    <string name="vitals_fusion_low_confidence">Низкая достоверность — пульс/ВСР с носимого устройства расходятся с движением.</string>
+    <string name="vitals_fusion_insufficient">Недостаточно данных с носимого устройства для сравнения со стадиями движения.</string>
     <string name="report_saving">Сохранение…</string>
     <string name="report_save_pdf">Сохранить PDF</string>
     <string name="report_pdf_saved">PDF сохранён.</string>

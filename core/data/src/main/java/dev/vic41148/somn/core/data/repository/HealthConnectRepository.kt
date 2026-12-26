@@ -175,4 +175,40 @@ class HealthConnectRepository @Inject constructor(
         }
     }
 
+    /**
+     * 4.7 (F09): reads raw timestamped HR and HRV samples for retrospective
+     * epoch-level confidence fusion. Returns empty when unavailable or unpermitted.
+     */
+    suspend fun readTimestampedVitalsForSession(
+        start: Instant,
+        end: Instant
+    ): List<dev.vic41148.somn.core.domain.usecase.TimestampedVitalSample> {
+        if (!healthConnectManager.isAvailable()) return emptyList()
+        val granted = healthConnectManager.getGrantedPermissions()
+        if (granted.isEmpty()) return emptyList()
+
+        val hrRecords = readIfPermitted(HeartRateRecord::class, granted, start, end)
+        val hrvRecords = readIfPermitted(HeartRateVariabilityRmssdRecord::class, granted, start, end)
+        val samples = mutableListOf<dev.vic41148.somn.core.domain.usecase.TimestampedVitalSample>()
+        for (record in hrRecords) {
+            for (sample in record.samples) {
+                samples.add(
+                    dev.vic41148.somn.core.domain.usecase.TimestampedVitalSample(
+                        timestampMillis = sample.time.toEpochMilli(),
+                        heartRateBpm = sample.beatsPerMinute.toFloat()
+                    )
+                )
+            }
+        }
+        for (record in hrvRecords) {
+            samples.add(
+                dev.vic41148.somn.core.domain.usecase.TimestampedVitalSample(
+                    timestampMillis = record.time.toEpochMilli(),
+                    hrvRmssdMs = record.heartRateVariabilityMillis.toFloat()
+                )
+            )
+        }
+        return samples
+    }
+
 }

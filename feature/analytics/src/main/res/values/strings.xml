@@ -178,6 +178,8 @@
     <string name="report_empty_explainer_week">Track sleep. Your weekly report appears here. Reports stay available as long as your data does.</string>
     <string name="report_empty_explainer_month">Track sleep. Your monthly report appears here. Reports stay available as long as your data does.</string>
     <string name="report_empty_explainer_year">Track sleep. Your year in review appears here. Reports stay available as long as your data does.</string>
+    <string name="vitals_fusion_low_confidence">Low confidence — wearable HR/HRV disagrees with movement.</string>
+    <string name="vitals_fusion_insufficient">Insufficient wearable data to compare with movement stages.</string>
     <string name="report_saving">Saving…</string>
     <string name="report_save_pdf">Save PDF</string>
     <string name="report_pdf_saved">PDF saved.</string>
