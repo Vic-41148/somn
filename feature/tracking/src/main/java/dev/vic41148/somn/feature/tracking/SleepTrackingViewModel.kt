@@ -74,6 +74,7 @@ class SleepTrackingViewModel @Inject constructor(
     val sonarCalibrationState = SleepTrackingService.sonarCalibrationState
     val activeTrackingMode    = SleepTrackingService.activeTrackingMode
     val audioRecordingFailed  = SleepTrackingService.audioRecordingFailed
+    val lowBreathRateSummary  = SleepTrackingService.lowBreathRateSummary
     val trackingMode: StateFlow<TrackingMode> = preferencesRepository.trackingMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TrackingMode.ACCELEROMETER)
 

@@ -1,7 +1,6 @@
 <resources>
     <string name="smart_wake_early">Умное пробуждение (раннее)</string>
-    <string name="low_breath_rate_alert">Низкая частота дыхания</string>
-    <string name="low_breath_rate_message">Частота дыхания снизилась до %1$d вдохов в минуту.</string>
+    <string name="low_breath_rate_morning_review">Звуки дыхания реже 8 в минуту слышались около %1$d мин. Это не подсчёт апноэ и не может установить диагноз «апноэ сна».</string>
     <string name="tracking_channel">Отслеживание сна</string>
     <string name="tracking_channel_description">Показывается во время отслеживания сна</string>
     <string name="alerts_channel">Предупреждения о сне</string>

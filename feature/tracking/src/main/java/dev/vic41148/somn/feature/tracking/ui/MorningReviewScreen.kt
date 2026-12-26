@@ -70,6 +70,7 @@ fun MorningReviewScreen(
     val showScores by viewModel.showStreaksScores.collectAsState()
     val epochs by viewModel.epochs.collectAsState()
     val audioEvents by viewModel.audioEvents.collectAsState()
+    val lowBreathRateSummary by viewModel.lowBreathRateSummary.collectAsState()
 
     var selectedMood by rememberSaveable { mutableIntStateOf(0) }
     var notes by rememberSaveable { mutableStateOf("") }
@@ -137,6 +138,20 @@ fun MorningReviewScreen(
                     text = stringResource(R.string.oversleep_detected_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onTertiaryContainer
+                )
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+
+        // D4: slow breathing sounds from the night, reported here in the morning
+        // instead of as an in-night alarm. Only for the session that just ended.
+        val lowBreathSummary = lowBreathRateSummary
+        if (lowBreathSummary != null && lowBreathSummary.sessionId == session.id && lowBreathSummary.minutes > 0) {
+            SleepCard(title = stringResource(R.string.health_alert)) {
+                Text(
+                    text = stringResource(R.string.low_breath_rate_morning_review, lowBreathSummary.minutes),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
             Spacer(modifier = Modifier.height(16.dp))
