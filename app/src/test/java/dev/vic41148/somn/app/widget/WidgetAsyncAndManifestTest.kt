@@ -106,6 +106,37 @@ class WidgetAsyncAndManifestTest {
     }
 
     @Test
+    fun exactAlarmPermissions_declaredOnceInAlarmFeatureWithScheduleCappedAtSdk32() {
+        val root = appRoot()
+        val appManifest = File(root, "app/src/main/AndroidManifest.xml").readText()
+        val alarmManifest = File(root, "feature/alarm/src/main/AndroidManifest.xml").readText()
+        val combined = appManifest + alarmManifest
+
+        assertTrue(
+            "SCHEDULE_EXACT_ALARM must carry maxSdkVersion 32 (API 31-32 fallback only)",
+            alarmManifest.contains(
+                "<uses-permission android:name=\"android.permission.SCHEDULE_EXACT_ALARM\" android:maxSdkVersion=\"32\" />"
+            )
+        )
+        assertTrue(
+            "USE_EXACT_ALARM must stay declared for API 33+ alarm-clock apps",
+            alarmManifest.contains("<uses-permission android:name=\"android.permission.USE_EXACT_ALARM\" />")
+        )
+        assertEquals(
+            "SCHEDULE_EXACT_ALARM must be declared exactly once across both manifests",
+            1, combined.split("android.permission.SCHEDULE_EXACT_ALARM").size - 1
+        )
+        assertEquals(
+            "USE_EXACT_ALARM must be declared exactly once across both manifests",
+            1, combined.split("android.permission.USE_EXACT_ALARM").size - 1
+        )
+        assertTrue(
+            "app manifest must not keep a redundant copy of either exact-alarm permission",
+            !appManifest.contains("SCHEDULE_EXACT_ALARM") && !appManifest.contains("USE_EXACT_ALARM")
+        )
+    }
+
+    @Test
     fun allDbWidgetsUseSharedWidgetAsyncHelperAndManifestRegistersMorningBriefingTrackingAction() {
         val root = appRoot()
         val manifest = File(root, "app/src/main/AndroidManifest.xml").readText()
