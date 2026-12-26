@@ -15,6 +15,7 @@ import dev.vic41148.somn.core.domain.model.TimeFormatPreference
 import dev.vic41148.somn.core.domain.model.TrackingMode
 import dev.vic41148.somn.core.domain.model.UserProfile
 import dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase
+import dev.vic41148.somn.core.domain.usecase.ExportClinicianPacketUseCase
 import dev.vic41148.somn.core.domain.usecase.ExportCsvUseCase
 import dev.vic41148.somn.core.domain.usecase.ExportJsonUseCase
 import dev.vic41148.somn.core.domain.usecase.FilterDuplicateSessionsUseCase
@@ -1180,6 +1181,32 @@ class SettingsViewModel @Inject constructor(
                 _exportStatus.value = "Export saved."
             } catch (e: Exception) {
                 _exportStatus.value = "Export failed: ${e.message}"
+            }
+        }
+    }
+
+    /**
+     * 4.9: clinician packet ZIP (sessions/epochs/audio_events/quality CSVs) to a
+     * user-picked file. Epochs and audio rows load per session on IO; the CSV
+     * shape itself is the pure ExportClinicianPacketUseCase, unit-tested.
+     */
+    fun exportClinicianZipTo(context: Context, uri: android.net.Uri) {
+        viewModelScope.launch {
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val sessions = sleepRepository.getAllCompletedSessions()
+                    val epochsBySessionId = sessions.associate { it.id to sleepRepository.getEpochs(it.id) }
+                    val audioBySessionId = sessions.associate { it.id to sleepRepository.getAudioEvents(it.id) }
+                    val bytes = ExportClinicianPacketUseCase()
+                        .build(sessions, epochsBySessionId, audioBySessionId)
+                        .toZipBytes()
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                        out.write(bytes)
+                    } ?: error("Could not open the destination")
+                }
+                _exportStatus.value = context.getString(R.string.clinician_zip_saved)
+            } catch (e: Exception) {
+                _exportStatus.value = context.getString(R.string.clinician_zip_failed, e.message ?: "")
             }
         }
     }

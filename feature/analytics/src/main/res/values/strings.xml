@@ -74,6 +74,7 @@
     <string name="total_sleep">Total sleep</string>
     <string name="best_night">Best night</string>
     <string name="share_pdf">Share PDF</string>
+    <string name="clinician_pdf_action">Clinician packet (PDF)</string>
     <string name="now_playing">Now Playing</string>
     <string name="track_of">Track %1$d of %2$d</string>
     <string name="close_player">Close player</string>
