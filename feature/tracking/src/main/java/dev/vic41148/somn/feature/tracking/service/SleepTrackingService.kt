@@ -215,18 +215,47 @@ class SleepTrackingService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        accelerometerCollector = AccelerometerCollector(this)
-        audioCollector         = AudioCollector(this)
-        snoringNudgeController = SnoringNudgeController(this)
-        sonarCollector         = SonarCollector(this)
+        initCollectorsIfNeeded()
         createNotificationChannel()
         serviceScope.launch {
             preferencesRepository.snoreNudgeEnabled.collect { snoreNudgeEnabled = it }
         }
     }
 
+    private fun initCollectorsIfNeeded() {
+        if (!::accelerometerCollector.isInitialized) accelerometerCollector = AccelerometerCollector(this)
+        if (!::audioCollector.isInitialized) audioCollector = AudioCollector(this)
+        if (!::snoringNudgeController.isInitialized) snoringNudgeController = SnoringNudgeController(this)
+        if (!::sonarCollector.isInitialized) sonarCollector = SonarCollector(this)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
+            null -> {
+                // START_STICKY restart after an OS kill (F-11): Android restarts the service
+                // with a null intent. Promote foreground promptly, then resume the active DB
+                // session if one exists; otherwise stop cleanly so no zombie notification stays up.
+                if (intent == null && _trackingState.value != TrackingState.TRACKING) {
+                    try {
+                        startTrackingForeground()
+                    } catch (e: Exception) {
+                        android.util.Log.e("SleepTrackingService", "Failed foreground resume after OS kill", e)
+                        stopSelf()
+                        return START_NOT_STICKY
+                    }
+                    serviceScope.launch {
+                        val active = runCatching { sleepRepository.getActiveSession() }.getOrNull()
+                        if (active == null) {
+                            stopForeground(STOP_FOREGROUND_REMOVE)
+                            stopSelf()
+                            return@launch
+                        }
+                        val mode = runCatching { preferencesRepository.trackingMode.first() }
+                            .getOrDefault(TrackingMode.ACCELEROMETER)
+                        startTracking(active.id, mode)
+                    }
+                }
+            }
             ACTION_START -> {
                 val sessionId = intent.getLongExtra(EXTRA_SESSION_ID, -1)
                 val modeName  = intent.getStringExtra(EXTRA_TRACKING_MODE) ?: TrackingMode.ACCELEROMETER.name
@@ -309,6 +338,7 @@ class SleepTrackingService : Service() {
     }
 
     private fun startTracking(sessionId: Long, mode: TrackingMode) {
+        initCollectorsIfNeeded()
         val recordAudioGranted = checkSelfPermission(
             android.Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
