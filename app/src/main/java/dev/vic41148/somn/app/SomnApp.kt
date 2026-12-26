@@ -30,6 +30,37 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
+/**
+ * F-B9 pt 1: process death mid-restore leaves staging copies behind forever, the
+ * cache restore files and the databases-dir importing/restore-temp copies, some of
+ * them plaintext. Delete only those shapes, only when older than [maxAgeMs].
+ * `*.migrating` belongs to database recovery and the live `.db` files are never
+ * touched here. Returns how many files were deleted.
+ */
+internal fun sweepStaleBackupTemps(
+    cacheDir: java.io.File?,
+    dbDir: java.io.File?,
+    nowMillis: Long,
+    maxAgeMs: Long = 3_600_000L
+): Int {
+    fun sweep(dir: java.io.File?, matches: (String) -> Boolean): Int {
+        if (dir == null) return 0
+        val cutoff = nowMillis - maxAgeMs
+        var deleted = 0
+        dir.listFiles()?.forEach { file ->
+            if (file.isFile && matches(file.name) && file.lastModified() < cutoff) {
+                runCatching {
+                    if (file.delete()) deleted++
+                }
+            }
+        }
+        return deleted
+    }
+
+    return sweep(cacheDir) { name -> name.startsWith("restore-") && name.endsWith(".db") } +
+        sweep(dbDir) { name -> name.endsWith(".importing") || name.endsWith(".restore-tmp") }
+}
+
 @HiltAndroidApp
 class SomnApp : Application(), Configuration.Provider {
     // All CE-storage dependencies are injected lazily so a Direct Boot process start
@@ -129,6 +160,17 @@ class SomnApp : Application(), Configuration.Provider {
             runCatching {
                 alarmRepository.get().getEnabledAlarms().forEach { alarmScheduler.get().schedule(it) }
                 alarmScheduler.get().rearmPendingSnoozes()
+            }
+        }
+        // F-B9 pt 1: clear restore staging a dead process left behind, once unlocked.
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching {
+                sweepStaleBackupTemps(
+                    cacheDir,
+                    getDatabasePath(dev.vic41148.somn.core.data.database.SleepDatabase.DATABASE_NAME)
+                        .parentFile,
+                    System.currentTimeMillis()
+                )
             }
         }
         // One-time upgrade: seal any still-plaintext sensitive prefs (v0.1.2 installs).

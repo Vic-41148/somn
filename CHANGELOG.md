@@ -49,6 +49,7 @@ the tag — keep section headers unique and tag-containing (for example
 - **Health Connect says when it needs an update.** Settings now tell apart an outdated Health Connect provider from a missing one, and offer an update button, instead of claiming Health Connect is not installed.
 - **Sleep as Android import warnings are now visible.** Importing a file that is not a Sleep as Android export, or rows that cannot be read, now lists each problem in a dialog instead of only counting skipped rows in a snackbar.
 - **Recovery keys accept hand-typed variations.** Restore and key verification now also accept a recovery key typed in lowercase, without dashes, with stray spaces, or with O, I, or L in place of 0 or 1. Your own passphrase still matches exactly as typed, first. A key that opens nothing now says the key is wrong or the file is damaged.
+- **Internal only:** stale restore staging files older than an hour are swept when the app unlocks (no user-facing change).
 
 ## Somn v0.2.4 — bugfix release
 
