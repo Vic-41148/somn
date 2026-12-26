@@ -55,6 +55,7 @@ the tag — keep section headers unique and tag-containing (for example
 - **Internal only:** refreshed the APK size baseline for the per-ABI splits (no user-facing change).
 - **Export one night's raw epochs as CSV.** Session detail now offers an epoch CSV export with timestamps and the movement values behind each stage, so a night can be checked outside the app.
 - **Slow-breathing sounds no longer raise a night alarm.** When breathing sounds slower than 8 per minute are heard, Morning Review now notes about how many minutes that happened instead of waking you at 3 a.m. The note states plainly that it is not an apnoea count and cannot diagnose sleep apnoea.
+- **Sleep stages now say they are estimated.** Session detail, Morning Review, and the PDF report label the stage breakdown "Estimated from phone movement", so estimates never read as clinical measurements. Stored stages do not change.
 
 ## Somn v0.2.4 — bugfix release
 

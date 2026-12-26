@@ -256,6 +256,12 @@ fun SessionDetailScreen(
                         modifier = Modifier.fillMaxWidth(),
                         height = 100.dp
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.estimated_from_phone_movement),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 

@@ -89,7 +89,9 @@ data class ReportPdfSection(
 data class ReportPdfModel(
     val title: String,
     val subtitle: String,
-    val sections: List<ReportPdfSection>
+    val sections: List<ReportPdfSection>,
+    /** D2: honest label for movement-estimated stages, drawn under the subtitle. */
+    val stageEstimateCaption: String = ""
 )
 
 /** Wellness framing only: the strongest claim the PDF ever makes is "mention to a doctor". */
@@ -147,6 +149,7 @@ fun toReportPdfModel(
     return ReportPdfModel(
         title = title,
         subtitle = "${report.windowLabel} · ${report.calibration}",
+        stageEstimateCaption = t("Estimated from phone movement", "Оценка по движению телефона"),
         sections = listOf(
             ReportPdfSection(t("Sleep summary", "Сводка сна"), statsRows),
             ReportPdfSection(

@@ -132,6 +132,7 @@
     <string name="sleep_stages">Стадии сна</string>
     <string name="edit_times">Изменить время</string>
     <string name="export_night_csv">Экспорт CSV за ночь</string>
+    <string name="estimated_from_phone_movement">Оценка по движению телефона</string>
     <string name="edit_times_title">Изменить время сна</string>
     <string name="start_time">Время начала</string>
     <string name="end_time">Время окончания</string>
