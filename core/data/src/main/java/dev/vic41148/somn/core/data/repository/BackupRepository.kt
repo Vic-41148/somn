@@ -883,7 +883,22 @@ class BackupRepository @Inject constructor(
             val key = keyManager.getOrCreatePassphrase()
             val staged = File(dest.parentFile, "${dest.name}.writing")
             try {
-                checkpointWal()
+                // A busy checkpoint must never produce a snapshot: the copy would pass
+                // verification as an older consistent state while silently dropping
+                // committed WAL frames. Retry briefly (a reader transaction usually
+                // ends quickly), then abort without writing anything.
+                var checkpointed = false
+                repeat(5) { attempt ->
+                    checkpointed = checkpointWal()
+                    if (!checkpointed && attempt < 4) kotlinx.coroutines.delay(50)
+                }
+                if (!checkpointed) {
+                    Log.e(
+                        TAG,
+                        "Encrypted pre-update snapshot aborted: WAL checkpoint stayed busy; nothing written."
+                    )
+                    return@withContext false
+                }
                 dest.parentFile?.mkdirs()
                 live.copyTo(staged, overwrite = true)
                 if (!isFullyVerifiedEncryptedSnapshot(staged, key)) {
@@ -1095,15 +1110,25 @@ class BackupRepository @Inject constructor(
 
     /**
      * Merges the write-ahead log into the main database file so a plain file copy is a complete,
-     * consistent snapshot.
+     * consistent snapshot. Returns true only when the checkpoint ran to completion
+     * (`busy == 0`): a busy result means a reader still holds WAL frames that a raw
+     * file copy would silently omit, so snapshot callers must retry or abort instead
+     * of writing a stale-but-verifiable copy.
      */
-    internal fun checkpointWal() {
-        try {
-            database.openHelper.writableDatabase
+    internal fun checkpointWal(): Boolean {
+        return try {
+            val complete = database.openHelper.writableDatabase
                 .query("PRAGMA wal_checkpoint(TRUNCATE)")
-                .use { it.moveToFirst() }
+                .use { cursor -> cursor.moveToFirst() && cursor.getInt(0) == 0 }
+            if (!complete) {
+                Log.w(TAG, "WAL checkpoint busy; recent writes may not be in the main file yet")
+            }
+            complete
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "WAL checkpoint failed; backup may omit recent writes", e)
+            false
         }
     }
 

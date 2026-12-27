@@ -120,6 +120,46 @@ class BackupRestoreInstrumentedTest {
         assertThat(markerRowsIn(repository.databaseFile())).isEqualTo(1)
     }
 
+    /**
+     * P1-1: while a read transaction is held open, the WAL checkpoint reports busy.
+     * The encrypted pre-update snapshot must then abort without writing anything
+     * (a raw copy would verify as an older state while silently dropping the
+     * committed marker frame), and succeed cleanly once the reader lets go.
+     */
+    @Test
+    fun encryptedPreUpdateSnapshotAbortsWhileWalCheckpointIsBusy() = runBlocking {
+        insertMarkerSession()
+        val dest = File(context.cacheDir, "backup-test-busy-snapshot.db")
+        dest.delete()
+
+        // Hold the read transaction on a *separate* connection to the same file:
+        // holding it on Room's own pooled connection would starve the snapshot's
+        // IO-thread checkpoint of a connection instead of exercising "busy".
+        val config = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(repository.databaseFile().absolutePath)
+            .callback(object : SupportSQLiteOpenHelper.Callback(SleepDatabase.SCHEMA_VERSION) {
+                override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                override fun onDowngrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            })
+            .build()
+        val holder = SupportOpenHelperFactory(keyManager.getOrCreatePassphrase()).create(config)
+        val readerDb = holder.writableDatabase
+        readerDb.beginTransactionNonExclusive()
+        try {
+            readerDb.query("SELECT COUNT(*) FROM sleep_sessions").use { it.moveToFirst() }
+            val written = repository.writeEncryptedPreUpdateSnapshot(dest)
+            assertThat(written).isFalse()
+            assertThat(dest.exists()).isFalse()
+        } finally {
+            readerDb.endTransaction()
+            holder.close()
+        }
+
+        assertThat(repository.writeEncryptedPreUpdateSnapshot(dest)).isTrue()
+        assertThat(markerRowsIn(dest)).isEqualTo(1)
+    }
+
     // ---- Full round trip ----
 
     @Test
