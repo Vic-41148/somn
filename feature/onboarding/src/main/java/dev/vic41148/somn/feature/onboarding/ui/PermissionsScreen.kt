@@ -182,13 +182,17 @@ fun PermissionsScreen(
             Spacer(modifier = Modifier.height(24.dp))
         }
 
-        Button(
-            onClick = onNext,
+        // Same end-aligned footer as every other onboarding step (Neurodivergent,
+        // BirthDate, ...): a full-width centred Continue read as a different screen.
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 24.dp)
+                .padding(bottom = 24.dp),
+            horizontalArrangement = Arrangement.End
         ) {
-            Text(stringResource(R.string.continue_action))
+            Button(onClick = onNext) {
+                Text(stringResource(R.string.continue_action))
+            }
         }
     }
 }
