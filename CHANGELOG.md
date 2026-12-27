@@ -8,6 +8,12 @@ the tag — keep section headers unique and tag-containing (for example
 ## Somn v0.2.6 — Sleep Chart hotfix — 2026-12-27
 
 - **Fixed blank Sleep Chart on phones.** The 24h/48h Sleep Chart canvas was missing a width constraint (`fillMaxWidth`), causing chart view to collapse to zero width while table view worked. Chart view now spans the full card width with top hour-axis labels (`00`–`00`) and anchors rows on the latest wake date so 24h mode also displays today's siesta and bedtime estimates.
+- **Fixed the session stage chart collapsing to a line.** The scrollable hypnogram on the session detail screen measured its viewport inside the horizontal scroll, collapsing the canvas; it now measures outside the scroll, with degenerate-constraint guards, so stages, hour labels and the audio strip render and scroll again.
+- **Accidental sub-minute taps no longer save fake nights.** Starting and immediately stopping (or a sonar calibration abort) used to complete a 0-minute session scoring ~30 that dragged down readiness and baselines; those rows are now discarded on every stop path, and pre-existing 0-minute rows are ignored by streaks, readiness and stage baselines.
+- **History stays navigable when a filter matches nothing.** Picking a session-type filter with zero nights hid the Trends, Circadian, Vitals and Reports buttons; they (and dock clearance) now always show, and the summary title names the active filter.
+- **Diary ratings fit, snooze length is adjustable, and Sonar can no longer run secretly.** All five diary quality chips now wrap on screen; each alarm gains a 5/9/10/15-minute snooze choice that the firing service honors; and while Sonar stays hidden until hardware calibration, tracking is forced to the accelerometer at every entry point instead of silently using a stored Sonar preference.
+- **Update banner sits in the page flow** instead of overlaying Home content, with release-note markdown stripped from its preview.
+- **Smaller chart and report fixes:** bounded trend axes stop at 100 (no phantom 150 gridline), the evening-anchored chart gains hour labels, sleep-debt day labels no longer wrap mid-date, deleting a night asks for confirmation first, the Year report label shows its start year, and missing Russian settings strings plus ADHD-cooldown dot semantics/step counter are filled in.
 
 ## Somn v0.2.5 — backup safety, adaptive staging, Health Connect 1.1.0 & Sleep Chart — 2026-12-27
 

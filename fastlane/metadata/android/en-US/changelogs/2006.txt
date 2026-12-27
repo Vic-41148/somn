@@ -2,3 +2,5 @@ What's new in v0.2.6:
 
 - Fixed the Sleep Chart (24h/48h raster) collapsing to zero width in chart view
 - Added hour axis labels along the top of the Sleep Chart and anchored rows on wake date so 24h mode shows today's siesta and bedtime predictions cleanly
+- Fixed the session stage chart collapsing to a line; accidental sub-minute sessions no longer pollute your stats
+- Diary ratings fit on screen; snooze length is adjustable per alarm
