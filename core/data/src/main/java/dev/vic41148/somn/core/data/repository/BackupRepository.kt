@@ -43,7 +43,11 @@ class BackupRepository @Inject constructor(
     private val alarmScheduler: AlarmScheduler,
     // Bound in core:notifications (which depends on this module, not the reverse);
     // the default keeps manually-constructed repositories in tests notifier-free.
-    private val backupFailureNotifier: BackupFailureNotifier = BackupFailureNotifier.NONE
+    private val backupFailureNotifier: BackupFailureNotifier = BackupFailureNotifier.NONE,
+    // Bound in the app module from SleepTrackingService state; the default never
+    // blocks, keeping manually-constructed repositories in tests working.
+    private val trackingActive: dev.vic41148.somn.core.data.backup.TrackingActivePredicate =
+        dev.vic41148.somn.core.data.backup.TrackingActivePredicate.NEVER
 ) {
     companion object {
         private const val TAG = "BackupRepository"
@@ -561,6 +565,12 @@ class BackupRepository @Inject constructor(
         passphrase: String?,
         safetyCopyDestinationUri: Uri?
     ): RestoreResult = withContext(Dispatchers.IO) {
+        // P1-4: never close Room while tracking may still write epochs/clips into it.
+        // Enforced here (not only in callers) so every restore entry point — settings,
+        // update-restore, future callers — is covered; nothing is touched on refusal.
+        if (trackingActive.isActive()) {
+            return@withContext RestoreResult.Failure(text(R.string.restore_blocked_tracking_active))
+        }
         val staging = File(context.cacheDir, "restore-${System.currentTimeMillis()}.db")
         var databaseClosed = false
         try {
@@ -817,26 +827,38 @@ class BackupRepository @Inject constructor(
      * the chosen backup folder, NAS, Health Connect, their own Downloads exports —
      * are deliberately untouched, and crash logs stay per PRIVACY.md.
      */
-    suspend fun deleteAppStorageBackupCopies() = withContext(Dispatchers.IO) {
-        runCatching { File(context.filesDir, "update_backups").deleteRecursively() }
-        runCatching { File(context.cacheDir, "pre_update").deleteRecursively() }
+    /**
+     * Returns false when any file/dir could not be deleted, so the wipe caller can
+     * warn honestly instead of reporting a clean deletion over leftover recordings
+     * or snapshots (P1-5). A path that does not exist counts as deleted.
+     */
+    suspend fun deleteAppStorageBackupCopies(): Boolean = withContext(Dispatchers.IO) {
+        var allDeleted = true
+        fun deleteTree(file: File) {
+            if (file.exists() && !file.deleteRecursively()) allDeleted = false
+        }
+        deleteTree(File(context.filesDir, "update_backups"))
+        deleteTree(File(context.cacheDir, "pre_update"))
         listOf("sleep_talk", "sleep_snore", "sleep_cough", "sleep_events").forEach { name ->
-            runCatching { File(context.filesDir, name).deleteRecursively() }
+            deleteTree(File(context.filesDir, name))
         }
         val stagingPrefixes = listOf(
             "backup-plain", "nas-db-plain", "pre-restore-plain", "restore-", "verify-",
             "nas-db-snapshot", "preupdate-", "somn-preupdate-", "somn-export-", "play_"
         )
         context.cacheDir.listFiles()?.forEach { file ->
-            if (stagingPrefixes.any { file.name.startsWith(it) }) {
-                runCatching { file.delete() }
+            if (stagingPrefixes.any { file.name.startsWith(it) } && !file.delete()) {
+                Log.w(TAG, "Wipe could not delete staging file ${file.name}")
+                allDeleted = false
             }
         }
-        deleteVisiblePreUpdateMirrors()
+        if (!deleteVisiblePreUpdateMirrors()) allDeleted = false
+        allDeleted
     }
 
     /** Deletes the visible-storage mirrors the update flow wrote (`somn-preupdate-*`). */
-    private fun deleteVisiblePreUpdateMirrors() {
+    private fun deleteVisiblePreUpdateMirrors(): Boolean {
+        var allDeleted = true
         try {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                 val uri = android.provider.MediaStore.Downloads.getContentUri(
@@ -854,24 +876,27 @@ class BackupRepository @Inject constructor(
                     while (cursor.moveToNext()) ids.add(cursor.getLong(0))
                 }
                 ids.forEach { id ->
-                    runCatching {
+                    val deleted = runCatching {
                         context.contentResolver.delete(
                             android.content.ContentUris.withAppendedId(uri, id), null, null
-                        )
-                    }
+                        ) > 0
+                    }.getOrDefault(false)
+                    if (!deleted) allDeleted = false
                 }
             } else {
                 val base = android.os.Environment.getExternalStoragePublicDirectory(
                     android.os.Environment.DIRECTORY_DOCUMENTS
-                ) ?: return
+                ) ?: return true
                 val dir = java.io.File(base, "Somn/update_backups")
                 dir.listFiles()
                     ?.filter { it.name.startsWith(dev.vic41148.somn.core.data.backup.PreUpdateBackupFiles.SNAPSHOT_PREFIX) }
-                    ?.forEach { file -> runCatching { file.delete() } }
+                    ?.forEach { file -> if (!file.delete()) allDeleted = false }
             }
         } catch (e: Exception) {
             Log.w(TAG, "Visible mirror sweep failed (${e.javaClass.simpleName})")
+            allDeleted = false
         }
+        return allDeleted
     }
 
     /** Resolves the real on-disk database path. */

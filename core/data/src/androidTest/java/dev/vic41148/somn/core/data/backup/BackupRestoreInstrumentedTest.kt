@@ -183,6 +183,33 @@ class BackupRestoreInstrumentedTest {
         assertThat(markerRowsIn(repository.databaseFile())).isEqualTo(1)
     }
 
+    /**
+     * P1-4: with tracking active, restoreDatabase itself refuses before staging
+     * anything — Room is never closed under a live writer, whichever entry point
+     * (settings, update-restore) initiated the restore.
+     */
+    @Test
+    fun restoreRefusesWhileTrackingIsActiveWithoutTouchingTheDatabase() = runBlocking {
+        insertMarkerSession()
+        val backup = writeEncryptedBackup()
+        val trackingRepository = BackupRepository(
+            context = context,
+            preferencesRepository = SomnPreferencesRepository(context, EncryptionUtils()),
+            database = database,
+            portableCrypto = portableCrypto,
+            keyManager = keyManager,
+            alarmScheduler = alarmScheduler,
+            trackingActive = dev.vic41148.somn.core.data.backup.TrackingActivePredicate { true }
+        )
+
+        val result = trackingRepository.restoreDatabase(Uri.fromFile(backup), passphrase)
+
+        assertThat(result).isInstanceOf(BackupRepository.RestoreResult.Failure::class.java)
+        assertThat((result as BackupRepository.RestoreResult.Failure).message)
+            .contains("Stop sleep tracking")
+        assertThat(markerRowsIn(repository.databaseFile())).isEqualTo(1)
+    }
+
     @Test
     fun restoreRejectsTheWrongPassphraseWithoutTouchingTheDatabase() = runBlocking {
         insertMarkerSession()

@@ -888,13 +888,25 @@ class SettingsViewModel @Inject constructor(
                         )
                     }
                 }
+                // P1-4: give the stop intent a bounded moment to actually reach IDLE
+                // before clearing tables under the still-running writer. The wait is
+                // capped so a wedged service cannot block the wipe forever.
+                var idleWaited = 0
+                while (dev.vic41148.somn.feature.tracking.service.SleepTrackingService.trackingState.value !=
+                    dev.vic41148.somn.feature.tracking.service.TrackingState.IDLE &&
+                    idleWaited < 20
+                ) {
+                    kotlinx.coroutines.delay(100)
+                    idleWaited++
+                }
                 // Run the entire wipe NonCancellable so deleting user_profile (which triggers
                 // NavHost to swap to onboarding and clear this ViewModelStore) cannot abort
                 // backup-file sweeping or preferencesRepository.clearAll() mid-flight (F-29).
+                var fullyDeleted = true
                 kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                     // Cancel armed alarms while their rows still exist (F-X5): AlarmManager
                     // PendingIntents are OS-held and survive a tables-only wipe.
-                    sleepRepository.cancelAllAlarms(alarmScheduler)
+                    if (!sleepRepository.cancelAllAlarms(alarmScheduler)) fullyDeleted = false
                     windDownScheduler.cancel()
                     // Tables first, files last (F-X1/X4): deleteAllData hops to IO itself,
                     // and the app-storage sweep runs only once the wipe has succeeded.
@@ -902,11 +914,16 @@ class SettingsViewModel @Inject constructor(
                     // cannot export a half-wiped database (or prune during the sweep).
                     backupRepository.withBackupLock {
                         sleepRepository.deleteAllData()
-                        backupRepository.deleteAppStorageBackupCopies()
+                        if (!backupRepository.deleteAppStorageBackupCopies()) fullyDeleted = false
                         preferencesRepository.clearAll()
                     }
                 }
-                "All data deleted"
+                if (fullyDeleted) {
+                    "All data deleted"
+                } else {
+                    "All data deleted, but some alarms or backup files could not be " +
+                        "removed from this device. Check Storage in system Settings."
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 "Failed to delete data: ${e.message}"
