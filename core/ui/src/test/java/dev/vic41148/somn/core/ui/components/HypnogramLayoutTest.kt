@@ -21,6 +21,19 @@ class HypnogramLayoutTest {
     }
 
     @Test
+    fun contentWidthFallsBackToEpochWidthOnDegenerateViewport() {
+        // Regression: measuring the viewport inside horizontalScroll yielded an
+        // infinite maxWidth, collapsing the canvas to ~0px on device. Degenerate
+        // viewports must fall back to the finite epoch-driven width, never
+        // Infinity/NaN/0.
+        assertEquals(3840f, hypnogramContentWidthDp(960, viewportWidthDp = Float.POSITIVE_INFINITY), 0.01f)
+        assertEquals(3840f, hypnogramContentWidthDp(960, viewportWidthDp = Float.NaN), 0.01f)
+        assertEquals(3840f, hypnogramContentWidthDp(960, viewportWidthDp = 0f), 0.01f)
+        assertEquals(160f, hypnogramContentWidthDp(40, viewportWidthDp = Float.POSITIVE_INFINITY), 0.01f)
+        assertTrue(hypnogramContentWidthDp(960, viewportWidthDp = Float.POSITIVE_INFINITY).isFinite())
+    }
+
+    @Test
     fun audioEventMapsToEpochIndex() {
         val start = 1_767_841_200_000L
         assertEquals(0, audioEventEpochIndex(start, start, epochCount = 960))

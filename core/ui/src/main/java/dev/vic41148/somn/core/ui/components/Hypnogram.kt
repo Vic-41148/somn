@@ -47,12 +47,22 @@ internal const val MIN_EPOCH_WIDTH_DP = 4f
 /** 4.10: audio-event marker strip height under the chart. */
 internal const val AUDIO_STRIP_HEIGHT_DP = 20f
 
-/** Scrollable content width: at least the viewport, at least 4dp per epoch. */
+/**
+ * Scrollable content width: at least the viewport, at least 4dp per epoch.
+ * Degenerate constraints (infinite/NaN/zero viewport, as produced when this is
+ * mistakenly measured inside a horizontal scroll) fall back to the epoch-driven
+ * width so the canvas can never collapse to Infinity/NaN/0.
+ */
 internal fun hypnogramContentWidthDp(
     epochCount: Int,
     viewportWidthDp: Float,
     minEpochWidthDp: Float = MIN_EPOCH_WIDTH_DP
-): Float = maxOf(viewportWidthDp, epochCount * minEpochWidthDp)
+): Float {
+    val viewport = viewportWidthDp.takeIf { it.isFinite() && it > 0f } ?: 0f
+    val epochWidth = (epochCount.coerceAtLeast(0) * minEpochWidthDp)
+        .takeIf { it.isFinite() && it > 0f } ?: 0f
+    return maxOf(viewport, epochWidth)
+}
 
 /** Epoch index an audio event starts in, null when it falls outside the chart. */
 internal fun audioEventEpochIndex(
@@ -195,13 +205,14 @@ fun Hypnogram(
                 }
         }
         Column(modifier = Modifier.weight(1f)) {
+            // BoxWithConstraints must sit OUTSIDE horizontalScroll: inside it,
+            // maxWidth is infinite, which collapsed the chart canvas to ~0 width.
             androidx.compose.foundation.layout.BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(scrollState)
+                modifier = Modifier.fillMaxWidth()
             ) {
                 val viewportWidthDp = maxWidth.value
                 val contentWidthDp = hypnogramContentWidthDp(stages.size, viewportWidthDp)
+                Column(modifier = Modifier.horizontalScroll(scrollState)) {
                 Column(modifier = Modifier.width(contentWidthDp.dp)) {
                     Canvas(
                         modifier = Modifier
@@ -272,6 +283,7 @@ fun Hypnogram(
                             }
                         }
                     }
+                }
                 }
             }
         }
