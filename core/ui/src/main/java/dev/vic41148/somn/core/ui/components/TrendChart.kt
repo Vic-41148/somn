@@ -77,6 +77,11 @@ internal fun trendAxisNiceRange(
     maxVal: Float,
     yMaxBound: Float?
 ): Triple<Float, Float, Float> {
+    // A NaN/infinite bound would poison span/step and crash at roundToInt() in
+    // the caller; fall back to a harmless unit axis instead.
+    if (!minVal.isFinite() || !maxVal.isFinite()) {
+        return Triple(0f, 3f, 1f)
+    }
     val span = (maxVal - minVal).coerceAtLeast(1f)
     val minY = if (minVal >= 0f) max(0f, minVal - span * 0.15f) else minVal - span * 0.15f
     val bound = yMaxBound?.takeIf { it.isFinite() && it >= maxVal }
@@ -136,7 +141,10 @@ fun TrendLineChart(
      */
     yMaxBound: Float? = null
 ) {
-    val allPoints = series.flatten()
+    // Non-finite values (malformed imports, bad math upstream) must never reach
+    // the axis math or the canvas; drop them before any min/max/roundToInt.
+    val finiteSeries = series.map { points -> points.filter { it.value.isFinite() } }
+    val allPoints = finiteSeries.flatten()
     if (allPoints.isEmpty()) return
 
     var showTable by remember { mutableStateOf(false) }
@@ -145,8 +153,8 @@ fun TrendLineChart(
         Column(modifier = modifier.fillMaxWidth()) {
             TableToggleRow(showTable = true, onToggle = { showTable = false })
             // Deltas run against the time-sorted series, same order as the rows.
-            val orderedValues = remember(series) {
-                series.flatten().sortedBy { it.timestampMillis }.map { it.value }
+            val orderedValues = remember(finiteSeries) {
+                finiteSeries.flatten().sortedBy { it.timestampMillis }.map { it.value }
             }
             tableEntries.forEachIndexed { index, (date, value) ->
                 Row(
@@ -201,7 +209,9 @@ fun TrendLineChart(
     // every animation frame (~42 times over the 700ms entrance). Re-sorting that often wastes
     // UI-thread work every frame, and the visible cause of dropped frames on this
     // screen for any real amount of trend data.
-    val sortedSeries = remember(series) { series.map { it.sortedBy { point -> point.timestampMillis } } }
+    val sortedSeries = remember(finiteSeries) {
+        finiteSeries.map { it.sortedBy { point -> point.timestampMillis } }
+    }
 
     val textMeasurer = rememberTextMeasurer()
     val axisColor = MaterialTheme.colorScheme.onSurfaceVariant
