@@ -213,7 +213,10 @@ class AlarmService : Service() {
                 if (snoozeCount >= maxSnoozeCount) {
                     _canSnooze.value = false
                 }
-                val snoozeMinutes = intent.getIntExtra("snooze_minutes", 9)
+                // The saved per-alarm snooze duration wins; the intent extra is
+                // only a fallback for episodes without a loaded alarm snapshot.
+                val snoozeMinutes = currentAlarmSnapshot?.snoozeDurationMinutes
+                    ?: intent.getIntExtra("snooze_minutes", 9)
                 val alarmIdForSnooze = currentAlarmId
                 serviceScope.launch(Dispatchers.IO) {
                     recordEvent(AlarmEventType.SNOOZED, "Snoozed for $snoozeMinutes min")

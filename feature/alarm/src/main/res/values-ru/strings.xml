@@ -8,6 +8,8 @@
  <string name="alarm_vibration">Вибрация</string>
  <string name="alarm_gradual_volume_off">Плавная громкость: выключена</string>
  <string name="alarm_gradual_volume_seconds">Плавная громкость: %1$d с</string>
+ <string name="alarm_snooze_duration">Длительность повтора сигнала</string>
+ <string name="alarm_snooze_minutes">%1$d мин</string>
  <string name="alarm_captcha_override">Задание для выключения</string>
  <string name="captcha_use_default">По умолчанию</string>
  <string name="captcha_math">Задача</string>

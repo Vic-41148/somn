@@ -49,6 +49,7 @@ fun AlarmEditScreen(
     var wakeWindow by rememberSaveable { mutableStateOf(30f) }
     var vibrationEnabled by rememberSaveable { mutableStateOf(true) }
     var gradualVolumeSeconds by rememberSaveable { mutableIntStateOf(60) }
+    var snoozeDurationMinutes by rememberSaveable { mutableIntStateOf(9) }
     var captchaTypeName by rememberSaveable { mutableStateOf(CaptchaType.NONE.name) }
     var showFullScreenPrompt by remember { mutableStateOf(false) }
     var isInitialized by rememberSaveable { mutableStateOf(false) }
@@ -132,6 +133,7 @@ fun AlarmEditScreen(
                     repeatDays = it.repeatDays
                     vibrationEnabled = it.vibrationEnabled
                     gradualVolumeSeconds = it.gradualVolumeSeconds
+                    snoozeDurationMinutes = it.snoozeDurationMinutes
                     captchaTypeName = it.captchaType.name
                     // The picker used to snapshot editingAlarm?.hour at first composition (null ->
                     // 7:00) and never sync, so editing an alarm always opened showing 7:00 AM.
@@ -385,6 +387,29 @@ fun AlarmEditScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             Text(
+                text = stringResource(R.string.alarm_snooze_duration),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.Start)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf(5, 9, 10, 15).forEach { minutes ->
+                    FilterChip(
+                        selected = snoozeDurationMinutes == minutes,
+                        onClick = { snoozeDurationMinutes = minutes },
+                        label = { Text(stringResource(R.string.alarm_snooze_minutes, minutes)) }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(
                 text = stringResource(R.string.alarm_captcha_override),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -438,6 +463,7 @@ fun AlarmEditScreen(
                                     wakeWindowMinutes = wakeWindow.toInt(),
                                     vibrationEnabled = vibrationEnabled,
                                     gradualVolumeSeconds = gradualVolumeSeconds,
+                                    snoozeDurationMinutes = snoozeDurationMinutes,
                                     captchaType = chosenCaptcha
                                 )
                             )
@@ -450,7 +476,8 @@ fun AlarmEditScreen(
                                 repeatDays = repeatDays,
                                 wakeWindowMinutes = wakeWindow.toInt(),
                                 vibrationEnabled = vibrationEnabled,
-                                gradualVolumeSeconds = gradualVolumeSeconds
+                                gradualVolumeSeconds = gradualVolumeSeconds,
+                                snoozeDurationMinutes = snoozeDurationMinutes
                             )
                         }
                         if (needsFullScreenIntentPrompt(
