@@ -5,6 +5,10 @@ Release for every `v*` tag using the section of this file whose header contains
 the tag — keep section headers unique and tag-containing (for example
 `## Somn v0.2.3 — ...`).
 
+## Somn v0.2.6 — Sleep Chart hotfix — 2026-12-27
+
+- **Fixed blank Sleep Chart on phones.** The 24h/48h Sleep Chart canvas was missing a width constraint (`fillMaxWidth`), causing chart view to collapse to zero width while table view worked. Chart view now spans the full card width with top hour-axis labels (`00`–`00`) and anchors rows on the latest wake date so 24h mode also displays today's siesta and bedtime estimates.
+
 ## Somn v0.2.5 — backup safety, adaptive staging, Health Connect 1.1.0 & Sleep Chart — 2026-12-27
 
 - **NAS sync no longer deletes your clips.** Uploading a recording to your server used to remove the copy on your phone, and the app cannot download it back, so the recording could no longer be played. Uploads are now backup copies only; clips are deleted only by the retention setting, as before. Clips already removed by earlier versions are not restored.

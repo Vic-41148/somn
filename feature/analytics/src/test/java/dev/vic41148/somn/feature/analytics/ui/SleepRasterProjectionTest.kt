@@ -194,4 +194,10 @@ class SleepRasterProjectionTest {
         assertEquals(1350f, bedtime.startMinute, 1f)
         assertEquals(1410f, bedtime.endMinute, 1f)
     }
+
+    @Test
+    fun axisLabelsMatch24hAnd48hSpans() {
+        assertEquals(listOf("00", "06", "12", "18", "00"), rasterAxisLabels(24))
+        assertEquals(listOf("00", "12", "00", "12", "00"), rasterAxisLabels(48))
+    }
 }
