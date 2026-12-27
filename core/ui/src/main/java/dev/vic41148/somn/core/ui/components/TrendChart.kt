@@ -42,6 +42,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -63,6 +64,38 @@ data class TrendBand(
     /** When set, the band spans the chart's full width at these plot values instead of an X-range. */
     val valueRange: ClosedFloatingPointRange<Float>? = null
 )
+
+/**
+ * Nice-numbered Y axis (min, max, step) for [TrendLineChart]: the padded data
+ * range snapped out to 1/2/5/10 steps so gridlines land on round values
+ * (90/80/70, not 90/81/71). When [yMaxBound] is set and covers the data
+ * (bounded metrics such as score/percentages at <= 100), the axis never
+ * extends past it, so no phantom 150 gridline appears above a 0..100 series.
+ */
+internal fun trendAxisNiceRange(
+    minVal: Float,
+    maxVal: Float,
+    yMaxBound: Float?
+): Triple<Float, Float, Float> {
+    val span = (maxVal - minVal).coerceAtLeast(1f)
+    val minY = if (minVal >= 0f) max(0f, minVal - span * 0.15f) else minVal - span * 0.15f
+    val bound = yMaxBound?.takeIf { it.isFinite() && it >= maxVal }
+    val maxY = min(maxVal + span * 0.15f, bound ?: Float.POSITIVE_INFINITY)
+
+    val rawStep = ((maxY - minY) / 3f).coerceAtLeast(0.0001f)
+    val magnitude = 10.0.pow(floor(log10(rawStep.toDouble()))).toFloat()
+    val norm = rawStep / magnitude
+    val step = when {
+        norm < 1.5f -> 1f
+        norm < 3.5f -> 2f
+        norm < 7.5f -> 5f
+        else -> 10f
+    } * magnitude
+    val niceMin = floor((minY / step).toDouble()).toFloat() * step
+    var niceMax = ceil((maxY / step).toDouble()).toFloat() * step
+    if (bound != null) niceMax = min(niceMax, bound)
+    return Triple(niceMin, niceMax, step)
+}
 
 /**
  * DATA-03: minimal multi-metric-capable trend line chart. Deliberately simple (no axis text
@@ -94,7 +127,14 @@ fun TrendLineChart(
      * Formats the vs-previous-night delta shown beside each table row (after
      * the first). Null hides the delta column.
      */
-    tableDeltaLabel: ((Float) -> String)? = null
+    tableDeltaLabel: ((Float) -> String)? = null,
+    /**
+     * Hard upper bound for bounded metrics (score/percentages are <= 100):
+     * the nice-number axis never extends past it, so a 0..100 series stops
+     * at 100 instead of inventing a 150 gridline. Ignored when the data
+     * itself exceeds the bound.
+     */
+    yMaxBound: Float? = null
 ) {
     val allPoints = series.flatten()
     if (allPoints.isEmpty()) return
@@ -144,23 +184,7 @@ fun TrendLineChart(
     val maxX = allPoints.maxOf { it.timestampMillis }
     val minVal = allPoints.minOf { it.value }
     val maxVal = allPoints.maxOf { it.value }
-    val span = (maxVal - minVal).coerceAtLeast(1f)
-    val minY = if (minVal >= 0f) max(0f, minVal - span * 0.15f) else minVal - span * 0.15f
-    val maxY = maxVal + span * 0.15f
-
-    // Nice-number the axis so gridlines land on round values (90/80/70, not
-    // 90/81/71): snap the padded range out to 1/2/5/10 steps.
-    val rawStep = ((maxY - minY) / 3f).coerceAtLeast(0.0001f)
-    val magnitude = 10.0.pow(floor(log10(rawStep.toDouble()))).toFloat()
-    val norm = rawStep / magnitude
-    val step = when {
-        norm < 1.5f -> 1f
-        norm < 3.5f -> 2f
-        norm < 7.5f -> 5f
-        else -> 10f
-    } * magnitude
-    val niceMin = floor((minY / step).toDouble()).toFloat() * step
-    val niceMax = ceil((maxY / step).toDouble()).toFloat() * step
+    val (niceMin, niceMax, step) = trendAxisNiceRange(minVal, maxVal, yMaxBound)
     val lineCount = ((niceMax - niceMin) / step).roundToInt().coerceIn(1, 12)
     val gridValues = List(lineCount + 1) { niceMin + it * step }
 
