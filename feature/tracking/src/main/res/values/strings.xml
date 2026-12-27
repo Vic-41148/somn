@@ -77,6 +77,7 @@
     <string name="sensor_test_mic_level">%1$.0f dB</string>
     <string name="sensor_test_mic_below">Below the tracking threshold</string>
     <string name="sensor_test_mic_above">Above the tracking threshold</string>
+    <string name="sensor_test_mic_permission_required">Microphone permission required to measure the level</string>
     <string name="sensor_test_sonar_title">Sonar eligibility (90-second probe)</string>
     <string name="sensor_test_sonar_body">Sonar emits a 19 kHz tone and listens for its echo. The probe calibrates for a minute, then measures the first 30-second epoch: a viable room can use contactless tracking, otherwise accelerometer mode is the reliable choice.</string>
     <string name="sensor_test_sonar_idle">Not run yet</string>
