@@ -384,6 +384,9 @@ fun SleepNavGraph(
                         navController.navigate("morning_review/$sessionId") {
                             popUpTo("tracking") { inclusive = true }
                         }
+                    },
+                    onTrackingDiscarded = {
+                        navController.popBackStack("tracking", inclusive = true)
                     }
                 )
             }

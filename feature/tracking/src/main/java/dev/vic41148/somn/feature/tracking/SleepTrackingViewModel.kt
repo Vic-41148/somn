@@ -364,6 +364,13 @@ class SleepTrackingViewModel @Inject constructor(
             oversleepThresholdMinutes = oversleepThresholdMinutes
         )
 
+        // Same accidental-tap guard as the user-stop path: a stale active row
+        // with <2 epochs measured nothing and must not complete as a night.
+        if (isDiscardableShortSession(epochs, partialSession)) {
+            sleepRepository.deleteSession(partialSession)
+            return
+        }
+
         val profile = userProfileRepository.getProfile()
         val cyclePhase = userProfileRepository.getCurrentCyclePhase()
         val score = calculateScore.scoreDetailsForSession(partialSession, profile, cyclePhase)
@@ -445,12 +452,14 @@ class SleepTrackingViewModel @Inject constructor(
 
     fun stopTracking(
         context: android.content.Context,
-        onStopped: ((Long?) -> Unit)? = null
+        onStopped: ((Long?) -> Unit)? = null,
+        onDiscarded: (() -> Unit)? = null
     ) {
         if (isStopping) return
         isStopping = true
         viewModelScope.launch {
             var completedSessionId: Long? = null
+            var wasDiscarded = false
             try {
                 // Keep finalization atomic across TrackingScreen pop / ViewModelStore clearance
                 // so SQLCipher completion, Health Connect sync, and NAS backup never abort mid-flight.
@@ -462,7 +471,6 @@ class SleepTrackingViewModel @Inject constructor(
                         ?: sleepRepository.getActiveSession())
                         ?.takeIf { !it.isCompleted }
                         ?: return@withContext
-                    completedSessionId = session.id
 
                     flushPendingFinalEpoch()
 
@@ -472,7 +480,7 @@ class SleepTrackingViewModel @Inject constructor(
                     val sessionAudioEvents = sleepRepository.getAudioEvents(session.id)
                     _audioEvents.value = sessionAudioEvents
 
-                    completeAndScore(
+                    val persisted = completeAndScore(
                         session = session,
                         epochs = epochs,
                         audioEvents = sessionAudioEvents,
@@ -480,12 +488,16 @@ class SleepTrackingViewModel @Inject constructor(
                         avgBrpm = SleepTrackingService.currentAvgBrpm.value,
                         isPartial = false
                     )
+                    // Accidental start/stop taps finalize to nothing: the row is
+                    // deleted inside completeAndScore, so there is no Morning
+                    // Review to navigate to.
+                    if (persisted) completedSessionId = session.id else wasDiscarded = true
                     AlarmEndedSessionStore.clear(appContext, session.id)
                 }
             } finally {
                 isStopping = false
             }
-            onStopped?.invoke(completedSessionId)
+            if (wasDiscarded) onDiscarded?.invoke() else onStopped?.invoke(completedSessionId)
         }
     }
 
@@ -502,7 +514,7 @@ class SleepTrackingViewModel @Inject constructor(
         endTimeMillis: Long,
         avgBrpm: Float?,
         isPartial: Boolean
-    ) {
+    ): Boolean {
         val (targetSleepMinutes, oversleepThresholdMinutes) = loadOversleepInputs()
         val placement = runCatching { preferencesRepository.phonePlacement.first() }
             .getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
@@ -533,6 +545,13 @@ class SleepTrackingViewModel @Inject constructor(
             oversleepThresholdMinutes = oversleepThresholdMinutes
         )
 
+        // Accidental start/stop taps measure nothing: delete the abandoned row
+        // instead of completing a 0-minute session that would poison baselines.
+        if (isDiscardableShortSession(finalizedEpochs, completedSession)) {
+            sleepRepository.deleteSession(completedSession)
+            return false
+        }
+
         val profile = userProfileRepository.getProfile()
         val cyclePhase = userProfileRepository.getCurrentCyclePhase()
         val score = calculateScore.scoreDetailsForSession(completedSession, profile, cyclePhase)
@@ -554,6 +573,7 @@ class SleepTrackingViewModel @Inject constructor(
         } catch (e: Exception) {
             android.util.Log.e("SleepTrackingViewModel", "Failed to enqueue NAS sync", e)
         }
+        return true
     }
 
     /**
@@ -611,6 +631,9 @@ class SleepTrackingViewModel @Inject constructor(
      * creation (a relaunch mid-flow previously showed a stale session from a previous night).
      */
     fun observeSession(sessionId: Long): Flow<SleepSession?> = sleepRepository.observeSession(sessionId)
+
+    /** True while the row still exists; discarded short sessions are deleted at stop. */
+    suspend fun hasSession(sessionId: Long): Boolean = sleepRepository.getSession(sessionId) != null
 
     /**
      * Loads the detail state for the given session: score explanation, epochs, audio events.

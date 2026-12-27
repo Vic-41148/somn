@@ -136,7 +136,9 @@ fun assessReadiness(
     val russian = locale.language == "ru"
     val cutoff = nowMillis - WINDOW_DAYS * 24 * 60 * 60 * 1000L
     val window = sessions.filter {
-        it.isCompleted && it.startTimeMillis >= cutoff &&
+        // Zero-duration rows from accidental start/stop taps are not nights and
+        // must not drag readiness or inflate the calibrated-nights count.
+        it.isCompleted && it.sleepDurationMinutes > 0 && it.startTimeMillis >= cutoff &&
             (excludeSinceMillis == null || it.startTimeMillis < excludeSinceMillis)
     }.sortedBy { it.startTimeMillis }
     if (window.isEmpty()) return null
