@@ -3,6 +3,6 @@ What's new in v0.2.6:
 - Fixed Sleep Chart collapsing to zero width; hour labels added
 - Fixed stage chart collapsing to a line; sub-minute taps no longer pollute stats
 - Alarm edits survive rotation; landscape Save stays reachable
-- Diary ratings fit; crash-safe diary stop; per-alarm snooze length
-- Wind-down card shows and hides at the right hour without reopening Home
-- Sensor test shows mic state; CSV export confirms save; fewer chart crashes
+- Diary stop survives app kill; per-alarm snooze length
+- Loosely typed recovery keys now adopt canonically, so written keys always open later backups
+- Backup/NAS hardening: atomic DB key, verified uploads, honest wipe & restore errors
