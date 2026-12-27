@@ -478,7 +478,7 @@ private fun SummaryCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            SummaryMiniStat(value = "${summary.nights}", label = stringResource(R.string.nights))
+            SummaryMiniStat(value = "${summary.nights}", label = nightsWordLabel(summary.nights))
             if (showScores) {
                 SummaryMiniStat(value = "${summary.streakNights}", label = stringResource(R.string.night_streak))
                 SummaryMiniStat(value = "${summary.bestScore}", label = stringResource(R.string.best_score))

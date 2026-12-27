@@ -18,7 +18,9 @@
     <string name="tracking_home_verdict_steady">Сил на обычные дела хватит. Самые тяжёлые нагрузки лучше отложить.</string>
     <string name="tracking_home_verdict_rest">Поберегите силы. Сегодня лучше отдохнуть.</string>
     <string name="tracking_home_rest_mode">Включён режим восстановления. Записи в этом режиме не влияют на расчёт.</string>
-    <string name="tracking_home_baseline_pending">Калибровка нормы: %1$d из 3 ночей</string>
+    <string name="tracking_home_baseline_pending_one">Калибровка нормы: %1$d из 3 ночей</string>
+    <string name="tracking_home_baseline_pending_few">Калибровка нормы: %1$d из 3 ночей</string>
+    <string name="tracking_home_baseline_pending_other">Калибровка нормы: %1$d из 3 ночей</string>
     <string name="tracking_home_baseline_done">В расчёте нормы: %1$d</string>
     <string name="tracking_home_debt_more">Сон за 14 дней и план восстановления →</string>
     <string name="tracking_home_debt_none">Нет дефицита</string>
@@ -58,7 +60,9 @@
     <string name="tracking_home_next_alarm_cd">Следующий будильник</string>
     <string name="tracking_home_set_alarm">Установить будильник</string>
     <string name="tracking_home_weekly_rhythm">Недельный ритм</string>
-    <string name="tracking_home_nights">Ночи</string>
+    <string name="tracking_home_night_label_one">Ночь</string>
+    <string name="tracking_home_night_label_few">Ночи</string>
+    <string name="tracking_home_night_label_other">Ночей</string>
     <string name="tracking_home_morning_ready">Готовность утром</string>
     <string name="tracking_home_readiness_ready">Высокая готовность</string>
     <string name="tracking_home_readiness_steady">Обычная готовность</string>

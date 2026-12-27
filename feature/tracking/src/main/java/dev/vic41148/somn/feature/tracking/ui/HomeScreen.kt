@@ -1061,6 +1061,40 @@ private fun DiaryMorningForm(
     }
 }
 
+/** Label-only night word (EN 1/few-other, RU 1/few/other) for the x/7 ring caption. */
+@Composable
+private fun nightsRingLabel(count: Int): String {
+    val isRu = LocalConfiguration.current.locales[0]?.language == "ru"
+    val res = if (!isRu) {
+        if (count == 1) R.string.tracking_home_night_label_one
+        else R.string.tracking_home_night_label_other
+    } else {
+        when {
+            count % 10 == 1 && count % 100 != 11 -> R.string.tracking_home_night_label_one
+            count % 10 in 2..4 && count % 100 !in 12..14 -> R.string.tracking_home_night_label_few
+            else -> R.string.tracking_home_night_label_other
+        }
+    }
+    return stringResource(res)
+}
+
+/** Baseline-pending line with the night count pluralised for the current locale. */
+@Composable
+private fun baselinePendingLabel(count: Int): String {
+    val isRu = LocalConfiguration.current.locales[0]?.language == "ru"
+    val res = if (!isRu) {
+        if (count == 1) R.string.tracking_home_baseline_pending_one
+        else R.string.tracking_home_baseline_pending_other
+    } else {
+        when {
+            count % 10 == 1 && count % 100 != 11 -> R.string.tracking_home_baseline_pending_one
+            count % 10 in 2..4 && count % 100 !in 12..14 -> R.string.tracking_home_baseline_pending_few
+            else -> R.string.tracking_home_baseline_pending_other
+        }
+    }
+    return stringResource(res, count)
+}
+
 @Composable
 private fun WeeklyRhythmCard(
     days: List<Pair<java.time.LocalDate, SleepSession?>>,
@@ -1076,7 +1110,7 @@ private fun WeeklyRhythmCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             StatRing(
-                label = stringResource(R.string.tracking_home_nights),
+                label = nightsRingLabel(logged),
                 value = "$logged/7",
                 fraction = (logged / 7f).coerceIn(0f, 1f),
                 color = MaterialTheme.colorScheme.primary,
@@ -1227,7 +1261,7 @@ private fun MorningReadyCard(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = stringResource(R.string.tracking_home_baseline_pending, readiness.nightsUsed),
+                        text = baselinePendingLabel(readiness.nightsUsed),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

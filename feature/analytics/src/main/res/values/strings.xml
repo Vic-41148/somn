@@ -168,6 +168,9 @@
     <string name="analytics_nights_one">%1$d night</string>
     <string name="analytics_nights_few">%1$d nights</string>
     <string name="analytics_nights_other">%1$d nights</string>
+    <string name="analytics_night_word_one">Night</string>
+    <string name="analytics_night_word_few">Nights</string>
+    <string name="analytics_night_word_other">Nights</string>
     <string name="session_type_main">Main Sleep</string>
     <string name="session_type_nap">Nap</string>
     <string name="session_type_commute">Commute</string>
