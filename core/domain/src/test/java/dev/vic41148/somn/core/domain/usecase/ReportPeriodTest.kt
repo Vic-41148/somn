@@ -139,6 +139,20 @@ class ReportPeriodTest {
     }
 
     @Test
+    fun `period label includes start year only across calendar years`() {
+        fun millis(date: LocalDate) = date.atStartOfDay(zone).toInstant().toEpochMilli()
+
+        // Same-year range keeps the compact form.
+        assertThat(
+            formatPeriodLabel(millis(LocalDate.of(2026, 11, 27)), millis(LocalDate.of(2026, 12, 27)), java.util.Locale.US)
+        ).isEqualTo("27 Nov – 27 Dec 2026")
+        // Cross-year range must not read as a single day.
+        assertThat(
+            formatPeriodLabel(millis(LocalDate.of(2025, 12, 27)), millis(LocalDate.of(2026, 12, 27)), java.util.Locale.US)
+        ).isEqualTo("27 Dec 2025 – 27 Dec 2026")
+    }
+
+    @Test
     fun `pdf without scores keeps raw sleep numbers only`() {
         val sessions = listOf(sessionDaysAgo(1, score = 80), sessionDaysAgo(2, score = 60))
         val report = buildPeriodReport(sessions, ReportWindow.WEEK)
