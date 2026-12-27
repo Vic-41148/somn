@@ -143,14 +143,17 @@ class UpdateRestoreViewModel @Inject constructor(
                 is BackupRepository.RestoreResult.SuccessRestartRequired -> {
                     hapticsManager.backgroundComplete()
                     _needsPassphrase.value = false
-                    // RV-M5: adopt a key the user entered for this restore (when it
-                    // differs from the stored one) BEFORE showing the result, so the
-                    // restart it demands can never strand future backups in plaintext.
+                    // RV-M5: adopt the key that opened this restore (when it differs from
+                    // the stored one) BEFORE showing the result, so the restart it
+                    // demands can never strand future backups in plaintext. Persist the
+                    // resolved winning form, not the raw typed variant: a normalized
+                    // match must store the canonical key the user holds on paper.
+                    val resolvedPassphrase = result.resolvedPassphrase
                     if (encrypted && result.usedPassphrase &&
-                        !enteredPassphrase.isNullOrBlank() &&
-                        enteredPassphrase != preferencesRepository.getBackupPassphrase()
+                        !resolvedPassphrase.isNullOrBlank() &&
+                        resolvedPassphrase != preferencesRepository.getBackupPassphrase()
                     ) {
-                        preferencesRepository.updateBackupPassphrase(enteredPassphrase)
+                        preferencesRepository.updateBackupPassphrase(resolvedPassphrase)
                     }
                     // RV-M3: the offer file may be deleted only after a verified
                     // successful restore — never on failure or decline.

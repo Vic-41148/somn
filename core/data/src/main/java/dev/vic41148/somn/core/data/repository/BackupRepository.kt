@@ -82,7 +82,14 @@ class BackupRepository @Inject constructor(
          */
         data class SuccessRestartRequired(
             val preRestoreSnapshot: String? = null,
-            val usedPassphrase: Boolean = false
+            val usedPassphrase: Boolean = false,
+            /**
+             * The exact passphrase form that opened the envelope: the raw input when it
+             * matched byte-for-byte, else its normalized recovery-key form. Adoption must
+             * persist this — never the raw hand-typed variant — or backups written later
+             * would be encrypted behind a key the user's written record cannot open.
+             */
+            val resolvedPassphrase: String? = null
         ) : RestoreResult
 
         /**
@@ -452,20 +459,22 @@ class BackupRepository @Inject constructor(
     }
 
     /**
-     * True when [passphrase] opens the encrypted backup at [backupUri] and the payload
-     * is a valid Somn database. Used to verify an existing recovery key the user typed
-     * (F-R1) before adopting it, so a typo cannot silently become the active key and
-     * lock every future backup behind a key nobody holds. Nothing is changed on disk.
+     * The exact passphrase form that opens the encrypted backup at [backupUri] (raw input
+     * or its normalized recovery-key form), or null when none does. Used to verify an
+     * existing recovery key the user typed (F-R1) before adopting it, so a typo cannot
+     * silently become the active key and lock every future backup behind a key nobody
+     * holds — and so adoption persists the form that actually unlocked the envelope.
+     * Nothing is changed on disk.
      */
-    suspend fun verifyPassphraseAgainstBackup(backupUri: Uri, passphrase: String): Boolean =
+    suspend fun verifyPassphraseAgainstBackup(backupUri: Uri, passphrase: String): String? =
         withContext(Dispatchers.IO) {
-            if (passphrase.isBlank()) return@withContext false
+            if (passphrase.isBlank()) return@withContext null
             val staging = File(context.cacheDir, "verify-${System.currentTimeMillis()}.db")
             try {
                 val resolver = context.contentResolver
                 val declaredSize = resolver.query(backupUri, arrayOf(OpenableColumns.SIZE), null, null, null)
                     ?.use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else -1L } ?: -1L
-                if (declaredSize > MAX_RESTORE_BYTES) return@withContext false
+                if (declaredSize > MAX_RESTORE_BYTES) return@withContext null
 
                 val prefix = resolver.openInputStream(backupUri)?.use { input ->
                     ByteArray(8).also { buffer ->
@@ -476,8 +485,8 @@ class BackupRepository @Inject constructor(
                             offset += read
                         }
                     }
-                } ?: return@withContext false
-                if (!portableCrypto.isPortableEnvelope(prefix)) return@withContext false
+                } ?: return@withContext null
+                if (!portableCrypto.isPortableEnvelope(prefix)) return@withContext null
 
                 // Hand-typed keys may differ in case, dashes, padding, or confusable
                 // letters, so try the exact input first, then the normalized form.
@@ -498,15 +507,15 @@ class BackupRepository @Inject constructor(
                         continue
                     }
                     if (looksLikeSqlite(staging) && keyManager.passesIntegrityCheck(staging, null)) {
-                        return@withContext true
+                        return@withContext candidate
                     }
                 }
-                false
+                null
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Recovery key verification failed (${e.javaClass.simpleName})")
-                false
+                null
             } finally {
                 staging.delete()
             }
@@ -563,6 +572,9 @@ class BackupRepository @Inject constructor(
                 return@withContext RestoreResult.Failure(text(R.string.backup_passphrase_required))
             }
 
+            // The candidate form that actually opened the envelope (raw or normalized);
+            // adoption and the safety copy must use it, never the raw typed variant.
+            var winningPassphrase: String? = null
             if (encrypted) {
                 // Hand-typed keys may differ in case, dashes, padding, or confusable
                 // letters, so try the exact input first, then the normalized form.
@@ -581,6 +593,7 @@ class BackupRepository @Inject constructor(
                             text(R.string.backup_file_open_failed)
                         )
                         decrypted = true
+                        winningPassphrase = candidate
                         break
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
@@ -654,7 +667,9 @@ class BackupRepository @Inject constructor(
             // The safety copy is mandatory when there is data: ask for a destination or abort
             // before closing or replacing anything (F-R2).
             val preRestoreSnapshot = when (
-                val outcome = writePreRestoreSnapshot(safetyCopyDestinationUri, passphrase)
+                val outcome = writePreRestoreSnapshot(
+                    safetyCopyDestinationUri, winningPassphrase ?: passphrase
+                )
             ) {
                 is PreRestoreOutcome.Written -> outcome.location
                 PreRestoreOutcome.SkippedNoData -> null
@@ -697,7 +712,8 @@ class BackupRepository @Inject constructor(
             Log.i(TAG, "Database restored (pre-restore snapshot: ${preRestoreSnapshot ?: "none"})")
             RestoreResult.SuccessRestartRequired(
                 preRestoreSnapshot,
-                usedPassphrase = encrypted && !passphrase.isNullOrBlank()
+                usedPassphrase = encrypted && !passphrase.isNullOrBlank(),
+                resolvedPassphrase = winningPassphrase
             )
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

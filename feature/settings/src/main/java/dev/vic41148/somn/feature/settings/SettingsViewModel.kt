@@ -1033,9 +1033,12 @@ class SettingsViewModel @Inject constructor(
     fun adoptExistingRecoveryKey(backupUri: android.net.Uri, passphrase: String) {
         viewModelScope.launch {
             _exportStatus.value = "Verifying recovery key..."
-            val verified = backupRepository.verifyPassphraseAgainstBackup(backupUri, passphrase)
-            if (verified) {
-                preferencesRepository.updateBackupPassphrase(passphrase)
+            // Persist the exact form that opened the envelope (normalized when the typed
+            // variant only matched after normalization), never the raw typed text: later
+            // backups must stay openable with the canonical written key.
+            val winning = backupRepository.verifyPassphraseAgainstBackup(backupUri, passphrase)
+            if (winning != null) {
+                preferencesRepository.updateBackupPassphrase(winning)
                 _exportStatus.value = "Recovery key saved"
             } else {
                 _exportStatus.value = "That key does not open the selected backup"
@@ -1113,13 +1116,16 @@ class SettingsViewModel @Inject constructor(
                 is BackupRepository.RestoreResult.SuccessRestartRequired -> {
                     pendingRestoreRetry.clear()
                     _needsSafetyCopyDestination.value = false
+                    // Adopt the resolved form that opened the envelope, not the raw typed
+                    // variant: future backups must open with the canonical written key.
+                    val adoptKey = result.resolvedPassphrase ?: passphrase
                     if (shouldOfferAdoptedRestoreKey(
                             result.usedPassphrase,
-                            passphrase,
+                            adoptKey,
                             preferencesRepository.getBackupPassphrase()
                         )
                     ) {
-                        _adoptRestoreKeyOffer.value = passphrase
+                        _adoptRestoreKeyOffer.value = adoptKey
                     }
                     _exportStatus.value = buildString {
                         append("Restore complete. Restart Somn to load it.")

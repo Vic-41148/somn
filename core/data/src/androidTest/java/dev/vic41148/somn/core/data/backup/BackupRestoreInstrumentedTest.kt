@@ -291,15 +291,62 @@ class BackupRestoreInstrumentedTest {
             portableCrypto.deriveKek(passphrase.toCharArray())
         )
 
-        assertThat(repository.verifyPassphraseAgainstBackup(Uri.fromFile(envelope), passphrase)).isTrue()
+        // P0-1: verification returns the exact candidate that opened the envelope.
+        assertThat(repository.verifyPassphraseAgainstBackup(Uri.fromFile(envelope), passphrase))
+            .isEqualTo(passphrase)
         assertThat(
             repository.verifyPassphraseAgainstBackup(Uri.fromFile(envelope), "NOT-THE-PASSPHRASE")
-        ).isFalse()
+        ).isNull()
 
         // A plaintext backup cannot verify any key: it was never encrypted with one.
         val plain = File(context.cacheDir, "backup-test-verify-plain.db")
         keyManager.exportDecryptedCopy(database.openHelper.writableDatabase, plain)
-        assertThat(repository.verifyPassphraseAgainstBackup(Uri.fromFile(plain), passphrase)).isFalse()
+        assertThat(repository.verifyPassphraseAgainstBackup(Uri.fromFile(plain), passphrase)).isNull()
+    }
+
+    /**
+     * P0-1 regression: restoring with a hand-typed variant (lowercase, dashless,
+     * O-for-0/I-for-1, spaced) must resolve to the canonical key, and a backup
+     * written under that resolved key must open with the canonical written key —
+     * never only with the variant text.
+     */
+    @Test
+    fun variantRestoreResolvesCanonicalKeySoNewBackupsOpenWithIt() = runBlocking {
+        insertMarkerSession()
+        val canonical = "WVAH-MN52-HDXD-XQ41-6G3R-6015-NTPV-CQEK"
+        val variant = canonical.lowercase().replace("-", "")
+            .replace("0", "o").replace("1", "i")
+            .chunked(4).joinToString(" ") + " "
+        val envelope = File(context.cacheDir, "backup-test-variant.enc")
+        repository.writeEncryptedDatabaseSnapshot(
+            envelope,
+            portableCrypto.deriveKek(canonical.toCharArray())
+        )
+
+        // Verification against the variant resolves to the canonical form.
+        assertThat(repository.verifyPassphraseAgainstBackup(Uri.fromFile(envelope), variant))
+            .isEqualTo(canonical)
+
+        // Empty the live DB so the safety copy is skipped, as in the round-trip test.
+        database.clearAllTables()
+        repository.checkpointWal()
+
+        val result = repository.restoreDatabase(Uri.fromFile(envelope), variant)
+        val success = result as BackupRepository.RestoreResult.SuccessRestartRequired
+        assertThat(success.resolvedPassphrase).isEqualTo(canonical)
+        assertThat(markerRowsIn(repository.databaseFile())).isEqualTo(1)
+
+        // A backup written under the resolved (adopted) key opens with the canonical key.
+        val envelope2 = File(context.cacheDir, "backup-test-variant2.enc")
+        repository.writeEncryptedDatabaseSnapshot(
+            envelope2,
+            portableCrypto.deriveKek(success.resolvedPassphrase!!.toCharArray())
+        )
+        assertThat(repository.verifyPassphraseAgainstBackup(Uri.fromFile(envelope2), canonical))
+            .isEqualTo(canonical)
+        // And the variant still resolves to canonical against the new backup.
+        assertThat(repository.verifyPassphraseAgainstBackup(Uri.fromFile(envelope2), variant))
+            .isEqualTo(canonical)
     }
 
     // ---- Safety-copy destination and schema version (F-R2, F-R3) ----
