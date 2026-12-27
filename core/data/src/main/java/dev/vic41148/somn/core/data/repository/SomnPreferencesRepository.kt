@@ -204,12 +204,18 @@ class SomnPreferencesRepository @Inject constructor(
                 throw exception
             }
         }.map { preferences ->
-            try {
-                dev.vic41148.somn.core.domain.model.TrackingMode.valueOf(
-                    preferences[PreferencesKeys.TRACKING_MODE] ?: "ACCELEROMETER"
-                )
-            } catch (e: Exception) {
+            // F-30: Sonar UI is disabled until hardware calibration, so a stored
+            // SONAR preference (older builds) must never take effect silently.
+            if (!dev.vic41148.somn.core.domain.model.SONAR_FEATURE_ENABLED) {
                 dev.vic41148.somn.core.domain.model.TrackingMode.ACCELEROMETER
+            } else {
+                try {
+                    dev.vic41148.somn.core.domain.model.TrackingMode.valueOf(
+                        preferences[PreferencesKeys.TRACKING_MODE] ?: "ACCELEROMETER"
+                    )
+                } catch (e: Exception) {
+                    dev.vic41148.somn.core.domain.model.TrackingMode.ACCELEROMETER
+                }
             }
         }
 
@@ -258,8 +264,15 @@ class SomnPreferencesRepository @Inject constructor(
         }
 
     suspend fun updateTrackingMode(mode: dev.vic41148.somn.core.domain.model.TrackingMode) {
+        // F-30: while the Sonar feature is disabled, writes coerce to accelerometer
+        // so no caller can re-enable it behind the hidden Settings picker.
+        val effective = if (dev.vic41148.somn.core.domain.model.SONAR_FEATURE_ENABLED) {
+            mode
+        } else {
+            dev.vic41148.somn.core.domain.model.TrackingMode.ACCELEROMETER
+        }
         context.dataStore.edit { preferences ->
-            preferences[PreferencesKeys.TRACKING_MODE] = mode.name
+            preferences[PreferencesKeys.TRACKING_MODE] = effective.name
         }
     }
 

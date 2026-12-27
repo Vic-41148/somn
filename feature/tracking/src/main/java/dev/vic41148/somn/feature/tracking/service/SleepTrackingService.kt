@@ -1277,7 +1277,11 @@ internal fun effectiveTrackingMode(
     requested: TrackingMode,
     recordAudioGranted: Boolean
 ): TrackingMode =
-    if (requested == TrackingMode.SONAR && !recordAudioGranted) {
+    // F-30: Sonar UI is disabled until hardware calibration; never run it
+    // secretly behind an Accelerometer-labelled Settings screen.
+    if (!dev.vic41148.somn.core.domain.model.SONAR_FEATURE_ENABLED) {
+        TrackingMode.ACCELEROMETER
+    } else if (requested == TrackingMode.SONAR && !recordAudioGranted) {
         TrackingMode.ACCELEROMETER
     } else {
         requested
