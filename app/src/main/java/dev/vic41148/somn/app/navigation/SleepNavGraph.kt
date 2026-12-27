@@ -13,7 +13,9 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
@@ -281,7 +283,22 @@ fun SleepNavGraph(
             // ---- Main tabs ----
 
             composable(Screen.Home.route) {
-                Box {
+                Column {
+                    // In-flow banner: it takes layout space above Home instead of
+                    // overlaying and clipping the Session Type row underneath it.
+                    updateIntegrations.forEach {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                        ) {
+                            it.HomeBanner(
+                                onOpenUpdates = { navController.navigate("updates") },
+                                onGoToBackup = { navController.navigate("data_export") }
+                            )
+                        }
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
                     HomeScreen(
                         onNavigateToTracking = {
                             navController.navigate("tracking") {
@@ -302,13 +319,6 @@ fun SleepNavGraph(
                         // could not reliably return to Home.
                         onNavigateToAlarms = { navController.navigateToTab(Screen.Alarms) }
                     )
-                    // In-app update banner (standalone channel only). Rendered as an overlay so the
-                    // store channel, whose integration is a no-op composable, draws nothing here.
-                    updateIntegrations.forEach {
-                        it.HomeBanner(
-                            onOpenUpdates = { navController.navigate("updates") },
-                            onGoToBackup = { navController.navigate("data_export") }
-                        )
                     }
                 }
             }
