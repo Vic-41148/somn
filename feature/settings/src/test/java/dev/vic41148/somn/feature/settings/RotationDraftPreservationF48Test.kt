@@ -22,8 +22,8 @@ class RotationDraftPreservationF48Test {
         val alarmEdit = File(root, "feature/alarm/src/main/java/dev/vic41148/somn/feature/alarm/ui/AlarmEditScreen.kt").readText()
         assertTrue(alarmEdit.contains("var repeatDays by rememberSaveable"))
         assertTrue(alarmEdit.contains("var isInitialized by rememberSaveable"))
-        assertTrue(alarmEdit.contains("var savedHour by rememberSaveable"))
-        assertTrue(alarmEdit.contains("var savedMinute by rememberSaveable"))
+        assertTrue(alarmEdit.contains("var hour by rememberSaveable(alarmId)"))
+        assertTrue(alarmEdit.contains("var minute by rememberSaveable(alarmId)"))
 
         val dailyLog = File(root, "feature/habits/src/main/java/dev/vic41148/somn/feature/habits/ui/DailyLogScreen.kt").readText()
         assertTrue(dailyLog.contains("var expanded by rememberSaveable"))

@@ -678,7 +678,17 @@ class SettingsViewModel @Inject constructor(
 
     fun updateAdhdMode(enabled: Boolean) {
         _settings.value = _settings.value.copy(adhdMode = enabled)
-        saveProfileTransform { it.copy(neurodivergentProfile = it.neurodivergentProfile.copy(adhdMode = enabled)) }
+        // Keep medicationTracking aligned with adhdMode (the onboarding rule):
+        // flipping ADHD off in Settings must not orphan the Medication card via a
+        // stale medicationTracking=true left over from onboarding.
+        saveProfileTransform {
+            it.copy(
+                neurodivergentProfile = it.neurodivergentProfile.copy(
+                    adhdMode = enabled,
+                    medicationTracking = enabled
+                )
+            )
+        }
     }
 
     fun updateAsdMode(enabled: Boolean) {
