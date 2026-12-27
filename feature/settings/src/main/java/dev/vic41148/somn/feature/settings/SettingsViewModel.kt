@@ -208,6 +208,14 @@ class SettingsViewModel @Inject constructor(
     val needsSafetyCopyDestination: StateFlow<Boolean> =
         _needsSafetyCopyDestination.asStateFlow()
 
+    /**
+     * P2-19: the last restore failure reason, shown persistently on the backup
+     * screen until the next attempt or a success. The transient export-status
+     * snackbar alone left users staring at a closed dialog with no reason.
+     */
+    private val _lastRestoreError = MutableStateFlow<String?>(null)
+    val lastRestoreError: StateFlow<String?> = _lastRestoreError.asStateFlow()
+
     // Declared before the init block on purpose: init launches ~30 collectors that write
     // this, and on a cold entry (main thread busy verifying classes) a fast resume can
     // win the race against the rest of construction, a later declaration NPEs under R8.
@@ -1115,6 +1123,7 @@ class SettingsViewModel @Inject constructor(
         context: Context? = null
     ) {
         viewModelScope.launch {
+            _lastRestoreError.value = null
             // 1.10: never close Room while tracking may still write epochs into it.
             // Refuse with a localized message (English fallback without a context);
             // the live database and the pending retry stay untouched.
@@ -1122,8 +1131,10 @@ class SettingsViewModel @Inject constructor(
                     dev.vic41148.somn.feature.tracking.service.SleepTrackingService.trackingState.value
                 )
             ) {
-                _exportStatus.value = context?.getString(R.string.restore_blocked_tracking_active)
+                val message = context?.getString(R.string.restore_blocked_tracking_active)
                     ?: "Stop sleep tracking before restoring a backup."
+                _exportStatus.value = message
+                _lastRestoreError.value = message
                 return@launch
             }
             _exportStatus.value = "Restoring..."
@@ -1165,6 +1176,7 @@ class SettingsViewModel @Inject constructor(
                     pendingRestoreRetry.clear()
                     _needsSafetyCopyDestination.value = false
                     _exportStatus.value = "Restore failed: ${result.message}"
+                    _lastRestoreError.value = result.message
                     if (restoreRequiresRestart(result)) {
                         _restartRequired.value = true
                     }

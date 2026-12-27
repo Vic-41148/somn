@@ -148,22 +148,29 @@ class UpdateRestoreViewModel @Inject constructor(
                     // demands can never strand future backups in plaintext. Persist the
                     // resolved winning form, not the raw typed variant: a normalized
                     // match must store the canonical key the user holds on paper.
-                    val resolvedPassphrase = result.resolvedPassphrase
-                    if (encrypted && result.usedPassphrase &&
-                        !resolvedPassphrase.isNullOrBlank() &&
-                        resolvedPassphrase != preferencesRepository.getBackupPassphrase()
-                    ) {
-                        preferencesRepository.updateBackupPassphrase(resolvedPassphrase)
+                    // P2-16: the database is already swapped — every side effect below
+                    // is best-effort on its own, so none of them can throw past this
+                    // point and strand the user without the restart-required result.
+                    runCatching {
+                        val resolvedPassphrase = result.resolvedPassphrase
+                        if (encrypted && result.usedPassphrase &&
+                            !resolvedPassphrase.isNullOrBlank() &&
+                            resolvedPassphrase != preferencesRepository.getBackupPassphrase()
+                        ) {
+                            preferencesRepository.updateBackupPassphrase(resolvedPassphrase)
+                        }
                     }
                     // RV-M3: the offer file may be deleted only after a verified
                     // successful restore — never on failure or decline.
-                    if (outcome.deleteOfferFile &&
-                        PreUpdateBackupFiles.shouldDeleteAfterRestore(true)
-                    ) {
-                        offer.file.delete()
+                    runCatching {
+                        if (outcome.deleteOfferFile &&
+                            PreUpdateBackupFiles.shouldDeleteAfterRestore(true)
+                        ) {
+                            offer.file.delete()
+                        }
                     }
                     if (outcome.markPromptShown) {
-                        preferencesRepository.updateUpdateRestorePromptShown(true)
+                        runCatching { preferencesRepository.updateUpdateRestorePromptShown(true) }
                     }
                     _offer.value = if (outcome.clearOffer) null else _offer.value
                     _restartRequired.value = outcome.restartRequired

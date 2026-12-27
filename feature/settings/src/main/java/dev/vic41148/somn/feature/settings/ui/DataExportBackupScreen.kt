@@ -424,6 +424,18 @@ fun DataExportBackupScreen(
                     Text("Restore From Backup File")
                 }
 
+                // P2-19: the last restore failure stays on screen (the snackbar alone
+                // vanished before users could read why the restore was rejected).
+                val lastRestoreError by viewModel.lastRestoreError.collectAsState()
+                if (!lastRestoreError.isNullOrBlank()) {
+                    Text(
+                        text = lastRestoreError!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+
                 pendingRestoreUriString?.let { uriStr ->
                     val uri = android.net.Uri.parse(uriStr)
                     var passphrase by rememberSaveable(uriStr) { mutableStateOf("") }
