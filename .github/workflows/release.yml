@@ -66,9 +66,13 @@ jobs:
           fi
 
       - name: Create and start emulator
+        id: emulator
         shell: bash
         run: |
           set -euo pipefail
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           AVDMANAGER="$(command -v avdmanager || echo "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/cmdline-tools/latest/bin/avdmanager")"
           echo "no" | "$AVDMANAGER" create avd -n somn_ci -k "system-images;android-35;google_apis;x86_64" --abi x86_64 --force
           EMULATOR_BIN="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/emulator/emulator"
