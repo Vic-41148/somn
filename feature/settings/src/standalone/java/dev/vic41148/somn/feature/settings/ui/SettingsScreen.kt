@@ -1459,7 +1459,10 @@ fun SettingsScreen(
                             val failureReason = info.outputData.getString(
                                 dev.vic41148.somn.core.data.backup.NasSyncWorker.KEY_FAILURE_REASON
                             )
-                            val label = when (info.state) {
+                            val failureDetail = info.outputData.getString(
+                                dev.vic41148.somn.core.data.backup.NasSyncWorker.KEY_FAILURE_DETAIL
+                            )
+                            val baseLabel = when (info.state) {
                                 WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> "Sync queued…"
                                 WorkInfo.State.RUNNING -> "Syncing…"
                                 WorkInfo.State.SUCCEEDED -> "Sync complete"
@@ -1468,10 +1471,22 @@ fun SettingsScreen(
                                         stringResource(dev.vic41148.somn.feature.settings.R.string.nas_sync_failed_no_passphrase)
                                     dev.vic41148.somn.core.data.backup.NasSyncWorker.FAILURE_NO_CONFIG ->
                                         stringResource(dev.vic41148.somn.feature.settings.R.string.nas_sync_failed_incomplete_config)
+                                    dev.vic41148.somn.core.data.backup.NasSyncWorker.FAILURE_LOCAL_BACKUP_FAILED ->
+                                        stringResource(dev.vic41148.somn.feature.settings.R.string.nas_sync_failed_local_backup)
+                                    dev.vic41148.somn.core.data.backup.NasSyncWorker.FAILURE_NAS_FAILED ->
+                                        stringResource(dev.vic41148.somn.feature.settings.R.string.nas_sync_failed_nas)
+                                    dev.vic41148.somn.core.data.backup.NasSyncWorker.FAILURE_LOCAL_AND_NAS_FAILED ->
+                                        stringResource(dev.vic41148.somn.feature.settings.R.string.nas_sync_failed_local_and_nas)
                                     else ->
                                         stringResource(dev.vic41148.somn.feature.settings.R.string.nas_sync_failed_generic)
                                 }
                                 else -> null
+                            }
+                            // Stage/HTTP detail from the worker (P1-9), e.g. "PUT HTTP 500".
+                            val label = if (baseLabel != null && !failureDetail.isNullOrBlank()) {
+                                "$baseLabel ($failureDetail)"
+                            } else {
+                                baseLabel
                             }
                             if (label != null) {
                                 Spacer(modifier = Modifier.height(8.dp))

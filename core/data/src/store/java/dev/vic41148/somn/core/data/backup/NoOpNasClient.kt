@@ -12,12 +12,12 @@ class NoOpNasClient : NasClient {
     override suspend fun testConnection(config: NasConfig): NasTestResult =
         NasTestResult.Failure(NasTestResult.Stage.CONNECTION)
 
-    override suspend fun upload(
+    override suspend fun uploadDetailed(
         config: NasConfig,
         remotePath: String,
         data: InputStream,
         length: Long
-    ): Boolean = false
+    ): NasUploadResult = NasUploadResult.Failure(NasTestResult.Stage.CONNECTION)
 
     override suspend fun listFiles(config: NasConfig, remotePath: String): List<String> =
         emptyList()

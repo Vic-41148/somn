@@ -115,7 +115,9 @@ class NasClientMkcolTest {
         assertThat(recordedMethods).containsExactly(
             "MKCOL /somn/clips",
             "MKCOL /somn/clips/42",
-            "PUT /somn/clips/42/snore.wav.enc"
+            "PUT /somn/clips/42/snore.wav.enc",
+            // P1-3: post-PUT HEAD size verification (405 here = unverifiable, accepted).
+            "HEAD /somn/clips/42/snore.wav.enc"
         ).inOrder()
         assertThat(uploadedBodies["/somn/clips/42/snore.wav.enc"]).isEqualTo(payload)
     }
@@ -139,7 +141,8 @@ class NasClientMkcolTest {
         assertThat(ok).isTrue()
         assertThat(recordedMethods).containsExactly(
             "MKCOL /somn/db",
-            "PUT /somn/db/snap2.db.enc"
+            "PUT /somn/db/snap2.db.enc",
+            "HEAD /somn/db/snap2.db.enc"
         ).inOrder()
     }
 

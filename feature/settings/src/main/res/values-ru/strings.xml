@@ -47,6 +47,9 @@
     <string name="nas_sync_failed_no_passphrase">Ошибка синхронизации — сначала задайте ключ восстановления в разделе «Экспорт и резервное копирование»</string>
     <string name="nas_sync_failed_incomplete_config">Ошибка синхронизации — укажите корректный адрес NAS-сервера</string>
     <string name="nas_sync_failed_generic">Ошибка синхронизации — проверьте подключение и журнал сервера</string>
+    <string name="nas_sync_failed_local_backup">Ошибка синхронизации — локальная резервная копия в папку не завершена</string>
+    <string name="nas_sync_failed_nas">Ошибка синхронизации — загрузка на NAS не завершена</string>
+    <string name="nas_sync_failed_local_and_nas">Ошибка синхронизации — не завершены ни локальная копия, ни загрузка на NAS</string>
     <string name="app_lock_no_credential">Сначала настройте PIN-код, графический ключ, пароль или биометрию в настройках устройства</string>
     <string name="updates_section_title">Обновления</string>
     <string name="updates_auto_check">Проверять обновления автоматически</string>
