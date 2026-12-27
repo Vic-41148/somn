@@ -70,6 +70,22 @@ class ChecksumTest {
     }
 
     @Test
+    fun `stable checksum resolution falls back to the parsed checksum when the fetch fails`() {
+        // P1-7: checksums.txt fetch returned nothing (404/network) — the digest the
+        // parser extracted from the release must be preserved, not discarded.
+        val appContext: Context = ApplicationProvider.getApplicationContext()
+        val repo = UpdateRepository(appContext)
+        val parsed = "aabbccddeeff00112233445566778899".repeat(2)
+
+        assertEquals(parsed, repo.resolveStableChecksum(fetchedChecksum = null, parsedChecksum = parsed))
+        assertEquals(parsed, repo.resolveStableChecksum(fetchedChecksum = "  ", parsedChecksum = parsed))
+        // Fetched value still wins when present; both absent stays null (install refuses).
+        assertEquals("fetched", repo.resolveStableChecksum(fetchedChecksum = "fetched", parsedChecksum = parsed))
+        assertEquals(null, repo.resolveStableChecksum(fetchedChecksum = null, parsedChecksum = null))
+        assertEquals(null, repo.resolveStableChecksum(fetchedChecksum = "", parsedChecksum = ""))
+    }
+
+    @Test
     fun `isAllowedHost accepts allowed github hosts and rejects others`() {
         val appContext: Context = ApplicationProvider.getApplicationContext()
         val repo = UpdateRepository(appContext)

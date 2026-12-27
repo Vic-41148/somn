@@ -62,11 +62,13 @@ open class UpdateRepository @Inject constructor(
 
         val checksumUrl = latest.checksumAssetUrl
             ?: resolveChecksumAssetUrl(latest.tag)
-        val checksum: String? = if (checksumUrl != null) {
-            fetchChecksum(checksumUrl, latest.apkUrl)
-        } else {
-            latest.checksumSha256
-        }
+        // P1-7: a failed checksums.txt fetch must not discard a checksum the parser
+        // already extracted from the release body/digest — otherwise the staged
+        // update can only fail later at install-time verification.
+        val checksum = resolveStableChecksum(
+            fetchedChecksum = checksumUrl?.let { fetchChecksum(it, latest.apkUrl) },
+            parsedChecksum = latest.checksumSha256
+        )
 
         val resolved = latest.copy(checksumSha256 = checksum)
         return@withContext if (resolved.apkUrl == null) {
@@ -242,6 +244,15 @@ open class UpdateRepository @Inject constructor(
     }
 
     // ---- internals ----
+
+    /**
+     * Stable-channel checksum resolution (P1-7): the fetched `checksums.txt` value
+     * wins when present; a fetch failure (404/network) falls back to the checksum
+     * the parser already extracted from the release body or asset digest instead
+     * of discarding it and staging an update that can only fail verification.
+     */
+    internal fun resolveStableChecksum(fetchedChecksum: String?, parsedChecksum: String?): String? =
+        fetchedChecksum?.takeIf { it.isNotBlank() } ?: parsedChecksum?.takeIf { it.isNotBlank() }
 
     private fun resolveChecksumAssetUrl(tag: String): String? {
         val escape = { s: String -> java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20") }
