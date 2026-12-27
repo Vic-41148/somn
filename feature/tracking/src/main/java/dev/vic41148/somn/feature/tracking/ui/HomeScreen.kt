@@ -45,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -106,12 +107,17 @@ fun HomeScreen(
     val trackingState by viewModel.trackingState.collectAsState()
     val trackingMode by viewModel.trackingMode.collectAsState()
     var currentDateKey by remember { mutableStateOf(java.time.LocalDate.now()) }
+    var currentHour by remember {
+        mutableIntStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
+    }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                 val now = java.time.LocalDate.now()
                 if (currentDateKey != now) currentDateKey = now
+                val nowHour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+                if (currentHour != nowHour) currentHour = nowHour
                 habitViewModel.refreshDate(now)
             }
         }
@@ -126,6 +132,8 @@ fun HomeScreen(
                 currentDateKey = now
                 habitViewModel.refreshDate(now)
             }
+            val nowHour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+            if (currentHour != nowHour) currentHour = nowHour
         }
     }
     // Home-screen widget tap-through (SleepTrackingService.EXTRA_START_TRACKING): one-tap
@@ -786,8 +794,11 @@ fun HomeScreen(
         }
 
         // Spec §5 Wind-down CTA, evenings only (17:00–23:00). One tap into the toolkit.
-        val eveningNow = remember {
-            java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 17..23
+        // Keyed on date + hour (both tick above): a keyless remember froze the gate at
+        // first composition, so the card never appeared at 17:00 nor hid at midnight
+        // while Home stayed composed.
+        val eveningNow = remember(currentDateKey, currentHour) {
+            currentHour in 17..23
         }
         if (showHomeWindDown && eveningNow) {
             Spacer(modifier = Modifier.height(16.dp))
