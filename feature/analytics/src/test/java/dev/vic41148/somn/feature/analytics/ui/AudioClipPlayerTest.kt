@@ -93,6 +93,70 @@ class AudioClipPlayerTest {
         player.release()
     }
 
+    /** Minimal valid PCM16 mono WAV (0.5 s of silence at 8 kHz) for the shadow MediaPlayer. */
+    private fun writeWav(file: File) {
+        val sampleRate = 8000
+        val dataBytes = sampleRate // 0.5 s * 2 bytes per sample
+        val header = ByteArray(44)
+        fun put32(offset: Int, value: Int) {
+            header[offset] = (value and 0xFF).toByte()
+            header[offset + 1] = ((value shr 8) and 0xFF).toByte()
+            header[offset + 2] = ((value shr 16) and 0xFF).toByte()
+            header[offset + 3] = ((value shr 24) and 0xFF).toByte()
+        }
+        fun put16(offset: Int, value: Int) {
+            header[offset] = (value and 0xFF).toByte()
+            header[offset + 1] = ((value shr 8) and 0xFF).toByte()
+        }
+        "RIFF".toByteArray().copyInto(header, 0)
+        put32(4, 36 + dataBytes)
+        "WAVE".toByteArray().copyInto(header, 8)
+        "fmt ".toByteArray().copyInto(header, 12)
+        put32(16, 16)
+        put16(20, 1) // PCM
+        put16(22, 1) // mono
+        put32(24, sampleRate)
+        put32(28, sampleRate * 2) // byte rate
+        put16(32, 2) // block align
+        put16(34, 16) // bits per sample
+        "data".toByteArray().copyInto(header, 36)
+        put32(40, dataBytes)
+        file.writeBytes(header + ByteArray(dataBytes))
+    }
+
+    @Test
+    fun prepareSuccessTransitionsLoadingToActive() {
+        // Regression: the load coroutine completes as soon as prepareAsync() returns,
+        // so an `isActive` guard inside OnPrepared dropped every prepared callback and
+        // playback stuck on Loading forever. The prepared path must reach Active.
+        val clip = File(tempDir, "play_ok.wav").also { writeWav(it) }
+        org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(
+            org.robolectric.shadows.util.DataSource.toDataSource(clip.absolutePath),
+            org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(500, 0)
+        )
+        val player = AudioClipPlayer(scope) { clip }
+        val event = AudioEvent(id = 7L, sessionId = 1L, timestampMillis = 100L, durationSeconds = 1, type = AudioEventType.SNORE, intensityDecibels = 50, clipPath = "clip7")
+
+        player.queue = listOf(event)
+        player.play(event)
+
+        val deadline = System.currentTimeMillis() + 5_000
+        var active = false
+        while (System.currentTimeMillis() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            val current = player.state
+            if (current is ClipPlayback.Active && current.eventId == 7L) {
+                active = true
+                break
+            }
+            Thread.sleep(25)
+        }
+        assertThat(player.state).isInstanceOf(ClipPlayback.Active::class.java)
+        val activeState = player.state as ClipPlayback.Active
+        assertThat(activeState.paused).isFalse()
+        player.release()
+    }
+
     @Test
     fun releaseMidDecryptCancelsLoadAndCleansUpTempFile() {
         val started = CountDownLatch(1)

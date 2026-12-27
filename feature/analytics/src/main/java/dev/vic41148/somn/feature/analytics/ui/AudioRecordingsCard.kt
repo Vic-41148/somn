@@ -135,10 +135,19 @@ class AudioClipPlayer(
     private var loadJob: Job? = null
     @Volatile
     private var released = false
+    /**
+     * Monotonic token identifying the current load. The load coroutine finishes
+     * as soon as `prepareAsync()` returns, so its `isActive` is already false when
+     * the prepared callback later fires — callback guards must key off this token
+     * (and the Loading state), never the load job's active flag.
+     */
+    @Volatile
+    private var playbackGeneration = 0
 
     fun play(event: AudioEvent) {
         if (released) return
         if ((state as? ClipPlayback.Loading)?.eventId == event.id) return
+        val generation = ++playbackGeneration
         loadJob?.cancel()
         loadJob = scope.launch {
             stopInternal()
@@ -166,19 +175,39 @@ class AudioClipPlayer(
                 tempFile = resolvedTemp
                 mediaPlayer.reset()
                 mediaPlayer.setOnCompletionListener {
+                    // Stale callback from a superseded/stopped load: never advance
+                    // the queue or touch state for a clip that is no longer current.
+                    if (released || generation != playbackGeneration) return@setOnCompletionListener
+                    val current = state
+                    if (current !is ClipPlayback.Active || current.eventId != event.id) {
+                        return@setOnCompletionListener
+                    }
                     val next = queue.getOrNull(currentIndex + 1)
                     clearTemp()
                     if (next != null) play(next) else state = ClipPlayback.Idle
                 }
                 mediaPlayer.setOnErrorListener { _, what, extra ->
-                    Log.e(TAG, "Clip playback failed: what=$what extra=$extra")
-                    clearTemp()
-                    state = ClipPlayback.Failed(event.id, "Could not play this recording.")
+                    if (!released && generation == playbackGeneration) {
+                        val current = state
+                        val isCurrent = (current is ClipPlayback.Loading && current.eventId == event.id) ||
+                            (current is ClipPlayback.Active && current.eventId == event.id)
+                        if (isCurrent) {
+                            Log.e(TAG, "Clip playback failed: what=$what extra=$extra")
+                            clearTemp()
+                            state = ClipPlayback.Failed(event.id, "Could not play this recording.")
+                        }
+                    }
                     true
                 }
                 mediaPlayer.setDataSource(file.path)
                 mediaPlayer.setOnPreparedListener {
-                    if (released || !isActive) return@setOnPreparedListener
+                    // The load coroutine has already completed by the time this fires
+                    // (prepareAsync returned immediately), so `isActive` here is always
+                    // false. Guard on release + generation + still-Loading instead.
+                    if (released || generation != playbackGeneration) return@setOnPreparedListener
+                    if ((state as? ClipPlayback.Loading)?.eventId != event.id) {
+                        return@setOnPreparedListener
+                    }
                     applySpeed()
                     it.start()
                     state = ClipPlayback.Active(
@@ -200,7 +229,10 @@ class AudioClipPlayer(
                 // No throwable and no path: setDataSource embeds the clip path in the
                 // exception, and Log.e survives release stripping.
                 Log.e(TAG, "Failed to play clip (${e.javaClass.simpleName})")
-                state = ClipPlayback.Failed(event.id, "Could not play this recording.")
+                // A superseded load failing late must not clobber the newer clip's state.
+                if (!released && generation == playbackGeneration) {
+                    state = ClipPlayback.Failed(event.id, "Could not play this recording.")
+                }
             }
         }
     }
@@ -221,6 +253,7 @@ class AudioClipPlayer(
     }
 
     fun stop() {
+        playbackGeneration++
         loadJob?.cancel()
         loadJob = null
         stopInternal()
@@ -274,6 +307,7 @@ class AudioClipPlayer(
     }
 
     fun release() {
+        playbackGeneration++
         released = true
         loadJob?.cancel()
         loadJob = null
