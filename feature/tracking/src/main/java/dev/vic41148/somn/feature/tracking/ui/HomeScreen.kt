@@ -17,6 +17,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -924,6 +926,7 @@ private fun scoreTone(score: Int): String = when {
  * jump straight to that Morning Review.
  */
 /** 4.8 morning form: latency, awakenings, WASO, and subjective quality for a stopped diary block. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DiaryMorningForm(
     onSave: (latencyMinutes: Int, awakenings: Int, wasoMinutes: Int, quality: Int, onResult: (Boolean) -> Unit) -> Unit,
@@ -988,12 +991,25 @@ private fun DiaryMorningForm(
             style = MaterialTheme.typography.bodyMedium
         )
         Spacer(modifier = Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        // FlowRow: five intrinsic-width chips overflow a plain Row on narrow
+        // screens (the "Great" chip was clipped off the edge and untappable).
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
             moodLabels.forEachIndexed { index, label ->
                 FilterChip(
                     selected = quality == index + 1,
                     onClick = { quality = index + 1 },
-                    label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                    label = {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 )
             }
         }
