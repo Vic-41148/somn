@@ -30,7 +30,7 @@ internal object BackupNaming {
         Regex("""^somn-backup-([0-9a-f]+)-(\d{8})-(\d{6})-([0-9a-f]+)\.db(\.enc)?$""")
 
     private val datedPrefsRegex =
-        Regex("""^somn_prefs-\d{8}-\d{6}-[0-9a-f]+\.preferences_pb$""")
+        Regex("""^somn_prefs-([0-9a-f]+)-\d{8}-\d{6}-[0-9a-f]+\.preferences_pb$""")
 
     private val secureRandom = SecureRandom()
 
@@ -59,13 +59,23 @@ internal object BackupNaming {
         return "somn-backup-$installId-${local.format(timestampFormat)}-${uniqueSuffix()}.db.enc"
     }
 
-    /** Dated prefs-copy name for one backup run; only these are ever pruned. */
-    fun prefsName(instant: Instant): String {
+    /**
+     * Dated prefs-copy name for one backup run of one install:
+     * `somn_prefs-<installId>-<yyyyMMdd-HHmmss>-<unique>.preferences_pb`. Carrying the
+     * install ID means pruning only ever removes copies this install wrote — never
+     * another install sharing the folder (P2-12). Older install-less dated names do
+     * not match [datedPrefsRegex] and are conservatively left alone forever.
+     */
+    fun prefsName(installId: String, instant: Instant): String {
         val local = LocalDateTime.ofInstant(instant, ZoneId.systemDefault())
-        return "somn_prefs-${local.format(timestampFormat)}-${uniqueSuffix()}.preferences_pb"
+        return "somn_prefs-$installId-${local.format(timestampFormat)}-${uniqueSuffix()}.preferences_pb"
     }
 
     fun isDatedPrefsName(name: String): Boolean = datedPrefsRegex.matches(name)
+
+    /** The install that wrote a dated prefs copy, or null for legacy/foreign names. */
+    fun parsePrefsInstallId(name: String): String? =
+        datedPrefsRegex.matchEntire(name)?.groupValues?.getOrNull(1)
 
     data class Parsed(val installId: String, val date: LocalDate, val timestamp: String)
 

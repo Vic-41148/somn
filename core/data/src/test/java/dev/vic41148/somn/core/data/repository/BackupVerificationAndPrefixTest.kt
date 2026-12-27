@@ -65,9 +65,13 @@ class BackupVerificationAndPrefixTest {
         val source = File(tempDir, "source.bin").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
         val matchingCopy = File(tempDir, "match.bin").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
         val mismatchCopy = File(tempDir, "mismatch.bin").apply { writeBytes(byteArrayOf(1, 2, 3, 9)) }
+        // P2-12: verification compares the destination digest against the digest
+        // captured while copying, never a re-read of the source file.
+        val sourceDigest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(source.readBytes())
 
-        assertThat(backupRepository.verifyWrittenBytes(DocumentFile.fromFile(matchingCopy), source)).isTrue()
-        assertThat(backupRepository.verifyWrittenBytes(DocumentFile.fromFile(mismatchCopy), source)).isFalse()
+        assertThat(backupRepository.verifyWrittenBytes(DocumentFile.fromFile(matchingCopy), sourceDigest)).isTrue()
+        assertThat(backupRepository.verifyWrittenBytes(DocumentFile.fromFile(mismatchCopy), sourceDigest)).isFalse()
 
         val repoSource = File(System.getProperty("user.dir"))
             .let { dir ->
@@ -79,7 +83,10 @@ class BackupVerificationAndPrefixTest {
                 )
             }
             .readText()
-        assertThat(repoSource).contains("source.inputStream().use { digestOf(it) }")
+        // P2-12: the expected digest is captured from the copy stream itself; the
+        // source file is never re-read for verification.
+        assertThat(repoSource).contains("DigestInputStream")
+        assertThat(repoSource).doesNotContain("source.inputStream().use { digestOf(it) }")
     }
 
     @Test

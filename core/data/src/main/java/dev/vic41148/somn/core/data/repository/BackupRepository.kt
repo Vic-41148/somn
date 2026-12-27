@@ -280,16 +280,28 @@ class BackupRepository @Inject constructor(
         if (prefsFile.exists()) {
             // RV-M4: dated prefs copies — the legacy fixed-name file is never
             // opened for writing again, and older dated copies are pruned only
-            // after this one verifies byte-for-byte.
-            val prefsName = BackupNaming.prefsName(java.time.Instant.now())
+            // after this one verifies byte-for-byte. The name carries this
+            // install's ID (P2-12), and the expected digest is captured from the
+            // copy stream itself, so a DataStore rewrite of the source file
+            // between copy and verify cannot false-fail the verification.
+            val prefsName = BackupNaming.prefsName(installId, java.time.Instant.now())
+            var copiedDigest: ByteArray? = null
             val prefsDoc = createNewDocumentInTree(documentTree, prefsName) { output ->
-                prefsFile.inputStream().use { it.copyTo(output) }
+                val digesting = java.security.DigestInputStream(
+                    prefsFile.inputStream(), java.security.MessageDigest.getInstance("SHA-256")
+                )
+                digesting.use { input ->
+                    input.copyTo(output)
+                    copiedDigest = digesting.messageDigest.digest()
+                }
             }
-            if (prefsDoc == null || !verifyWrittenBytes(prefsDoc, prefsFile)) {
+            if (prefsDoc == null || copiedDigest == null ||
+                !verifyWrittenBytes(prefsDoc, copiedDigest!!)
+            ) {
                 prefsDoc?.let { runCatching { it.delete() } }
                 return BackupResult.Failure(text(R.string.backup_preferences_not_written))
             }
-            pruneOldPrefsCopies(documentTree, prefsName)
+            pruneOldPrefsCopies(documentTree, prefsName, installId)
         }
 
         pruneOwnBackups(documentTree, installId)
@@ -339,12 +351,17 @@ class BackupRepository @Inject constructor(
         false
     }
 
-    /** Deletes older dated prefs copies; the legacy fixed-name file is never touched. */
-    private fun pruneOldPrefsCopies(tree: DocumentFile, keepName: String) {
+    /**
+     * Deletes older dated prefs copies written by this install; the legacy
+     * fixed-name file and other installs' copies are never touched (P2-12).
+     */
+    private fun pruneOldPrefsCopies(tree: DocumentFile, keepName: String, installId: String) {
         try {
             tree.listFiles().forEach { file ->
                 val name = file.name
-                if (name != null && name != keepName && BackupNaming.isDatedPrefsName(name)) {
+                if (name != null && name != keepName &&
+                    BackupNaming.parsePrefsInstallId(name) == installId
+                ) {
                     runCatching { file.delete() }
                 }
             }
@@ -403,14 +420,17 @@ class BackupRepository @Inject constructor(
         }
     }
 
-    /** Byte-for-byte check of a just-written copy against its source file. */
-    internal fun verifyWrittenBytes(doc: DocumentFile, source: File): Boolean {
+    /**
+     * Byte-for-byte check of a just-written copy against the digest captured while
+     * that copy was being written (P2-12) — the destination is re-read and hashed,
+     * never the (possibly since-rewritten) source file.
+     */
+    internal fun verifyWrittenBytes(doc: DocumentFile, expectedDigest: ByteArray): Boolean {
         return try {
             val writtenDigest = context.contentResolver.openInputStream(doc.uri)?.use { input ->
                 digestOf(input)
             } ?: return false
-            val sourceDigest = source.inputStream().use { digestOf(it) }
-            writtenDigest.contentEquals(sourceDigest)
+            writtenDigest.contentEquals(expectedDigest)
         } catch (e: Exception) {
             Log.w(TAG, "Written copy failed byte verification (${e.javaClass.simpleName})")
             false
@@ -704,9 +724,12 @@ class BackupRepository @Inject constructor(
                 } finally {
                     tmp.delete()
                 }
-                // The old -wal/-shm describe the *previous* database and would corrupt the restored one.
+                // The old -wal/-shm/-journal describe the *previous* database and would
+                // corrupt the restored one (P2-15: journal included, like every other
+                // swap path).
                 File("${target.path}-wal").delete()
                 File("${target.path}-shm").delete()
+                File("${target.path}-journal").delete()
             }
 
             Log.i(TAG, "Database restored (pre-restore snapshot: ${preRestoreSnapshot ?: "none"})")

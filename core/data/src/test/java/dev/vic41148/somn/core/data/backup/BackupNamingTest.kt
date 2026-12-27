@@ -51,6 +51,25 @@ class BackupNamingTest {
     }
 
     @Test
+    fun prefsNamesCarryTheWritingInstallId() {
+        // P2-12: dated prefs copies are install-scoped, so pruning can never remove
+        // another install's prefs copy in a shared folder.
+        val own = BackupNaming.prefsName(installId, instantAt(today.atTime(8, 0, 0)))
+        val foreign = BackupNaming.prefsName(otherInstallId, instantAt(today.atTime(8, 0, 0)))
+
+        assertThat(BackupNaming.isDatedPrefsName(own)).isTrue()
+        assertThat(BackupNaming.parsePrefsInstallId(own)).isEqualTo(installId)
+        assertThat(BackupNaming.parsePrefsInstallId(foreign)).isEqualTo(otherInstallId)
+        assertThat(BackupNaming.parsePrefsInstallId(foreign) == installId).isFalse()
+
+        // The pre-P2-12 install-less dated format and the legacy fixed name parse to
+        // null, so neither install will ever prune them.
+        assertThat(BackupNaming.isDatedPrefsName("somn_prefs-20261225-080000-abcd1234.preferences_pb"))
+            .isFalse()
+        assertThat(BackupNaming.parsePrefsInstallId("somn_prefs.preferences_pb")).isNull()
+    }
+
+    @Test
     fun onlyTheNewestFilePerDaySurvivesWithinTheWindow() {
         val names = listOf(
             name(installId, today.atTime(6, 0, 0)),
