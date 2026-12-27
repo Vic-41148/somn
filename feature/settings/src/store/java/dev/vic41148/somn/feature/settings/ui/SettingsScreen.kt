@@ -230,11 +230,11 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
                 placeholder = { Text("Search settings") },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Search settings") },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = settingsText("Search settings")) },
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
                         IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                            Icon(Icons.Filled.Close, contentDescription = settingsText("Clear search"))
                         }
                     }
                 },
@@ -1394,7 +1394,7 @@ fun SettingsScreen(
                         painter = painterResource(
                             id = dev.vic41148.somn.core.ui.R.drawable.img_somn_logotype_mask
                         ),
-                        contentDescription = "Somn logo",
+                        contentDescription = settingsText("Somn logo"),
                         colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(
                             MaterialTheme.colorScheme.primary
                         ),
