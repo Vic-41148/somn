@@ -681,8 +681,13 @@ class SleepTrackingViewModel @Inject constructor(
     val diaryStartMillis: StateFlow<Long?> = preferencesRepository.diaryStartMillis
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    private val _diaryPendingStopMillis = MutableStateFlow<Long?>(null)
-    val diaryPendingStopMillis: StateFlow<Long?> = _diaryPendingStopMillis.asStateFlow()
+    /**
+     * Diary stop tapped in the morning form. Backed by DataStore like the start:
+     * process death between Stop and Save must restore the form with the original
+     * stop time, not fall back to an open entry awaiting a fresh Stop tap.
+     */
+    val diaryPendingStopMillis: StateFlow<Long?> = preferencesRepository.diaryPendingStopMillis
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val diarySessionUseCase = DiarySessionUseCase()
 
@@ -697,12 +702,11 @@ class SleepTrackingViewModel @Inject constructor(
 
     fun stopDiaryEntry(nowMillis: Long = System.currentTimeMillis()) {
         if (diaryStartMillis.value == null) return
-        _diaryPendingStopMillis.value = nowMillis
+        viewModelScope.launch { preferencesRepository.setDiaryPendingStopMillis(nowMillis) }
     }
 
     fun cancelDiaryEntry() {
-        _diaryPendingStopMillis.value = null
-        viewModelScope.launch { preferencesRepository.setDiaryStartMillis(null) }
+        viewModelScope.launch { preferencesRepository.clearDiaryBlock() }
     }
 
     /**
@@ -717,7 +721,7 @@ class SleepTrackingViewModel @Inject constructor(
         onResult: (Boolean) -> Unit
     ) {
         val start = diaryStartMillis.value
-        val stop = _diaryPendingStopMillis.value
+        val stop = diaryPendingStopMillis.value
         if (start == null || stop == null) {
             onResult(false)
             return
@@ -739,8 +743,7 @@ class SleepTrackingViewModel @Inject constructor(
                 return@launch
             }
             sleepRepository.insertManualSession(session)
-            preferencesRepository.setDiaryStartMillis(null)
-            _diaryPendingStopMillis.value = null
+            preferencesRepository.clearDiaryBlock()
             onResult(true)
         }
     }

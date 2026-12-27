@@ -937,6 +937,7 @@ private fun DiaryMorningForm(
     var waso by rememberSaveable { mutableStateOf(10f) }
     var quality by rememberSaveable { mutableStateOf(3) }
     var showError by remember { mutableStateOf(false) }
+    var showDiscardConfirm by remember { mutableStateOf(false) }
     val moodLabels = listOf(
         stringResource(R.string.mood_exhausted),
         stringResource(R.string.mood_tired),
@@ -1023,7 +1024,7 @@ private fun DiaryMorningForm(
         }
         Spacer(modifier = Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onCancel) {
+            OutlinedButton(onClick = { showDiscardConfirm = true }) {
                 Text(stringResource(R.string.diary_cancel))
             }
             Button(onClick = {
@@ -1033,6 +1034,29 @@ private fun DiaryMorningForm(
             }) {
                 Text(stringResource(R.string.diary_save))
             }
+        }
+        if (showDiscardConfirm) {
+            AlertDialog(
+                onDismissRequest = { showDiscardConfirm = false },
+                title = { Text(stringResource(R.string.diary_discard_title)) },
+                text = { Text(stringResource(R.string.diary_discard_body)) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showDiscardConfirm = false
+                        onCancel()
+                    }) {
+                        Text(
+                            stringResource(R.string.diary_cancel),
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDiscardConfirm = false }) {
+                        Text(stringResource(R.string.diary_discard_keep))
+                    }
+                }
+            )
         }
     }
 }
