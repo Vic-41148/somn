@@ -183,25 +183,7 @@ fun AlarmEditScreen(
         // The dial now sits FIXED above the scroll region with the button pinned below it: a
         // verticalScroll parent used to steal the dial's circular drags (vertical components
         // scroll the form instead of moving the needle), which froze the needle animation.
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 24.dp)
-                .padding(top = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = if (alarmId > 0) stringResource(R.string.edit_alarm) else stringResource(R.string.new_alarm),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // In landscape the dial's intrinsic height can exceed the short screen
-            // height and push the pinned save row off the bottom (clipped to a
-            // sliver). Cap the dial height there so the button row always fits;
-            // the Material3 dial sizes itself from the height constraint.
+        val pickerContent: @Composable () -> Unit = {
             Box(
                 modifier = Modifier
                     .then(
@@ -233,16 +215,8 @@ fun AlarmEditScreen(
             ) {
                 TimePicker(state = timePickerState)
             }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-
+        }
+        val fieldsContent: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             // Repeat Days
             Text(
                 text = stringResource(R.string.repeat_on),
@@ -465,8 +439,8 @@ fun AlarmEditScreen(
             }
 
                 Spacer(modifier = Modifier.height(24.dp))
-            }
-
+        }
+        val saveRowContent: @Composable () -> Unit = {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -519,6 +493,72 @@ fun AlarmEditScreen(
                 ) {
                     Text(if (alarmId > 0) stringResource(R.string.update_alarm) else stringResource(R.string.save_alarm))
                 }
+            }
+        }
+        val isLandscape = LocalConfiguration.current.orientation ==
+            android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp)
+                .padding(top = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = if (alarmId > 0) stringResource(R.string.edit_alarm) else stringResource(R.string.new_alarm),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // In landscape the dial's intrinsic height can exceed the short screen
+            // height and push the pinned save row off the bottom (clipped to a
+            // sliver). Cap the dial height there so the button row always fits;
+            // the Material3 dial sizes itself from the height constraint.
+            if (isLandscape) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        pickerContent()
+                    }
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState()),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            fieldsContent()
+                        }
+                        saveRowContent()
+                    }
+                }
+            } else {
+                pickerContent()
+                Spacer(modifier = Modifier.height(16.dp))
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    fieldsContent()
+                }
+                saveRowContent()
             }
             if (showFullScreenPrompt) {
                 AlertDialog(
