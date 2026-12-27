@@ -133,9 +133,13 @@ class AlarmViewModel @Inject constructor(
 
     fun updateAlarm(alarm: Alarm) {
         viewModelScope.launch {
-            alarmRepository.updateAlarm(alarm)
+            // Saving an edit is an explicit "use this time" action: a fired one-shot
+            // alarm sits disabled in the DB, and persisting that flag verbatim left
+            // the just-edited alarm disarmed with no warning. Always re-enable here.
+            val enabled = alarm.copy(isEnabled = true)
+            alarmRepository.updateAlarm(enabled)
             alarmScheduler.cancelSnooze(alarm.id)
-            alarmScheduler.schedule(alarm)
+            alarmScheduler.schedule(enabled)
         }
     }
 
