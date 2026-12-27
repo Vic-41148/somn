@@ -151,6 +151,7 @@ fun SessionDetailScreen(
     dev.vic41148.somn.core.ui.components.SecureScreen(enabled = !allowSleepDetailScreenshots)
 
     var showEditTimesDialog by rememberSaveable { mutableStateOf(false) }
+    var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
     var selectedAudioEventId by remember { mutableStateOf<Long?>(null) }
     var eventFilter by remember { mutableStateOf<AudioEventType?>(null) }
     var timelineExpanded by remember { mutableStateOf(false) }
@@ -175,6 +176,31 @@ fun SessionDetailScreen(
         withContext(Dispatchers.IO) { viewModel.playableClip(path) }
     }
 
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text(stringResource(R.string.delete_session_title)) },
+            text = { Text(stringResource(R.string.delete_session_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDeleteConfirm = false
+                    viewModel.deleteSession(session)
+                    onBack()
+                }) {
+                    Text(
+                        stringResource(R.string.delete),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -185,10 +211,7 @@ fun SessionDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = {
-                        viewModel.deleteSession(session)
-                        onBack()
-                    }) {
+                    IconButton(onClick = { showDeleteConfirm = true }) {
                         Icon(Icons.Default.Delete, stringResource(R.string.delete), tint = MaterialTheme.colorScheme.error)
                     }
                 }

@@ -2,6 +2,8 @@
     <string name="history">History</string>
     <string name="clear">Clear</string>
     <string name="delete">Delete</string>
+    <string name="delete_session_title">Delete this session?</string>
+    <string name="delete_session_message">This permanently deletes the night, its stages and any recordings. This cannot be undone.</string>
     <string name="export">Export</string>
     <string name="add_manual_entry">Add a manual entry</string>
     <string name="selected_sessions">%1$d Selected</string>

@@ -2,6 +2,8 @@
     <string name="history">История</string>
     <string name="clear">Очистить</string>
     <string name="delete">Удалить</string>
+    <string name="delete_session_title">Удалить этот сеанс?</string>
+    <string name="delete_session_message">Ночь, её фазы и записи будут удалены навсегда. Это действие нельзя отменить.</string>
     <string name="export">Экспорт</string>
     <string name="add_manual_entry">Добавить запись вручную</string>
     <string name="selected_sessions">Выбрано %1$d</string>
