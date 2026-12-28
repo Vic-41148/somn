@@ -45,7 +45,10 @@ data class ClinicianPacketCsvs(
     }
 }
 
-class ExportClinicianPacketUseCase {
+class ExportClinicianPacketUseCase(
+    /** F-11: has_clip must reflect files on this device, not donor-install paths. */
+    private val clipFileExists: (String) -> Boolean = { path -> java.io.File(path).exists() }
+) {
 
     fun build(
         sessions: List<SleepSession>,
@@ -96,7 +99,9 @@ class ExportClinicianPacketUseCase {
                     .append(csvField(iso(epoch.timestampMillis, zone))).append(',')
                     .append(csvField(epoch.stage.name)).append(',')
                     .append(csvField(usValue(epoch.movementMagnitude))).append(',')
-                    .append(csvField(usValue(epoch.movementVariability)))
+                    .append(csvField(usValue(epoch.movementVariability))).append(',')
+                    // F-12: per-epoch audio margin over the noise floor, blank when unmeasured.
+                    .append(csvField(epoch.audioMarginDb?.let { usValue(it) } ?: ""))
                     .append(CRLF)
             }
         }
@@ -115,7 +120,7 @@ class ExportClinicianPacketUseCase {
                     .append(csvField(event.type.name)).append(',')
                     .append(event.durationSeconds).append(',')
                     .append(event.intensityDecibels).append(',')
-                    .append(event.clipPath != null)
+                    .append(event.clipPath?.let { clipFileExists(it) } ?: false)
                     .append(CRLF)
             }
         }
@@ -167,7 +172,7 @@ class ExportClinicianPacketUseCase {
                 "efficiency_percent,session_type,alarm_used,sleep_score,mood_rating," +
                 "wake_events,sleep_onset_minutes,timezone_id,edited_at_iso,notes"
         const val EPOCHS_HEADER =
-            "session_id,timestamp_iso_with_offset,stage,movement_magnitude,movement_variability"
+            "session_id,timestamp_iso_with_offset,stage,movement_magnitude,movement_variability,audio_margin_db"
         const val AUDIO_HEADER =
             "session_id,timestamp_iso_with_offset,type,duration_seconds,intensity_db,has_clip"
         const val QUALITY_HEADER =
