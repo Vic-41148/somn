@@ -74,6 +74,6 @@
     <string name="tracking_home_trend_improving">Improving</string>
     <string name="tracking_home_trend_stable">Stable</string>
     <string name="tracking_home_trend_worsening">Worsening</string>
-    <string name="tracking_home_cycle_luteal">Luteal phase: efficiency typically dips while temperature runs high. plan an extra 20 minutes in bed this week.</string>
+    <string name="tracking_home_cycle_luteal">Luteal phase: efficiency typically dips while temperature runs high. Plan an extra 20 minutes in bed this week.</string>
     <string name="tracking_home_cycle_premenstrual">Pre-menstruation: the hardest sleep nights of the cycle are hormonal, not a regression. Plan an extra 20 minutes in bed.</string>
 </resources>
