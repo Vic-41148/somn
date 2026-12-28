@@ -80,6 +80,12 @@ private const val RECORDINGS_PAGE_SIZE = 50
 
 private val SPEEDS = listOf(1f, 1.25f, 1.5f, 2f)
 
+/** What completion should do next: stop (default, F-10) or advance the queue. */
+internal enum class ClipCompletionAction { STOP, ADVANCE }
+
+internal fun clipCompletionAction(autoAdvance: Boolean, hasNext: Boolean): ClipCompletionAction =
+    if (autoAdvance && hasNext) ClipCompletionAction.ADVANCE else ClipCompletionAction.STOP
+
 /** Playback state for one clip at a time. Only one clip ever plays. */
 sealed interface ClipPlayback {
     data object Idle : ClipPlayback
@@ -108,6 +114,13 @@ class AudioClipPlayer(
 
     /** The playlist the current clip belongs to, rows keep it pointed at the list. */
     var queue: List<AudioEvent> = emptyList()
+
+    /**
+     * F-10: completion stops at the tapped clip by default. Auto-advance raced
+     * the Pause tap on 1s clips (title changed under the user's finger); the
+     * Next/Prev controls remain the explicit way to move through the queue.
+     */
+    var autoAdvanceOnCompletion: Boolean = false
 
     var speed: Float = 1f
         private set
@@ -184,7 +197,11 @@ class AudioClipPlayer(
                     }
                     val next = queue.getOrNull(currentIndex + 1)
                     clearTemp()
-                    if (next != null) play(next) else state = ClipPlayback.Idle
+                    if (clipCompletionAction(autoAdvanceOnCompletion, next != null) == ClipCompletionAction.ADVANCE && next != null) {
+                        play(next)
+                    } else {
+                        state = ClipPlayback.Idle
+                    }
                 }
                 mediaPlayer.setOnErrorListener { _, what, extra ->
                     if (!released && generation == playbackGeneration) {

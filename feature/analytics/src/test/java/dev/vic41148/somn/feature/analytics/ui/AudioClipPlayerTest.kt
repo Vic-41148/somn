@@ -158,6 +158,20 @@ class AudioClipPlayerTest {
     }
 
     @Test
+    fun completionStopsAtTappedClipByDefault() {
+        // F-10: a 1s clip must not jump to queue[currentIndex + 1] while the
+        // user is reaching for Pause. Next/Prev remain explicit controls.
+        assertThat(clipCompletionAction(autoAdvance = false, hasNext = true))
+            .isEqualTo(ClipCompletionAction.STOP)
+        assertThat(clipCompletionAction(autoAdvance = false, hasNext = false))
+            .isEqualTo(ClipCompletionAction.STOP)
+        assertThat(clipCompletionAction(autoAdvance = true, hasNext = true))
+            .isEqualTo(ClipCompletionAction.ADVANCE)
+        assertThat(clipCompletionAction(autoAdvance = true, hasNext = false))
+            .isEqualTo(ClipCompletionAction.STOP)
+    }
+
+    @Test
     fun releaseMidDecryptCancelsLoadAndCleansUpTempFile() {
         val started = CountDownLatch(1)
         val releaseGate = CountDownLatch(1)
