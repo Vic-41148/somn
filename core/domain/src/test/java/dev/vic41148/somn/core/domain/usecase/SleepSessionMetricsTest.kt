@@ -125,6 +125,95 @@ class SleepSessionMetricsTest {
     }
 
     @Test
+    fun unknownEpochsCountAsSleepForDurationButNotStagePercents() {
+        // F-1 trap: UNKNOWN = asleep, stage not estimable. A 6.5h UNKNOWN night
+        // must keep its real duration, not collapse to 0m or be discarded.
+        val epochs = List(780) { i ->
+            SleepEpoch(
+                sessionId = 1L,
+                timestampMillis = startMs + i * EPOCH_DURATION_MS,
+                stage = SleepStage.UNKNOWN,
+                movementMagnitude = 0.0018f,
+                movementVariability = 0.0013f
+            )
+        }
+        val result = summarizeEpochsIntoSession(
+            session = baseSession(),
+            epochs = epochs,
+            endTimeMillis = startMs + 390 * 60_000L
+        )
+
+        assertEquals(390, result.timeInBedMinutes)
+        assertEquals(390, result.sleepDurationMinutes)
+        assertEquals(100f, result.sleepEfficiency, 0.1f)
+        assertEquals(0f, result.deepSleepPercent, 0.01f)
+        assertEquals(0f, result.lightSleepPercent, 0.01f)
+        assertEquals(0f, result.remSleepPercent, 0.01f)
+    }
+
+    @Test
+    fun burstAndDuplicateTimestampsNeverLetDurationExceedTimeInBed() {
+        // F-2/F-9 shape: 800 epochs squeezed into a 394-minute span (burst at
+        // the start plus one exact duplicate timestamp). Epoch-count math gave
+        // 400m > 394m in bed; timestamp-span math must stay <= 394m.
+        val stepMs = 394L * 60_000L / 800
+        val epochs = List(800) { i ->
+            SleepEpoch(
+                sessionId = 1L,
+                timestampMillis = startMs + i * stepMs,
+                stage = SleepStage.UNKNOWN,
+                movementMagnitude = 0.0018f,
+                movementVariability = 0.0013f
+            )
+        }.toMutableList()
+        // Duplicate an existing timestamp (the audited night had exactly one).
+        epochs.add(100, epochs[100].copy())
+
+        val result = summarizeEpochsIntoSession(
+            session = baseSession(),
+            epochs = epochs,
+            endTimeMillis = startMs + 394 * 60_000L
+        )
+
+        assertEquals(394, result.timeInBedMinutes)
+        assertTrue(
+            "sleep ${result.sleepDurationMinutes}m must not exceed in-bed 394m",
+            result.sleepDurationMinutes <= 394
+        )
+        assertTrue(result.sleepDurationMinutes >= 390)
+        assertTrue(result.sleepEfficiency <= 100f)
+        assertTrue(result.sleepEfficiency > 98f)
+    }
+
+    @Test
+    fun stagePercentsAreComputedOverKnownEpochsOnly() {
+        // 10 UNKNOWN + 6 LIGHT + 2 DEEP + 2 REM: known-only denominator (10)
+        // gives 60/20/20, not the old sleep-denominator 30/10/10.
+        val stages = List(10) { SleepStage.UNKNOWN } + List(6) { SleepStage.LIGHT } +
+            List(2) { SleepStage.DEEP } + List(2) { SleepStage.REM }
+        val epochs = stages.mapIndexed { i, stage ->
+            SleepEpoch(
+                sessionId = 1L,
+                timestampMillis = startMs + i * EPOCH_DURATION_MS,
+                stage = stage,
+                movementMagnitude = 0.02f,
+                movementVariability = 0.01f
+            )
+        }
+
+        val result = summarizeEpochsIntoSession(
+            session = baseSession(),
+            epochs = epochs,
+            endTimeMillis = startMs + 10 * 60_000L
+        )
+
+        assertEquals(10, result.sleepDurationMinutes)
+        assertEquals(60f, result.lightSleepPercent, 0.1f)
+        assertEquals(20f, result.deepSleepPercent, 0.1f)
+        assertEquals(20f, result.remSleepPercent, 0.1f)
+    }
+
+    @Test
     fun customStartAndEndClampNegativeTimeInBedToZero() {
         val result = summarizeEpochsIntoSession(
             session = baseSession(),

@@ -23,7 +23,7 @@ class AdaptiveStageClassifierTest {
         )
 
     @Test
-    fun flatNightstandSignalFlagsLowMovementAndAssignsLightInsteadOfDeep() {
+    fun flatNightstandSignalFlagsLowMovementAndAssignsUnknownInsteadOfLight() {
         val flatEpochs = List(60) { i ->
             epoch(i, mag = 0.002f + (i % 3) * 0.0004f, variab = 0.001f)
         }
@@ -35,7 +35,54 @@ class AdaptiveStageClassifierTest {
         )
 
         assertThat(result.lowMovementSignal).isTrue()
-        assertThat(result.epochs.map { it.stage }.toSet()).containsExactly(SleepStage.LIGHT)
+        // F-1: flat signal means "asleep, stage not estimable", never fake 100% LIGHT.
+        assertThat(result.epochs.map { it.stage }.toSet()).containsExactly(SleepStage.UNKNOWN)
+    }
+
+    @Test
+    fun flatSignalKeepsAwakeEpochsAwake() {
+        val flatEpochs = List(60) { i ->
+            epoch(
+                i,
+                mag = 0.002f + (i % 3) * 0.0004f,
+                variab = 0.001f,
+                stage = if (i == 10) SleepStage.AWAKE else SleepStage.LIGHT
+            )
+        }
+
+        val result = classifier.finalizeTrackedEpochs(flatEpochs)
+
+        assertThat(result.lowMovementSignal).isTrue()
+        assertThat(result.epochs[10].stage).isEqualTo(SleepStage.AWAKE)
+        assertThat(result.epochs.count { it.stage == SleepStage.UNKNOWN }).isEqualTo(59)
+    }
+
+    @Test
+    fun realNightFlatSequenceIsStagesNotEstimated() {
+        // Real-night shape: median ~0.0018, IQR ~0.0003 (audit F-1).
+        val mags = floatArrayOf(0.0016f, 0.0018f, 0.0020f, 0.0017f, 0.0019f)
+        val epochs = List(800) { i ->
+            epoch(i, mag = mags[i % mags.size], variab = 0.0013f, stage = SleepStage.LIGHT)
+        }
+
+        assertThat(AdaptiveStageClassifier.isFlatMovementSignal(epochs)).isTrue()
+        assertThat(AdaptiveStageClassifier.stagesNotEstimated(epochs)).isTrue()
+
+        val result = classifier.finalizeTrackedEpochs(epochs)
+        assertThat(result.lowMovementSignal).isTrue()
+        assertThat(result.epochs.map { it.stage }.toSet()).containsExactly(SleepStage.UNKNOWN)
+        // Retroactive: a pre-F-1 stored 100%-LIGHT night is also not-estimated.
+        assertThat(AdaptiveStageClassifier.stagesNotEstimated(epochs)).isTrue()
+    }
+
+    @Test
+    fun allUnknownEpochsAreStagesNotEstimatedWithoutFlatSignal() {
+        val epochs = List(60) { i ->
+            epoch(i, mag = 0.05f, variab = 0.02f, stage = SleepStage.UNKNOWN)
+        }
+
+        assertThat(AdaptiveStageClassifier.isFlatMovementSignal(epochs)).isFalse()
+        assertThat(AdaptiveStageClassifier.stagesNotEstimated(epochs)).isTrue()
     }
 
     @Test

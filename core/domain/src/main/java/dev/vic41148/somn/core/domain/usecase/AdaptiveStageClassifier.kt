@@ -103,6 +103,56 @@ class AdaptiveStageClassifier {
             }
             return out
         }
+
+        /** Non-awake epochs become UNKNOWN (asleep, stage not estimable); AWAKE stays AWAKE. */
+        fun asStagesNotEstimated(epochs: List<SleepEpoch>): List<SleepEpoch> =
+            epochs.map { epoch ->
+                if (epoch.stage == SleepStage.AWAKE) epoch
+                else epoch.copy(stage = SleepStage.UNKNOWN)
+            }
+
+        /** Same flat-signal guard as [classifyAdaptive], for retroactive display checks. */
+        fun isFlatMovementSignal(
+            epochs: List<SleepEpoch>,
+            mode: TrackingMode = TrackingMode.ACCELEROMETER,
+            placement: PhonePlacement = PhonePlacement.MATTRESS
+        ): Boolean {
+            if (epochs.size < MIN_ADAPTIVE_EPOCHS) return false
+            val scale = if (mode == TrackingMode.SONAR) 1.0f else placement.restFloorScale
+            val mags = epochs.map { it.movementMagnitude }.sorted()
+            val magFloor = percentile(mags, 0.25f)
+            val magP75 = percentile(mags, 0.75f)
+            val flatIqrFloor = (if (mode == TrackingMode.SONAR) SONAR_FLAT_IQR_FLOOR else ACCEL_FLAT_IQR_FLOOR) * scale
+            val flatP75Floor = (if (mode == TrackingMode.SONAR) SONAR_FLAT_P75_FLOOR else ACCEL_FLAT_P75_FLOOR) * scale
+            return (magP75 - magFloor) < flatIqrFloor && magP75 < flatP75Floor
+        }
+
+        /**
+         * True when stages must not be presented as estimated: either the flat-signal
+         * guard fires on these epochs (retroactive for pre-F-1 100%-LIGHT sessions) or
+         * every non-awake epoch is already UNKNOWN.
+         */
+        fun stagesNotEstimated(
+            epochs: List<SleepEpoch>,
+            mode: TrackingMode = TrackingMode.ACCELEROMETER,
+            placement: PhonePlacement = PhonePlacement.MATTRESS
+        ): Boolean {
+            if (epochs.isEmpty()) return false
+            if (isFlatMovementSignal(epochs, mode, placement)) return true
+            val nonAwake = epochs.filter { it.stage != SleepStage.AWAKE }
+            return nonAwake.isNotEmpty() && nonAwake.all { it.stage == SleepStage.UNKNOWN }
+        }
+
+        private fun percentile(sorted: List<Float>, p: Float): Float {
+            if (sorted.isEmpty()) return 0f
+            if (sorted.size == 1) return sorted[0]
+            val index = (p.coerceIn(0f, 1f)) * (sorted.size - 1)
+            val lo = floor(index).toInt()
+            val hi = ceil(index).toInt()
+            if (lo == hi) return sorted[lo]
+            val frac = index - lo
+            return sorted[lo] + (sorted[hi] - sorted[lo]) * frac
+        }
     }
 
     /**
@@ -155,9 +205,11 @@ class AdaptiveStageClassifier {
         val flatP75Floor = (if (mode == TrackingMode.SONAR) SONAR_FLAT_P75_FLOOR else ACCEL_FLAT_P75_FLOOR) * scale
 
         if (rawIqr < flatIqrFloor && magP75 < flatP75Floor) {
-            val lightEpochs = epochs.map { it.copy(stage = SleepStage.LIGHT) }
+            // F-1: a flat night is "asleep, stage not estimable", never a fake
+            // 100% LIGHT result. AWAKE epochs stay AWAKE; UNKNOWN still counts
+            // as sleep for duration/debt/readiness downstream.
             return AdaptiveClassificationResult(
-                epochs = lightEpochs,
+                epochs = asStagesNotEstimated(epochs),
                 lowMovementSignal = true,
                 onsetMillis = null
             )
@@ -352,14 +404,4 @@ class AdaptiveStageClassifier {
         }
     }
 
-    private fun percentile(sorted: List<Float>, p: Float): Float {
-        if (sorted.isEmpty()) return 0f
-        if (sorted.size == 1) return sorted[0]
-        val index = (p.coerceIn(0f, 1f)) * (sorted.size - 1)
-        val lo = floor(index).toInt()
-        val hi = ceil(index).toInt()
-        if (lo == hi) return sorted[lo]
-        val frac = index - lo
-        return sorted[lo] + (sorted[hi] - sorted[lo]) * frac
-    }
 }
