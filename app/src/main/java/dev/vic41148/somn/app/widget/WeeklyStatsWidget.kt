@@ -15,6 +15,8 @@ import dagger.hilt.components.SingletonComponent
 import dev.vic41148.somn.app.MainActivity
 import dev.vic41148.somn.app.R
 import dev.vic41148.somn.core.data.database.dao.SleepSessionDao
+import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
+import kotlinx.coroutines.flow.first
 import dev.vic41148.somn.feature.tracking.service.SleepTrackingService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +35,7 @@ class WeeklyStatsWidget : AppWidgetProvider() {
     @InstallIn(SingletonComponent::class)
     interface SleepSessionDaoEntryPoint {
         fun sleepSessionDao(): SleepSessionDao
+        fun preferencesRepository(): SomnPreferencesRepository
     }
 
     override fun onUpdate(
@@ -75,15 +78,26 @@ class WeeklyStatsWidget : AppWidgetProvider() {
                 val sessions = entryPoint.sleepSessionDao()
                     .getMainSleepSessionsSince(weekAgo)
 
+                // Gamification kill-switch (spec §6.6): hide score, ring and Best;
+                // average sleep and nights tracked are raw data and stay.
+                val showScores = runCatching {
+                    entryPoint.preferencesRepository().showStreaksScores.first()
+                }.getOrDefault(true)
+
                 if (sessions.isNotEmpty()) {
                     val avgScore = sessions.map { it.sleepScore }.average().toInt()
                     val avgMinutes = sessions.map { it.sleepDurationMinutes }.average().toInt()
                     val best = sessions.maxOf { it.sleepScore }
-                    views.setTextViewText(R.id.widget_weekly_score, "$avgScore")
+                    views.setTextViewText(
+                        R.id.widget_weekly_score,
+                        if (showScores) "$avgScore" else ""
+                    )
                     views.setImageViewBitmap(
                         R.id.widget_weekly_ring,
                         WidgetRings.drawScoreRing(
-                            context, avgScore, WidgetRings.isNight(context)
+                            context,
+                            if (showScores) avgScore else 0,
+                            WidgetRings.isNight(context)
                         )
                     )
                     views.setTextViewText(
@@ -95,9 +109,16 @@ class WeeklyStatsWidget : AppWidgetProvider() {
                         R.id.widget_weekly_nights,
                         localized.getString(R.string.widget_weekly_count, nights)
                     )
-                    views.setTextViewText(R.id.widget_weekly_best, localized.getString(R.string.widget_weekly_best, best))
+                    views.setTextViewText(
+                        R.id.widget_weekly_best,
+                        if (showScores) localized.getString(R.string.widget_weekly_best, best) else ""
+                    )
                 } else {
                     views.setTextViewText(R.id.widget_weekly_score, "--")
+                    views.setImageViewBitmap(
+                        R.id.widget_weekly_ring,
+                        WidgetRings.drawScoreRing(context, 0, WidgetRings.isNight(context))
+                    )
                     views.setTextViewText(
                         R.id.widget_weekly_avg,
                         localized.getString(R.string.widget_no_data)
@@ -107,6 +128,10 @@ class WeeklyStatsWidget : AppWidgetProvider() {
                 }
             } catch (e: Exception) {
                 views.setTextViewText(R.id.widget_weekly_score, "--")
+                views.setImageViewBitmap(
+                    R.id.widget_weekly_ring,
+                    WidgetRings.drawScoreRing(context, 0, WidgetRings.isNight(context))
+                )
                 views.setTextViewText(
                     R.id.widget_weekly_avg,
                     localized.getString(R.string.widget_no_data)

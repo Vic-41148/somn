@@ -15,7 +15,9 @@ import dagger.hilt.components.SingletonComponent
 import dev.vic41148.somn.app.MainActivity
 import dev.vic41148.somn.app.R
 import dev.vic41148.somn.core.data.repository.SleepRepository
+import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.data.repository.UserProfileRepository
+import kotlinx.coroutines.flow.first
 import dev.vic41148.somn.core.domain.usecase.SleepDebtUseCase
 import dev.vic41148.somn.core.domain.usecase.assessReadiness
 import dev.vic41148.somn.core.domain.usecase.buildOutlook
@@ -34,6 +36,7 @@ class MorningBriefingWidget : AppWidgetProvider() {
     interface MorningBriefingEntryPoint {
         fun sleepRepository(): SleepRepository
         fun userProfileRepository(): UserProfileRepository
+        fun preferencesRepository(): SomnPreferencesRepository
     }
 
     private val debtUseCase = SleepDebtUseCase()
@@ -89,8 +92,13 @@ class MorningBriefingWidget : AppWidgetProvider() {
 
                 if (session != null && session.isCompleted) {
                     val score = session.sleepScore
+                    // Gamification kill-switch (spec §6.6): hide the numeric score;
+                    // the outlook insight (words, no ring) still renders.
+                    val showScores = runCatching {
+                        entryPoint.preferencesRepository().showStreaksScores.first()
+                    }.getOrDefault(true)
 
-                    views.setTextViewText(R.id.widget_score, "$score")
+                    views.setTextViewText(R.id.widget_score, if (showScores) "$score" else "--")
 
                     val profile = entryPoint.userProfileRepository().getProfile()
                     val targetMinutes = ((profile?.targetSleepHours ?: 8f) * 60).toInt()

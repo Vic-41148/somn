@@ -78,20 +78,30 @@ class SleepDebtWidget : AppWidgetProvider() {
                     DebtEntryPoint::class.java
                 )
                 val sessions = entryPoint.sleepRepository().getRecentMainSleepSessions(14)
-                val profile = entryPoint.userProfileRepository().getProfile()
-                val targetMinutes = ((profile?.targetSleepHours ?: 8f) * 60).toInt()
-                val (debt, plan) = debtUseCase.calculate(sessions, targetMinutes)
+                if (sessions.isEmpty()) {
+                    // Zero nights is not "ahead": show the honest no-data state.
+                    views.setTextViewText(R.id.widget_debt_value, "--")
+                    views.setProgressBar(R.id.widget_debt_bar, BAR_MAX, 0, false)
+                    views.setTextViewText(
+                        R.id.widget_debt_tip,
+                        localized.getString(R.string.widget_no_data)
+                    )
+                } else {
+                    val profile = entryPoint.userProfileRepository().getProfile()
+                    val targetMinutes = ((profile?.targetSleepHours ?: 8f) * 60).toInt()
+                    val (debt, plan) = debtUseCase.calculate(sessions, targetMinutes)
 
-                views.setTextViewText(
-                    R.id.widget_debt_value,
-                    formatDebt(localized, debt.totalDebtMinutes) + " · " +
-                        localized.getString(if (debt.totalDebtMinutes <= 0) R.string.widget_ahead else R.string.widget_behind)
-                )
-                views.setProgressBar(
-                    R.id.widget_debt_bar, BAR_MAX,
-                    debt.totalDebtMinutes.coerceIn(0, BAR_MAX), false
-                )
-                views.setTextViewText(R.id.widget_debt_tip, tipFor(localized, debt.totalDebtMinutes, plan.additionalMinutesPerNight))
+                    views.setTextViewText(
+                        R.id.widget_debt_value,
+                        formatDebt(localized, debt.totalDebtMinutes) + " · " +
+                            localized.getString(if (debt.totalDebtMinutes <= 0) R.string.widget_ahead else R.string.widget_behind)
+                    )
+                    views.setProgressBar(
+                        R.id.widget_debt_bar, BAR_MAX,
+                        debt.totalDebtMinutes.coerceIn(0, BAR_MAX), false
+                    )
+                    views.setTextViewText(R.id.widget_debt_tip, tipFor(localized, debt.totalDebtMinutes, plan.additionalMinutesPerNight))
+                }
             } catch (e: Exception) {
                 views.setTextViewText(R.id.widget_debt_value, "--")
                 views.setTextViewText(

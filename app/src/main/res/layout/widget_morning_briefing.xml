@@ -53,6 +53,8 @@
         android:layout_height="wrap_content"
         android:text="@string/widget_no_data"
         android:textSize="12sp"
-        android:textColor="@color/widget_insight" />
+        android:textColor="@color/widget_insight"
+        android:maxLines="2"
+        android:ellipsize="end" />
 
 </LinearLayout>

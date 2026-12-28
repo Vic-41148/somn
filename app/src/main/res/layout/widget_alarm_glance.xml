@@ -34,7 +34,9 @@
             android:text="@string/widget_alarm_title"
             android:textSize="11sp"
             android:textColor="@color/widget_insight"
-            android:paddingStart="4dp" />
+            android:paddingStart="4dp"
+            android:maxLines="1"
+            android:ellipsize="end" />
 
     </LinearLayout>
 
@@ -43,9 +45,10 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="@string/widget_score_placeholder"
-        android:textSize="22sp"
+        android:textSize="20sp"
         android:textColor="@color/widget_title"
-        android:textStyle="bold" />
+        android:textStyle="bold"
+        android:maxLines="1" />
 
     <TextView
         android:id="@+id/widget_alarm_window"
