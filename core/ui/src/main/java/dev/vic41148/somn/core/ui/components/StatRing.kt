@@ -41,7 +41,7 @@ import dev.vic41148.somn.core.ui.R
  * Cancels the font scale up to a floor so the value stays legible.
  */
 internal fun statRingValueScale(fontScale: Float): Float =
-    if (fontScale <= 1f) 1f else (1f / fontScale).coerceIn(0.6f, 1f)
+    if (fontScale <= 1f) 1f else (1f / (fontScale * fontScale)).coerceIn(0.5f, 1f)
 
 /**
  * Small generic progress ring with a center value and a caption underneath, the building block

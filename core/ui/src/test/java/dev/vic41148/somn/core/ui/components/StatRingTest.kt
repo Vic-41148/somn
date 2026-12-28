@@ -15,14 +15,16 @@ class StatRingTest {
     @Test
     fun `ring value scale cancels large font scales so text stays inside the ring`() {
         // F-13: at 1.3x font scale the value (e.g. "6h 40m") overlapped the stroke.
-        assertEquals(1f / 1.3f, statRingValueScale(1.3f), 0.0001f)
+        // Shrinking by 1/fontScale^2 leaves headroom after the system multiplies
+        // fontScale back in, so the value fits instead of ellipsizing/overlapping.
+        assertEquals(1f / (1.3f * 1.3f), statRingValueScale(1.3f), 0.0001f)
         // Effective on-screen size after the system multiplies fontScale back in:
         val effective = statRingValueScale(1.3f) * 1.3f
-        assertTrue("effective size must not grow past the base size", effective <= 1f)
+        assertTrue("effective size must stay below the base size", effective < 0.85f)
     }
 
     @Test
     fun `ring value scale never shrinks below the legibility floor`() {
-        assertEquals(0.6f, statRingValueScale(3f), 0.0001f)
+        assertEquals(0.5f, statRingValueScale(3f), 0.0001f)
     }
 }

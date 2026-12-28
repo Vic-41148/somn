@@ -295,10 +295,12 @@ fun SleepRasterCard(
             if (showTable) {
                 RasterTable(rows = rows, spanHours = spanHours, zone = zone, sessions = sessions)
             } else {
-                val summary = stringResource(
-                    R.string.sleep_chart_summary,
-                    distinctRecordedSessionCount(rows)
-                )
+                val recordedCount = distinctRecordedSessionCount(rows)
+                val summary = if (recordedCount == 1) {
+                    stringResource(R.string.sleep_chart_summary_one)
+                } else {
+                    stringResource(R.string.sleep_chart_summary, recordedCount)
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
