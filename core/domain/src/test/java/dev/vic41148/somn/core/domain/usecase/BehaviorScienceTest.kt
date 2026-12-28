@@ -70,6 +70,22 @@ class BehaviorScienceTest {
         assertThat(impact.insight).contains("about the same")
     }
 
+    @Test
+    fun `tag impact voices russian lower direction with pluralized counts`() {
+        val nights = List(6) { TaggedNight(true, 64) } + List(41) { TaggedNight(false, 72) }
+        val impact = tagImpact("Travel", nights, java.util.Locale("ru"))!!
+        assertThat(impact.insight).contains("Ночи с меткой 'Travel' в среднем на 8 очков ниже")
+        assertThat(impact.insight).contains("6 ночей vs 41 ночь")
+    }
+
+    @Test
+    fun `tag impact voices russian about the same`() {
+        val nights = List(5) { TaggedNight(true, 60) } + List(5) { TaggedNight(false, 60) }
+        val impact = tagImpact("Nap", nights, java.util.Locale("ru"))!!
+        assertThat(impact.insight).contains("примерно такая же")
+        assertThat(impact.insight).contains("5 ночей vs 5 ночей")
+    }
+
     // ---- Efficiency slide ----
 
     @Test

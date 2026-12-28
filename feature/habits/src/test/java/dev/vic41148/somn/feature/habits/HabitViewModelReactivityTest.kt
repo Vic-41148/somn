@@ -54,6 +54,7 @@ class HabitViewModelReactivityTest {
             externalVitalsDao = database.externalVitalsDao()
         )
         viewModel = HabitViewModel(
+            appContext = context,
             habitLogRepository = HabitLogRepository(database.habitLogDao()),
             sleepRepository = sleepRepository,
             userProfileRepository = UserProfileRepository(database.userProfileDao()),
