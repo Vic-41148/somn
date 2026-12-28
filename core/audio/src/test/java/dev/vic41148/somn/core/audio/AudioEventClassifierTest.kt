@@ -108,6 +108,83 @@ class AudioEventClassifierTest {
         assertEquals(listOf(AudioEventType.SNORE), types)
     }
 
+    private fun coughShapedBuffer(): ShortArray = ShortArray(sampleRate) { i ->
+        if (i < (sampleRate * 0.3).toInt()) {
+            (sin(2 * PI * 300.0 * i / sampleRate) * 0.5 * Short.MAX_VALUE).toInt().toShort()
+        } else {
+            0
+        }
+    }
+
+    private fun feedCoughShapedBurst(classifier: AudioEventClassifier) =
+        feedBuffers(classifier, 5) { i -> if (i == 0) coughShapedBuffer() else quietBuffer() }
+
+    @Test
+    fun `yamnet silence at low confidence never falls through to cough or snore`() {
+        // F-3 regression: the audited night relabeled 113 YAMNet "Silence" rows
+        // (mean confidence 0.17) as COUGH via the ZCR fallback.
+        val classifier = AudioEventClassifier(
+            yamnetClassifyDetailed = {
+                YamnetInferenceResult(
+                    type = null, confidence = 0.15f, snoreProbability = 0f, rawLabel = "Silence"
+                )
+            }
+        )
+        val types = feedCoughShapedBurst(classifier)
+        assertEquals(listOf(AudioEventType.AMBIENT), types)
+    }
+
+    @Test
+    fun `yamnet silence event is excluded from stats`() {
+        val classifier = AudioEventClassifier(
+            yamnetClassifyDetailed = {
+                YamnetInferenceResult(
+                    type = null, confidence = 0.15f, snoreProbability = 0f, rawLabel = "Silence"
+                )
+            }
+        )
+        var excluded: Boolean? = null
+        for (i in 0 until 5) {
+            val buf = if (i == 0) coughShapedBuffer() else quietBuffer()
+            classifier.processBuffer(buf, sessionId = 1, timestampMillis = i * 1000L)?.let {
+                excluded = it.first.excludedFromStats
+            }
+        }
+        assertEquals(true, excluded)
+    }
+
+    @Test
+    fun `low confidence mapped yamnet arousal type is gated to ambient`() {
+        val classifier = AudioEventClassifier(
+            yamnetClassifyDetailed = {
+                YamnetInferenceResult(
+                    type = AudioEventType.COUGH, confidence = 0.15f,
+                    snoreProbability = 0f, rawLabel = "Cough"
+                )
+            }
+        )
+        assertEquals(listOf(AudioEventType.AMBIENT), feedCoughShapedBurst(classifier))
+    }
+
+    @Test
+    fun `confident mapped yamnet type is kept`() {
+        val classifier = AudioEventClassifier(
+            yamnetClassifyDetailed = {
+                YamnetInferenceResult(
+                    type = AudioEventType.COUGH, confidence = 0.9f,
+                    snoreProbability = 0f, rawLabel = "Cough"
+                )
+            }
+        )
+        assertEquals(listOf(AudioEventType.COUGH), feedCoughShapedBurst(classifier))
+    }
+
+    @Test
+    fun `heuristic only mode without yamnet still classifies the same burst`() {
+        val classifier = AudioEventClassifier()
+        assertEquals(listOf(AudioEventType.COUGH), feedCoughShapedBurst(classifier))
+    }
+
     private fun toneWithAmp(freqHz: Double, amp: Double): ShortArray = ShortArray(sampleRate) { i ->
         (sin(2 * PI * freqHz * i / sampleRate) * amp * Short.MAX_VALUE).toInt().toShort()
     }
