@@ -50,6 +50,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dev.vic41148.somn.app.integration.UpdateIntegration
+import dev.vic41148.somn.core.notifications.NotificationEngine
 import dev.vic41148.somn.feature.alarm.receiver.AlarmReceiver
 import dev.vic41148.somn.feature.alarm.service.AlarmService
 import dev.vic41148.somn.feature.alarm.ui.AlarmEditScreen
@@ -202,6 +203,33 @@ fun SleepNavGraph(
             activeIntent.removeExtra(AlarmReceiver.EXTRA_OPEN_ALARMS)
             if (isOnboardingCompleted) {
                 navController.navigateToTab(Screen.Alarms)
+            }
+        }
+        // Tracking-toggle widget tap-through: HomeScreen owns consuming EXTRA_START_TRACKING,
+        // so when the app is warm on another tab, route to Home first WITHOUT removing the
+        // extra (R4 P1-1). Leaving it in the intent for a later Home visit started tracking
+        // unexpectedly long after the tap.
+        if (activeIntent?.getBooleanExtra(SleepTrackingService.EXTRA_START_TRACKING, false) == true) {
+            if (isOnboardingCompleted && navController.currentDestination?.route != Screen.Home.route) {
+                navController.navigateToTab(Screen.Home)
+            }
+        }
+        // Wind-down reminder tap-through: straight to the toolkit.
+        if (activeIntent?.getBooleanExtra(NotificationEngine.EXTRA_OPEN_WIND_DOWN, false) == true) {
+            activeIntent.removeExtra(NotificationEngine.EXTRA_OPEN_WIND_DOWN)
+            if (isOnboardingCompleted) {
+                navController.navigate("wind_down") {
+                    launchSingleTop = true
+                }
+            }
+        }
+        // Backup-failure tap-through: straight to Data Export & Backup.
+        if (activeIntent?.getBooleanExtra(NotificationEngine.EXTRA_OPEN_DATA_EXPORT, false) == true) {
+            activeIntent.removeExtra(NotificationEngine.EXTRA_OPEN_DATA_EXPORT)
+            if (isOnboardingCompleted) {
+                navController.navigate("data_export") {
+                    launchSingleTop = true
+                }
             }
         }
     }

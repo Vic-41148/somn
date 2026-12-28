@@ -13,8 +13,8 @@ import javax.inject.Singleton
 /**
  * 1.12 (F-B5): posts the local notification when automatic backups have failed
  * three times in a row. Rate limiting lives in core:data's status transition;
- * this only renders. Tapping opens the app, from where Data Export & Backup is
- * one tap away in Settings, and names the count so the message carries facts.
+ * this only renders. Tapping opens Data Export & Backup directly, and names
+ * the count so the message carries facts.
  */
 @Singleton
 class BackupFailureAlertNotifier @Inject constructor(
@@ -23,7 +23,10 @@ class BackupFailureAlertNotifier @Inject constructor(
 ) : BackupFailureNotifier {
 
     override fun onRepeatedBackupFailures(consecutiveFailures: Int) {
-        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+        // Tap-through: land directly on Data Export & Backup where the failure is explained.
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+            putExtra(NotificationEngine.EXTRA_OPEN_DATA_EXPORT, true)
+        }
         notificationEngine.showNotification(
             id = NOTIFICATION_ID,
             channelId = NotificationEngine.CHANNEL_REPORTS,
