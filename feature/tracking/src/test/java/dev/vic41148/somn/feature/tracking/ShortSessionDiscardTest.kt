@@ -59,6 +59,16 @@ class ShortSessionDiscardTest {
     }
 
     @Test
+    fun unknownStageNightIsKeptNotDiscarded() {
+        // F-1 trap: UNKNOWN counts as asleep, so a flat-signal night survives
+        // completion with its real duration instead of being discarded.
+        val epochs = (0 until 780).map { epoch(it, SleepStage.UNKNOWN) }
+        val done = completed(epochs)
+        assertTrue(done.sleepDurationMinutes >= 380)
+        assertFalse(isDiscardableShortSession(epochs, done))
+    }
+
+    @Test
     fun normalNightIsKept() {
         val epochs = (0 until 960).map { epoch(it) }
         assertFalse(isDiscardableShortSession(epochs, completed(epochs)))

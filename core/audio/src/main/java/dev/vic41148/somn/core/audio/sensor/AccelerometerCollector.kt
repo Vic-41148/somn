@@ -199,7 +199,11 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
         epochChannel.trySend(epoch)
 
         samples.clear()
-        epochStartTime = System.currentTimeMillis()
+        // F-9: advance on the fixed 30s grid instead of resetting to "now", so
+        // processing delay cannot drift the cadence into 44-51s gaps.
+        val nowMs = System.currentTimeMillis()
+        val steps = ((nowMs - epochStartTime) / EPOCH_DURATION_MS).coerceAtLeast(1)
+        epochStartTime += steps * EPOCH_DURATION_MS
     }
 
     data class EpochData(

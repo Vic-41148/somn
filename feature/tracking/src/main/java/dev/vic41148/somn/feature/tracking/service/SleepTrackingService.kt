@@ -156,6 +156,8 @@ class SleepTrackingService : Service() {
         const val ALERT_CHANNEL_ID = "sleep_alerts_channel"
         const val NOTIFICATION_ID = 1001
         const val MOTION_EPOCH_DEBOUNCE_MS = 30_000L
+        /** F-9: placement/settle lifts in the first minute never insert epochs. */
+        const val LIFT_PLACEMENT_QUIET_MS = 60_000L
         const val ACTION_START    = "dev.vic41148.somn.action.START_TRACKING"
         const val ACTION_STOP     = "dev.vic41148.somn.action.STOP_TRACKING"
         // Marks the notification-only stop path. The ViewModel's Wake Up path sends ACTION_STOP
@@ -638,9 +640,11 @@ class SleepTrackingService : Service() {
         // used to insert an epoch row per sample (217 rows in 101s on a Samsung) AND keep
         // re-arming skipNextEpoch, which then suppressed the regular 30s epoch — the one
         // carrying the smart-wake check — for exactly the windows that should trigger it.
-        // Debounce motion inserts to one per epoch window and run the smart-wake check on
+        // Debounce lift/motion inserts to one per epoch window (F-9: also quiet during
+        // the first-minute placement window) and run the smart-wake check on
         // this path too, so a motion burst inside the wake window fires early wake even
         // when its regular epoch is skipped.
+        val collectionStartMillis = System.currentTimeMillis()
         activeScope.launch {
             accelerometerCollector.liftEvents.collect { liftEvent ->
                 val isLift = liftEvent.type == AccelerometerCollector.LiftEventType.PHONE_LIFTED
@@ -653,12 +657,18 @@ class SleepTrackingService : Service() {
                 // only - they must not insert AWAKE epochs or arm the skip.
                 noteMotionSpike(liftEvent.timestampMillis)
                 if (isVibration) return@collect
-                if (isMotion) {
-                    if (!motionEpochDue(lastMotionEpochInsertMillis, liftEvent.timestampMillis)) {
-                        return@collect
-                    }
-                    lastMotionEpochInsertMillis = liftEvent.timestampMillis
+                // F-9: lifts and motion share one insert path: placement bursts in
+                // the first minute and repeats inside the debounce window insert
+                // nothing, and two epochs can never share a timestamp.
+                if (!liftEpochInsertDue(
+                        lastMotionEpochInsertMillis,
+                        liftEvent.timestampMillis,
+                        collectionStartMillis
+                    )
+                ) {
+                    return@collect
                 }
+                lastMotionEpochInsertMillis = liftEvent.timestampMillis
                 sleepRepository.insertEpoch(
                     SleepEpoch(
                         sessionId          = sessionId,
@@ -1250,6 +1260,22 @@ internal const val START_FOREGROUND_TWO_ARG = -1
  */
 internal fun motionEpochDue(lastInsertMillis: Long, nowMillis: Long): Boolean =
     nowMillis - lastInsertMillis >= SleepTrackingService.MOTION_EPOCH_DEBOUNCE_MS
+
+/**
+ * Whether a lift/motion event may insert its immediate AWAKE epoch (F-9): suppressed
+ * during the placement window ([SleepTrackingService.LIFT_PLACEMENT_QUIET_MS] after
+ * tracking start, when putting the phone down bursts lift events), debounced to one
+ * per epoch window like significant motion, and never at a duplicate timestamp.
+ * Pure seam, unit-tested like the others.
+ */
+internal fun liftEpochInsertDue(
+    lastInsertMillis: Long,
+    nowMillis: Long,
+    trackingStartMillis: Long
+): Boolean =
+    nowMillis - trackingStartMillis >= SleepTrackingService.LIFT_PLACEMENT_QUIET_MS &&
+        nowMillis != lastInsertMillis &&
+        motionEpochDue(lastInsertMillis, nowMillis)
 
 /** How long bump/vibration spikes stay matchable against closing audio events (3.2). */
 internal const val MOTION_SPIKE_MAX_AGE_MS = 120_000L
