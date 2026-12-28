@@ -449,7 +449,12 @@ fun HypnogramWithTable(
 
     val runs = remember(stages) { buildStageRuns(stages) }
     val stageNames = SleepStage.entries.associateWith { stringResource(it.labelRes()) }
-    val totals = stageRunTotalsMinutes(runs, epochSeconds)
+    // F-2 retroactive: with real timestamps the spoken/table totals use the same
+    // timestamp-span math as Duration (800 epochs in 394 min reads 392m, not 400m).
+    val runMinutes = remember(runs, epochTimestampsMillis, sessionEndMillis, epochSeconds) {
+        stageRunMinutes(runs, epochTimestampsMillis, sessionEndMillis, epochSeconds)
+    }
+    val totals = stageTotalsMinutesFromRunMinutes(runs, runMinutes)
     val stageParts = mutableListOf<String>()
     for ((stage, minutes) in totals.entries) {
         stageParts.add(
@@ -462,7 +467,7 @@ fun HypnogramWithTable(
     Column(modifier = modifier.fillMaxWidth()) {
         TableToggleRow(showTable = showTable, onToggle = { showTable = !showTable })
         if (showTable) {
-            StageRunsTable(runs = runs, epochSeconds = epochSeconds)
+            StageRunsTable(runs = runs, runMinutes = runMinutes)
         } else {
             val use24h = DateFormat.is24HourFormat(LocalContext.current)
             Hypnogram(
@@ -518,14 +523,66 @@ internal fun stageRunTotalsMinutes(
         .mapValues { (_, counts) -> counts.sum() * epochSeconds / 60 }
         .filterValues { minutes -> minutes >= 1 }
 
+/**
+ * Minutes per run, aligned with [runs]. Falls back to epoch-count math when
+ * timestamps are missing/mismatched; otherwise each epoch contributes its real
+ * span to the next epoch (or session end), capped at one epoch length, so
+ * burst/duplicate epochs contribute ~0 like the F-2 duration math.
+ */
+internal fun stageRunMinutes(
+    runs: List<Pair<SleepStage, Int>>,
+    timestampsMillis: List<Long>,
+    sessionEndMillis: Long?,
+    epochSeconds: Int
+): List<Int> {
+    val epochMs = epochSeconds.coerceAtLeast(1) * 1000L
+    val epochCount = runs.sumOf { it.second }
+    if (timestampsMillis.size != epochCount || epochCount == 0) {
+        return runs.map { (_, count) -> count * epochSeconds / 60 }
+    }
+    val result = mutableListOf<Int>()
+    var index = 0
+    for ((_, count) in runs) {
+        var runMs = 0L
+        for (k in 0 until count) {
+            val ts = timestampsMillis[index]
+            val boundary = when {
+                index + 1 < timestampsMillis.size -> timestampsMillis[index + 1]
+                sessionEndMillis != null && sessionEndMillis > ts -> sessionEndMillis
+                else -> ts + epochMs
+            }
+            runMs += (minOf(ts + epochMs, boundary) - ts).coerceIn(0L, epochMs)
+            index++
+        }
+        result += (runMs / 60_000L).toInt()
+    }
+    return result
+}
+
+/** Per-stage totals from precomputed per-run minutes; stages under a minute drop out. */
+internal fun stageTotalsMinutesFromRunMinutes(
+    runs: List<Pair<SleepStage, Int>>,
+    runMinutes: List<Int>
+): Map<SleepStage, Int> {
+    if (runMinutes.size != runs.size) return emptyMap()
+    return runs.mapIndexed { i, (stage, _) -> stage to runMinutes[i] }
+        .groupBy({ it.first }, { it.second })
+        .mapValues { (_, minutes) -> minutes.sum() }
+        .filterValues { minutes -> minutes >= 1 }
+}
+
 @Composable
 private fun StageRunsTable(
     runs: List<Pair<SleepStage, Int>>,
-    epochSeconds: Int
+    runMinutes: List<Int>
 ) {
     Column {
-        visibleStageRuns(runs, epochSeconds).forEachIndexed { index, (stage, count) ->
-            val minutes = count * epochSeconds / 60
+        // Runs rounding to 0 minutes hide, as before (see visibleStageRuns).
+        val visible = runs.mapIndexed { i, run -> run to runMinutes.getOrElse(i) { 0 } }
+            .filter { (_, minutes) -> minutes > 0 }
+        visible.forEachIndexed { index, entry ->
+            val stage = entry.first.first
+            val minutes = entry.second
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically

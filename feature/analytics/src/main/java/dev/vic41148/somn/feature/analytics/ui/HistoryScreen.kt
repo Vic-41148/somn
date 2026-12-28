@@ -75,6 +75,7 @@ import dev.vic41148.somn.core.ui.theme.ScoreTier
 import dev.vic41148.somn.core.ui.theme.scoreColor
 import dev.vic41148.somn.core.domain.model.SleepSession
 import dev.vic41148.somn.core.domain.usecase.ReportSummary
+import dev.vic41148.somn.core.domain.usecase.cappedDurationMinutes
 import dev.vic41148.somn.core.domain.usecase.formatDurationShort
 import dev.vic41148.somn.feature.analytics.AnalyticsViewModel
 import dev.vic41148.somn.feature.analytics.R
@@ -561,8 +562,9 @@ private fun SessionRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                val hours = session.sleepDurationMinutes / 60
-                val mins = session.sleepDurationMinutes % 60
+                val cappedMinutes = session.cappedDurationMinutes()
+                val hours = cappedMinutes / 60
+                val mins = cappedMinutes % 60
                 Text(
                     text = stringResource(R.string.session_duration_efficiency, hours, mins, session.sleepEfficiency.toInt()),
                     style = MaterialTheme.typography.labelMedium,

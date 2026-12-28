@@ -28,6 +28,20 @@ data class ReportSummary(
     val totalSleepMinutes: Int
 )
 
+/**
+ * F-2 retroactive cap for aggregate/list displays: sessions stored before the
+ * timestamp-derived duration fix can carry epoch-count durations exceeding
+ * time in bed (400m in a 394m bed). Aggregates cap at time in bed so no
+ * summary ever presents sleep longer than the night itself. Sessions with no
+ * recorded time in bed keep their stored duration.
+ */
+fun SleepSession.cappedDurationMinutes(): Int =
+    if (timeInBedMinutes > 0) {
+        sleepDurationMinutes.coerceIn(0, timeInBedMinutes)
+    } else {
+        sleepDurationMinutes.coerceAtLeast(0)
+    }
+
 /** Null when there is nothing to summarize, callers render their empty state instead. */
 fun summarizeSessions(
     sessions: List<SleepSession>,
@@ -63,7 +77,7 @@ fun summarizeSessions(
     return ReportSummary(
         nights = completed.size,
         avgScore = scored.map { it.sleepScore }.average().toInt().let { if (scored.isEmpty()) 0 else it },
-        avgDurationMinutes = completed.map { it.sleepDurationMinutes }.average().toInt(),
+        avgDurationMinutes = completed.map { it.cappedDurationMinutes() }.average().toInt(),
         avgEfficiencyPercent = (completed.map { it.sleepEfficiency }.average()).toInt(),
         avgDeepPercent = if (stageScored.isEmpty()) 0 else stageScored.map { it.deepSleepPercent }.average().toInt(),
         avgRemPercent = if (stageScored.isEmpty()) 0 else stageScored.map { it.remSleepPercent }.average().toInt(),
@@ -76,7 +90,7 @@ fun summarizeSessions(
         streakNights = consistency.streak,
         graceUsed = consistency.graceUsed,
         bankedNights = consistency.bankedNights,
-        totalSleepMinutes = completed.sumOf { it.sleepDurationMinutes }
+        totalSleepMinutes = completed.sumOf { it.cappedDurationMinutes() }
     )
 }
 

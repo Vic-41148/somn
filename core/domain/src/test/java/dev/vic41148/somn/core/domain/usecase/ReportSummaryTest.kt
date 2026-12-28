@@ -113,6 +113,18 @@ class ReportSummaryTest {
     }
 
     @Test
+    fun `stored duration exceeding time in bed is capped in aggregates`() {
+        // F-2 retroactive: a pre-fix restored night stored 400m in a 394m bed.
+        val today = LocalDate.now()
+        val inflated = sessionOn(today, durationMinutes = 400).copy(timeInBedMinutes = 394)
+        val summary = summarizeSessions(listOf(inflated), today = today)!!
+
+        assertThat(inflated.cappedDurationMinutes()).isEqualTo(394)
+        assertThat(summary.avgDurationMinutes).isEqualTo(394)
+        assertThat(summary.totalSleepMinutes).isEqualTo(394)
+    }
+
+    @Test
     fun `long break in summary steps down instead of zeroing`() {
         val today = LocalDate.now()
         // 8-night run, 5-day gap (pool is 3), 2-night run: 2 + 8/2 = 6.

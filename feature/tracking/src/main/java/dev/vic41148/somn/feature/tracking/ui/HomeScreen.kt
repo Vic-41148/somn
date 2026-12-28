@@ -67,6 +67,7 @@ import dev.vic41148.somn.core.domain.model.DebtLevel
 import dev.vic41148.somn.core.domain.model.SleepDebt
 import dev.vic41148.somn.core.domain.model.SleepSession
 import dev.vic41148.somn.core.domain.usecase.AdaptiveStageClassifier
+import dev.vic41148.somn.core.domain.usecase.cappedDurationMinutes
 import dev.vic41148.somn.core.domain.usecase.ReadinessResult
 import dev.vic41148.somn.core.domain.usecase.assessReadiness
 import dev.vic41148.somn.core.domain.usecase.buildOutlook
@@ -1188,7 +1189,7 @@ private fun WeeklyRhythmCard(
                             modifier = Modifier.height(72.dp)
                         ) {
                             val fraction = session
-                                ?.let { (it.sleepDurationMinutes / 480f).coerceIn(0f, 1f) }
+                                ?.let { (it.cappedDurationMinutes() / 480f).coerceIn(0f, 1f) }
                                 ?: 0f
                             Box(
                                 modifier = Modifier
