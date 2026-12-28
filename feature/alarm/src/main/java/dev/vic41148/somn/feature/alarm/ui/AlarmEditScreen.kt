@@ -49,17 +49,25 @@ fun AlarmEditScreen(
     var wakeWindow by rememberSaveable { mutableStateOf(30f) }
     var vibrationEnabled by rememberSaveable { mutableStateOf(true) }
     var gradualVolumeSeconds by rememberSaveable { mutableIntStateOf(60) }
+    var snoozeDurationMinutes by rememberSaveable { mutableIntStateOf(9) }
     var captchaTypeName by rememberSaveable { mutableStateOf(CaptchaType.NONE.name) }
     var showFullScreenPrompt by remember { mutableStateOf(false) }
     var isInitialized by rememberSaveable { mutableStateOf(false) }
-    var savedHour by rememberSaveable { mutableIntStateOf(7) }
-    var savedMinute by rememberSaveable { mutableIntStateOf(0) }
+    // Single source of truth for the edited time, seeded once per alarm (below) and
+    // kept in sync from the picker. Seeding is keyed by alarm id, not by the spinner
+    // flag, so a configuration-change recreation can never replay the stored alarm
+    // over unsaved edits: after rotation the restored hour/minute (the user's edits)
+    // win because seededAlarmId is restored with the same value.
+    var hour by rememberSaveable(alarmId) { mutableIntStateOf(7) }
+    var minute by rememberSaveable(alarmId) { mutableIntStateOf(0) }
+    var seededAlarmId by rememberSaveable { mutableStateOf(-1L) }
 
     LaunchedEffect(alarmId) {
         if (alarmId > 0) {
             if (!isInitialized) viewModel.loadAlarmForEditing(alarmId)
         } else {
             viewModel.setEditingAlarm(null)
+            seededAlarmId = 0L
             isInitialized = true
         }
     }
@@ -89,14 +97,14 @@ fun AlarmEditScreen(
             DateFormat.is24HourFormat(LocalContext.current)
         )
         val initialPickerState = rememberTimePickerState(
-            initialHour = savedHour,
-            initialMinute = savedMinute,
+            initialHour = hour,
+            initialMinute = minute,
             is24Hour = resolvedIs24Hour
         )
         var timePickerState by remember(resolvedIs24Hour) { mutableStateOf<TimePickerState>(initialPickerState) }
         LaunchedEffect(timePickerState.hour, timePickerState.minute) {
-            savedHour = timePickerState.hour
-            savedMinute = timePickerState.minute
+            hour = timePickerState.hour
+            minute = timePickerState.minute
         }
         var activePointers by remember { mutableIntStateOf(0) }
         var lastNoon by remember { mutableStateOf(if (timePickerState.hour >= 12) 1 else 0) }
@@ -125,22 +133,27 @@ fun AlarmEditScreen(
         }
 
         LaunchedEffect(editingAlarm) {
-            if (!isInitialized) {
-                editingAlarm?.let {
-                    label = it.label
-                    wakeWindow = it.wakeWindowMinutes.toFloat()
-                    repeatDays = it.repeatDays
-                    vibrationEnabled = it.vibrationEnabled
-                    gradualVolumeSeconds = it.gradualVolumeSeconds
-                    captchaTypeName = it.captchaType.name
-                    // The picker used to snapshot editingAlarm?.hour at first composition (null ->
-                    // 7:00) and never sync, so editing an alarm always opened showing 7:00 AM.
-                    savedHour = it.hour
-                    savedMinute = it.minute
-                    timePickerState.hour = it.hour
-                    timePickerState.minute = it.minute
-                    isInitialized = true
-                }
+            val alarm = editingAlarm ?: return@LaunchedEffect
+            // Seed exactly once per alarm id. The old isInitialized guard raced with
+            // saveable restoration after rotation, replaying the stored time over
+            // unsaved edits; seededAlarmId is itself saveable, so after recreation
+            // it already equals this alarm's id and the block is skipped.
+            if (seededAlarmId != alarm.id) {
+                seededAlarmId = alarm.id
+                label = alarm.label
+                wakeWindow = alarm.wakeWindowMinutes.toFloat()
+                repeatDays = alarm.repeatDays
+                vibrationEnabled = alarm.vibrationEnabled
+                gradualVolumeSeconds = alarm.gradualVolumeSeconds
+                snoozeDurationMinutes = alarm.snoozeDurationMinutes
+                captchaTypeName = alarm.captchaType.name
+                // The picker used to snapshot editingAlarm?.hour at first composition (null ->
+                // 7:00) and never sync, so editing an alarm always opened showing 7:00 AM.
+                hour = alarm.hour
+                minute = alarm.minute
+                timePickerState.hour = alarm.hour
+                timePickerState.minute = alarm.minute
+                isInitialized = true
             }
         }
 
@@ -170,23 +183,19 @@ fun AlarmEditScreen(
         // The dial now sits FIXED above the scroll region with the button pinned below it: a
         // verticalScroll parent used to steal the dial's circular drags (vertical components
         // scroll the form instead of moving the needle), which froze the needle animation.
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 24.dp)
-                .padding(top = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = if (alarmId > 0) stringResource(R.string.edit_alarm) else stringResource(R.string.new_alarm),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
+        val pickerContent: @Composable () -> Unit = {
             Box(
-                modifier = Modifier.pointerInput(Unit) {
+                modifier = Modifier
+                    .then(
+                        if (LocalConfiguration.current.orientation ==
+                            android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                        ) {
+                            Modifier.heightIn(max = 230.dp)
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .pointerInput(Unit) {
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent()
@@ -206,16 +215,8 @@ fun AlarmEditScreen(
             ) {
                 TimePicker(state = timePickerState)
             }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-
+        }
+        val fieldsContent: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             // Repeat Days
             Text(
                 text = stringResource(R.string.repeat_on),
@@ -385,6 +386,29 @@ fun AlarmEditScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             Text(
+                text = stringResource(R.string.alarm_snooze_duration),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.Start)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf(5, 9, 10, 15).forEach { minutes ->
+                    FilterChip(
+                        selected = snoozeDurationMinutes == minutes,
+                        onClick = { snoozeDurationMinutes = minutes },
+                        label = { Text(stringResource(R.string.alarm_snooze_minutes, minutes)) }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(
                 text = stringResource(R.string.alarm_captcha_override),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -415,8 +439,8 @@ fun AlarmEditScreen(
             }
 
                 Spacer(modifier = Modifier.height(24.dp))
-            }
-
+        }
+        val saveRowContent: @Composable () -> Unit = {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -438,6 +462,7 @@ fun AlarmEditScreen(
                                     wakeWindowMinutes = wakeWindow.toInt(),
                                     vibrationEnabled = vibrationEnabled,
                                     gradualVolumeSeconds = gradualVolumeSeconds,
+                                    snoozeDurationMinutes = snoozeDurationMinutes,
                                     captchaType = chosenCaptcha
                                 )
                             )
@@ -450,7 +475,8 @@ fun AlarmEditScreen(
                                 repeatDays = repeatDays,
                                 wakeWindowMinutes = wakeWindow.toInt(),
                                 vibrationEnabled = vibrationEnabled,
-                                gradualVolumeSeconds = gradualVolumeSeconds
+                                gradualVolumeSeconds = gradualVolumeSeconds,
+                                snoozeDurationMinutes = snoozeDurationMinutes
                             )
                         }
                         if (needsFullScreenIntentPrompt(
@@ -467,6 +493,72 @@ fun AlarmEditScreen(
                 ) {
                     Text(if (alarmId > 0) stringResource(R.string.update_alarm) else stringResource(R.string.save_alarm))
                 }
+            }
+        }
+        val isLandscape = LocalConfiguration.current.orientation ==
+            android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp)
+                .padding(top = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = if (alarmId > 0) stringResource(R.string.edit_alarm) else stringResource(R.string.new_alarm),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // In landscape the dial's intrinsic height can exceed the short screen
+            // height and push the pinned save row off the bottom (clipped to a
+            // sliver). Cap the dial height there so the button row always fits;
+            // the Material3 dial sizes itself from the height constraint.
+            if (isLandscape) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        pickerContent()
+                    }
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState()),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            fieldsContent()
+                        }
+                        saveRowContent()
+                    }
+                }
+            } else {
+                pickerContent()
+                Spacer(modifier = Modifier.height(16.dp))
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    fieldsContent()
+                }
+                saveRowContent()
             }
             if (showFullScreenPrompt) {
                 AlertDialog(

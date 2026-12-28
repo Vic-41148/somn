@@ -147,6 +147,35 @@ class NasSyncWorkerInstrumentedTest {
         assertThat(dao.clearClipPathCalls).isEqualTo(0)
     }
 
+    /**
+     * P1-2: a clip whose file is missing locally (e.g. a restored database pointing
+     * at files this install never had) must NOT be marked synced — if the file ever
+     * reappears at its recorded path a later run still has to upload it.
+     */
+    @Test
+    fun missingLocalClipStaysUnsyncedInsteadOfBeingMarkedSynced() = runBlocking {
+        val missing = File(context.cacheDir, "nas-worker-missing.wav")
+        if (missing.exists()) missing.delete()
+        val event = AudioEventEntity(
+            id = 8L,
+            sessionId = 42L,
+            timestampMillis = System.currentTimeMillis() - 48L * 3600 * 1000,
+            durationSeconds = 12,
+            type = "SNORING",
+            intensityDecibels = 40,
+            clipPath = missing.absolutePath,
+            syncedToNas = false
+        )
+        val dao = FakeAudioEventDao(listOf(event))
+        val nas = FakeNasClient()
+
+        val result = worker(dao, nas).doWork()
+
+        assertThat(result).isInstanceOf(ListenableWorker.Result.Success::class.java)
+        assertThat(nas.uploads).doesNotContain("clips/42/nas-worker-missing.wav.enc")
+        assertThat(dao.event(8L).syncedToNas).isFalse()
+    }
+
     @Test
     fun dbSnapshotUsesAnInstallAndTimestampNameNotTheLegacyName() = runBlocking {
         val nas = FakeNasClient()
@@ -237,15 +266,15 @@ class NasSyncWorkerInstrumentedTest {
 
         override suspend fun testConnection(config: NasConfig): NasTestResult = NasTestResult.Success
 
-        override suspend fun upload(
+        override suspend fun uploadDetailed(
             config: NasConfig,
             remotePath: String,
             data: InputStream,
             length: Long
-        ): Boolean {
+        ): NasUploadResult {
             data.readBytes()
             uploads += remotePath
-            return true
+            return NasUploadResult.Success
         }
 
         override suspend fun listFiles(config: NasConfig, remotePath: String): List<String> =

@@ -44,6 +44,20 @@ class ReadinessUseCaseTest {
     }
 
     @Test
+    fun `zero duration accidental sessions are excluded from the window`() {
+        val today = LocalDate.now()
+        val zeroTap = sessionOn(today, score = 30, durationMinutes = 0)
+
+        // A lone 0m row is not a night: nothing to assess.
+        assertThat(assessReadiness(listOf(zeroTap), noDebt(), nowMillis = nowMillis())).isNull()
+
+        // Mixed with real nights, the 0m row neither counts nor becomes "last night".
+        val real = (1..3).map { sessionOn(today.minusDays(it.toLong()), score = 80) }
+        val result = assessReadiness(real + zeroTap, noDebt(), nowMillis = nowMillis())!!
+        assertThat(result.nightsUsed).isEqualTo(3)
+    }
+
+    @Test
     fun `great week is READY`() {
         val today = LocalDate.now()
         val sessions = (0..6).map { sessionOn(today.minusDays(it.toLong()), score = 85) }

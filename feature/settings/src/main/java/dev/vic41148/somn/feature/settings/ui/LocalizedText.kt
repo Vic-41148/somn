@@ -339,6 +339,20 @@ internal fun russianSettingsText(text: String): String {
         "Симптомов достаточно, чтобы влиять на сон. Ночи с приливами и потоотделением прерывают сон, даже если общая длительность в норме. Стоит сопоставить это с динамикой эффективности."
     "High symptom load. This questionnaire is wellness information, not a diagnosis. But this level is worth mentioning to a doctor, because effective treatments exist." ->
         "Высокая выраженность симптомов. Опросник даёт информацию о самочувствии, а не диагноз. Но о таком уровне стоит рассказать врачу: эффективное лечение существует."
+    "I already have a recovery key" -> "У меня уже есть ключ восстановления"
+    "Cancel restore" -> "Отменить восстановление"
+    "Choose a backup to verify…" -> "Выберите резервную копию для проверки…"
+    "Choose where to save it…" -> "Выберите место сохранения…"
+    "Restart Somn" -> "Перезапустить Somn"
+    "Restart now" -> "Перезапустить сейчас"
+    "Save a copy of your current data first" -> "Сначала сохраните копию текущих данных"
+    "Use this key" -> "Использовать этот ключ"
+    "Use this recovery key?" -> "Использовать этот ключ восстановления?"
+    "Somn logo" -> "Логотип Somn"
+    "This folder still holds an older unencrypted backup (sleep_tracker.db). Somn keeps that file untouched and will not delete it. Move or delete it yourself if you do not need it." ->
+        "В этой папке всё ещё лежит старая незашифрованная резервная копия (sleep_tracker.db). Somn не изменяет этот файл и не удалит его. Переместите или удалите его сами, если он больше не нужен."
+    "Replace the sleep data on this device with the contents of a backup file. Settings are not restored. Sessions recorded after that backup are discarded, so a copy of the current data is saved first. The app re-arms the restored alarms automatically on the next app start." ->
+        "Заменить данные сна на этом устройстве содержимым файла резервной копии. Настройки не восстанавливаются. Сеансы, записанные после этой копии, будут отброшены, поэтому сначала сохраняется копия текущих данных. Приложение автоматически снова включит восстановленные будильники при следующем запуске."
     else -> null
     }
     if (label != null) return label

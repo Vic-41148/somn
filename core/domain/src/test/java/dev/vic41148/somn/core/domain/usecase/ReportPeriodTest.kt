@@ -139,6 +139,36 @@ class ReportPeriodTest {
     }
 
     @Test
+    fun `pdf model carries chart heading and footer in both languages`() {
+        val report = buildPeriodReport(emptyList(), ReportWindow.WEEK)
+
+        val english = toReportPdfModel(report, emptyList(), locale = java.util.Locale.US)
+        val russian = toReportPdfModel(report, emptyList(), locale = java.util.Locale("ru"))
+        val russianClinician = toClinicianPdfModel(emptyList(), locale = java.util.Locale("ru"))
+
+        assertThat(english.chartHeading).isEqualTo("Nightly scores")
+        assertThat(english.footer).isEqualTo("Generated on-device by Somn. Your data never left this phone.")
+        assertThat(russian.chartHeading).isEqualTo("Оценки по ночам")
+        assertThat(russian.footer).isEqualTo("Сформировано на устройстве в Somn. Ваши данные не покидали этот телефон.")
+        assertThat(russianClinician.chartHeading).isEqualTo("Оценки по ночам")
+        assertThat(russianClinician.footer).isEqualTo(russian.footer)
+    }
+
+    @Test
+    fun `period label includes start year only across calendar years`() {
+        fun millis(date: LocalDate) = date.atStartOfDay(zone).toInstant().toEpochMilli()
+
+        // Same-year range keeps the compact form.
+        assertThat(
+            formatPeriodLabel(millis(LocalDate.of(2026, 11, 27)), millis(LocalDate.of(2026, 12, 27)), java.util.Locale.US)
+        ).isEqualTo("27 Nov – 27 Dec 2026")
+        // Cross-year range must not read as a single day.
+        assertThat(
+            formatPeriodLabel(millis(LocalDate.of(2025, 12, 27)), millis(LocalDate.of(2026, 12, 27)), java.util.Locale.US)
+        ).isEqualTo("27 Dec 2025 – 27 Dec 2026")
+    }
+
+    @Test
     fun `pdf without scores keeps raw sleep numbers only`() {
         val sessions = listOf(sessionDaysAgo(1, score = 80), sessionDaysAgo(2, score = 60))
         val report = buildPeriodReport(sessions, ReportWindow.WEEK)

@@ -221,7 +221,11 @@ fun HistoryScreen(
                 item {
                     SummaryCard(
                         summary = report,
-                        rangeLabel = rangeLabel(rangeDays, context.resources),
+                        // Summary follows the range, not the type filter below:
+                        // say so in the title when a type filter is active so a
+                        // filtered list never reads as contradicting the header.
+                        rangeLabel = rangeLabel(rangeDays, context.resources) +
+                            selectedTypeFilter?.let { " · " + stringResource(sessionTypeLabelRes(it)) }.orEmpty(),
                         onRingClick = onNavigateToTrends,
                         showScores = showStreaksScores
                     )
@@ -354,43 +358,46 @@ fun HistoryScreen(
                         )
                     }
                 }
-                item {
-                    androidx.compose.material3.Button(
-                        onClick = onNavigateToTrends,
-                        modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
-                    ) {
-                        Text(stringResource(R.string.view_trends))
-                    }
+            }
+            // Navigation buttons and dock clearance are unconditional: inside the
+            // non-empty branch they vanished whenever a type/range filter matched
+            // 0 sessions, clamping the page at the empty-state text.
+            item {
+                androidx.compose.material3.Button(
+                    onClick = onNavigateToTrends,
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
+                ) {
+                    Text(stringResource(R.string.view_trends))
                 }
-                item {
-                    androidx.compose.material3.Button(
-                        onClick = onNavigateToCircadian,
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                    ) {
-                        Text(stringResource(R.string.view_circadian))
-                    }
+            }
+            item {
+                androidx.compose.material3.Button(
+                    onClick = onNavigateToCircadian,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                ) {
+                    Text(stringResource(R.string.view_circadian))
                 }
-                item {
-                    androidx.compose.material3.Button(
-                        onClick = onNavigateToVitals,
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                    ) {
-                        Text(stringResource(R.string.view_vitals))
-                    }
+            }
+            item {
+                androidx.compose.material3.Button(
+                    onClick = onNavigateToVitals,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                ) {
+                    Text(stringResource(R.string.view_vitals))
                 }
-                item {
-                    androidx.compose.material3.Button(
-                        onClick = onNavigateToReports,
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp)
-                    ) {
-                        Text(stringResource(R.string.view_reports))
-                    }
+            }
+            item {
+                androidx.compose.material3.Button(
+                    onClick = onNavigateToReports,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp)
+                ) {
+                    Text(stringResource(R.string.view_reports))
                 }
-                // The floating dock overlays content (no Scaffold slot), trailing
-                // clearance so the last rows scroll clear of the pill (#214).
-                item {
-                    Spacer(modifier = Modifier.height(96.dp))
-                }
+            }
+            // The floating dock overlays content (no Scaffold slot), trailing
+            // clearance so the last rows scroll clear of the pill (#214).
+            item {
+                Spacer(modifier = Modifier.height(96.dp))
             }
         }
     }
@@ -471,7 +478,7 @@ private fun SummaryCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            SummaryMiniStat(value = "${summary.nights}", label = stringResource(R.string.nights))
+            SummaryMiniStat(value = "${summary.nights}", label = nightsWordLabel(summary.nights))
             if (showScores) {
                 SummaryMiniStat(value = "${summary.streakNights}", label = stringResource(R.string.night_streak))
                 SummaryMiniStat(value = "${summary.bestScore}", label = stringResource(R.string.best_score))

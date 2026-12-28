@@ -41,6 +41,10 @@ class LocalBackupWorker @AssistedInject constructor(
                 WorkerOutcome.RETRY -> Result.retry()
                 WorkerOutcome.FAILURE -> Result.failure()
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // P1-6: WorkManager cancellation (e.g. REPLACE) must propagate, not be
+            // swallowed into a retry that races its replacement.
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Local backup failed (${e.javaClass.simpleName})")
             Result.retry()

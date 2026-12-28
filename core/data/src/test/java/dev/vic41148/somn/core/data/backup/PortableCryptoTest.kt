@@ -185,6 +185,12 @@ class PortableCryptoTest {
                 ?.contentEquals(plaintext) == true
         }
         assertThat(openedConfusable).isTrue()
+
+        // P0-1: the winning candidate for a confusable variant is the canonical form
+        // itself, so adoption can persist it instead of the raw typed text.
+        assertThat(RecoveryKeyInput.candidates(confusable).last()).isEqualTo(zeroKey)
+        val lowerDashless = zeroKey.lowercase().replace("-", "")
+        assertThat(RecoveryKeyInput.candidates(lowerDashless).last()).isEqualTo(zeroKey)
     }
 
     @Test

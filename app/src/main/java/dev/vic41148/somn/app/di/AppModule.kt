@@ -107,4 +107,17 @@ object AppModule {
     fun provideManualSessionUseCase(): ManualSessionUseCase {
         return ManualSessionUseCase()
     }
+
+    /**
+     * P1-4: lets BackupRepository refuse a restore while tracking is recording,
+     * without core:data depending on the tracking feature module.
+     */
+    @Provides
+    @Singleton
+    fun provideTrackingActivePredicate(
+    ): dev.vic41148.somn.core.data.backup.TrackingActivePredicate =
+        dev.vic41148.somn.core.data.backup.TrackingActivePredicate {
+            dev.vic41148.somn.feature.tracking.service.SleepTrackingService.trackingState.value !=
+                dev.vic41148.somn.feature.tracking.service.TrackingState.IDLE
+        }
 }

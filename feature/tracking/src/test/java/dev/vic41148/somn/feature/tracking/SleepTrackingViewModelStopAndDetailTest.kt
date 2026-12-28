@@ -124,6 +124,15 @@ class SleepTrackingViewModelStopAndDetailTest {
                 movementMagnitude = 0.01f
             )
         )
+        // Second epoch: single-epoch stops are now discarded as accidental taps.
+        database.sleepEpochDao().insert(
+            SleepEpochEntity(
+                sessionId = sessionId,
+                timestampMillis = now - 5 * 3600_000L + 30_000L,
+                stage = SleepStage.DEEP.name,
+                movementMagnitude = 0.01f
+            )
+        )
 
         fun clearViaStore(key: String, instance: SleepTrackingViewModel): ViewModelStore {
             val s = ViewModelStore()

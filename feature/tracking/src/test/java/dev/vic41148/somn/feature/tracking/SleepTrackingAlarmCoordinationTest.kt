@@ -127,6 +127,15 @@ class SleepTrackingAlarmCoordinationTest {
                 movementMagnitude = 0.05f
             )
         )
+        // Second epoch: single-epoch stops are now discarded as accidental taps.
+        database.sleepEpochDao().insert(
+            SleepEpochEntity(
+                sessionId = sessionId,
+                timestampMillis = now - 6 * 3600_000L + 30_000L,
+                stage = SleepStage.LIGHT.name,
+                movementMagnitude = 0.05f
+            )
+        )
         AlarmEndedSessionStore.save(
             context,
             AlarmEndedSession(
@@ -184,11 +193,30 @@ class SleepTrackingAlarmCoordinationTest {
         )
         val sessionId = database.sleepSessionDao().insert(
             SleepSessionEntity(
-                startTimeMillis = System.currentTimeMillis() - 10_000L,
+                startTimeMillis = System.currentTimeMillis() - 7 * 3600_000L,
                 endTimeMillis = 0L,
                 isCompleted = false,
                 sessionType = SessionType.MAIN_SLEEP.name,
                 timezoneId = "UTC"
+            )
+        )
+        // Two sleep epochs: sub-2-epoch stops are discarded as accidental taps,
+        // and this test needs the alarm-fired path to finalize a real night.
+        val epochBase = System.currentTimeMillis() - 6 * 3600_000L
+        database.sleepEpochDao().insert(
+            SleepEpochEntity(
+                sessionId = sessionId,
+                timestampMillis = epochBase,
+                stage = SleepStage.LIGHT.name,
+                movementMagnitude = 0.05f
+            )
+        )
+        database.sleepEpochDao().insert(
+            SleepEpochEntity(
+                sessionId = sessionId,
+                timestampMillis = epochBase + 30_000L,
+                stage = SleepStage.LIGHT.name,
+                movementMagnitude = 0.05f
             )
         )
 

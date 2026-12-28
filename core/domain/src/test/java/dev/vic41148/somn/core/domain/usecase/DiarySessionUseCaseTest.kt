@@ -168,6 +168,18 @@ class DiarySessionUseCaseTest {
     }
 
     @Test
+    fun zeroDurationRowsAreNeverPrimaryNightsOrBaselineContributors() {
+        // Accidental start/stop taps saved by older builds completed as 0m
+        // rows. They must not count as nights anywhere (streaks, debt,
+        // readiness, chronotype/stage baselines).
+        val zero = trackedNight(startMillis, 0)
+
+        assertEquals(false, zero.countsAsPrimaryNight())
+        assertEquals(false, zero.countsTowardStageBaselines())
+        assertEquals(0, weeklyRhythm(listOf(zero), java.time.ZoneId.of("UTC"), zero.wakeDay(java.time.ZoneId.of("UTC")), 7).count { it.second != null })
+    }
+
+    @Test
     fun diaryNightCountsTowardWeeklyRhythmStreak() {
         val diary = build()!!
         val wakeDate = diary.wakeDay(java.time.ZoneId.of("UTC"))

@@ -2,6 +2,8 @@
     <string name="history">History</string>
     <string name="clear">Clear</string>
     <string name="delete">Delete</string>
+    <string name="delete_session_title">Delete this session?</string>
+    <string name="delete_session_message">This permanently deletes the night, its stages and any recordings. This cannot be undone.</string>
     <string name="export">Export</string>
     <string name="add_manual_entry">Add a manual entry</string>
     <string name="selected_sessions">%1$d Selected</string>
@@ -166,6 +168,9 @@
     <string name="analytics_nights_one">%1$d night</string>
     <string name="analytics_nights_few">%1$d nights</string>
     <string name="analytics_nights_other">%1$d nights</string>
+    <string name="analytics_night_word_one">Night</string>
+    <string name="analytics_night_word_few">Nights</string>
+    <string name="analytics_night_word_other">Nights</string>
     <string name="session_type_main">Main Sleep</string>
     <string name="session_type_nap">Nap</string>
     <string name="session_type_commute">Commute</string>

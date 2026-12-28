@@ -17,6 +17,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -43,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -104,12 +107,17 @@ fun HomeScreen(
     val trackingState by viewModel.trackingState.collectAsState()
     val trackingMode by viewModel.trackingMode.collectAsState()
     var currentDateKey by remember { mutableStateOf(java.time.LocalDate.now()) }
+    var currentHour by remember {
+        mutableIntStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
+    }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                 val now = java.time.LocalDate.now()
                 if (currentDateKey != now) currentDateKey = now
+                val nowHour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+                if (currentHour != nowHour) currentHour = nowHour
                 habitViewModel.refreshDate(now)
             }
         }
@@ -124,6 +132,8 @@ fun HomeScreen(
                 currentDateKey = now
                 habitViewModel.refreshDate(now)
             }
+            val nowHour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+            if (currentHour != nowHour) currentHour = nowHour
         }
     }
     // Home-screen widget tap-through (SleepTrackingService.EXTRA_START_TRACKING): one-tap
@@ -784,8 +794,11 @@ fun HomeScreen(
         }
 
         // Spec §5 Wind-down CTA, evenings only (17:00–23:00). One tap into the toolkit.
-        val eveningNow = remember {
-            java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 17..23
+        // Keyed on date + hour (both tick above): a keyless remember froze the gate at
+        // first composition, so the card never appeared at 17:00 nor hid at midnight
+        // while Home stayed composed.
+        val eveningNow = remember(currentDateKey, currentHour) {
+            currentHour in 17..23
         }
         if (showHomeWindDown && eveningNow) {
             Spacer(modifier = Modifier.height(16.dp))
@@ -924,6 +937,7 @@ private fun scoreTone(score: Int): String = when {
  * jump straight to that Morning Review.
  */
 /** 4.8 morning form: latency, awakenings, WASO, and subjective quality for a stopped diary block. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DiaryMorningForm(
     onSave: (latencyMinutes: Int, awakenings: Int, wasoMinutes: Int, quality: Int, onResult: (Boolean) -> Unit) -> Unit,
@@ -934,6 +948,7 @@ private fun DiaryMorningForm(
     var waso by rememberSaveable { mutableStateOf(10f) }
     var quality by rememberSaveable { mutableStateOf(3) }
     var showError by remember { mutableStateOf(false) }
+    var showDiscardConfirm by remember { mutableStateOf(false) }
     val moodLabels = listOf(
         stringResource(R.string.mood_exhausted),
         stringResource(R.string.mood_tired),
@@ -988,12 +1003,25 @@ private fun DiaryMorningForm(
             style = MaterialTheme.typography.bodyMedium
         )
         Spacer(modifier = Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        // FlowRow: five intrinsic-width chips overflow a plain Row on narrow
+        // screens (the "Great" chip was clipped off the edge and untappable).
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
             moodLabels.forEachIndexed { index, label ->
                 FilterChip(
                     selected = quality == index + 1,
                     onClick = { quality = index + 1 },
-                    label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                    label = {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 )
             }
         }
@@ -1007,7 +1035,7 @@ private fun DiaryMorningForm(
         }
         Spacer(modifier = Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onCancel) {
+            OutlinedButton(onClick = { showDiscardConfirm = true }) {
                 Text(stringResource(R.string.diary_cancel))
             }
             Button(onClick = {
@@ -1018,7 +1046,64 @@ private fun DiaryMorningForm(
                 Text(stringResource(R.string.diary_save))
             }
         }
+        if (showDiscardConfirm) {
+            AlertDialog(
+                onDismissRequest = { showDiscardConfirm = false },
+                title = { Text(stringResource(R.string.diary_discard_title)) },
+                text = { Text(stringResource(R.string.diary_discard_body)) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showDiscardConfirm = false
+                        onCancel()
+                    }) {
+                        Text(
+                            stringResource(R.string.diary_cancel),
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDiscardConfirm = false }) {
+                        Text(stringResource(R.string.diary_discard_keep))
+                    }
+                }
+            )
+        }
     }
+}
+
+/** Label-only night word (EN 1/few-other, RU 1/few/other) for the x/7 ring caption. */
+@Composable
+private fun nightsRingLabel(count: Int): String {
+    val isRu = LocalConfiguration.current.locales[0]?.language == "ru"
+    val res = if (!isRu) {
+        if (count == 1) R.string.tracking_home_night_label_one
+        else R.string.tracking_home_night_label_other
+    } else {
+        when {
+            count % 10 == 1 && count % 100 != 11 -> R.string.tracking_home_night_label_one
+            count % 10 in 2..4 && count % 100 !in 12..14 -> R.string.tracking_home_night_label_few
+            else -> R.string.tracking_home_night_label_other
+        }
+    }
+    return stringResource(res)
+}
+
+/** Baseline-pending line with the night count pluralised for the current locale. */
+@Composable
+private fun baselinePendingLabel(count: Int): String {
+    val isRu = LocalConfiguration.current.locales[0]?.language == "ru"
+    val res = if (!isRu) {
+        if (count == 1) R.string.tracking_home_baseline_pending_one
+        else R.string.tracking_home_baseline_pending_other
+    } else {
+        when {
+            count % 10 == 1 && count % 100 != 11 -> R.string.tracking_home_baseline_pending_one
+            count % 10 in 2..4 && count % 100 !in 12..14 -> R.string.tracking_home_baseline_pending_few
+            else -> R.string.tracking_home_baseline_pending_other
+        }
+    }
+    return stringResource(res, count)
 }
 
 @Composable
@@ -1036,7 +1121,7 @@ private fun WeeklyRhythmCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             StatRing(
-                label = stringResource(R.string.tracking_home_nights),
+                label = nightsRingLabel(logged),
                 value = "$logged/7",
                 fraction = (logged / 7f).coerceIn(0f, 1f),
                 color = MaterialTheme.colorScheme.primary,
@@ -1187,7 +1272,7 @@ private fun MorningReadyCard(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = stringResource(R.string.tracking_home_baseline_pending, readiness.nightsUsed),
+                        text = baselinePendingLabel(readiness.nightsUsed),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

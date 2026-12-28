@@ -73,14 +73,23 @@ class SleepRepository @Inject constructor(
     /**
      * Cancels every stored alarm through [scheduler] (F-X5). Must run while the alarm
      * rows still exist — after a tables wipe the ids are unknowable and OS-held
-     * PendingIntents would survive to ring for deleted data. Best-effort per alarm.
+     * PendingIntents would survive to ring for deleted data. Best-effort per alarm,
+     * but the result is honest: false when any cancellation failed (P1-5), so the
+     * caller can warn instead of reporting a clean wipe.
      */
-    suspend fun cancelAllAlarms(scheduler: dev.vic41148.somn.core.domain.repository.AlarmScheduler) {
+    suspend fun cancelAllAlarms(
+        scheduler: dev.vic41148.somn.core.domain.repository.AlarmScheduler
+    ): Boolean {
+        var allCancelled = true
         allAlarmIds().forEach { id ->
             runCatching { scheduler.cancel(id) }
+                .onFailure { allCancelled = false }
         }
         runCatching { scheduler.cancelAllSnoozes() }
+            .onFailure { allCancelled = false }
         runCatching { scheduler.clearDirectBootMirror() }
+            .onFailure { allCancelled = false }
+        return allCancelled
     }
 
     // --- Sessions ---

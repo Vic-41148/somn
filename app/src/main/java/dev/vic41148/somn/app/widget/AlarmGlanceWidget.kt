@@ -20,6 +20,7 @@ import dagger.hilt.components.SingletonComponent
 import dev.vic41148.somn.app.MainActivity
 import dev.vic41148.somn.app.R
 import dev.vic41148.somn.core.data.repository.AlarmRepository
+import dev.vic41148.somn.feature.alarm.receiver.AlarmReceiver
 import dev.vic41148.somn.core.domain.model.Alarm
 import dev.vic41148.somn.feature.tracking.service.SleepTrackingService
 import kotlinx.coroutines.CoroutineScope
@@ -112,7 +113,9 @@ class AlarmGlanceWidget : AppWidgetProvider() {
 
             views.setOnClickPendingIntent(
                 R.id.widget_alarm_root,
-                widgetMainLaunchPendingIntent(context, 13)
+                widgetMainLaunchPendingIntent(context, 13) {
+                    putExtra(AlarmReceiver.EXTRA_OPEN_ALARMS, true)
+                }
             )
 
             appWidgetManager.updateAppWidget(appWidgetId, views)

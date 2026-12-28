@@ -183,6 +183,8 @@ class SomnPreferencesRepository @Inject constructor(
         val FREE_RUNNING_SCHEDULE = booleanPreferencesKey("free_running_schedule")
         /** 4.8: open diary entry start (epoch millis), absent when no diary block is open. */
         val DIARY_START_MILLIS = longPreferencesKey("diary_start_millis")
+        /** 4.8: diary entry stop (epoch millis), set when Stop is tapped; absent until then. */
+        val DIARY_PENDING_STOP_MILLIS = longPreferencesKey("diary_pending_stop_millis")
         /** 4.12 D10: the only two caffeine-profile inputs (half-life 3.5h / 7.9h). */
         val CAFFEINE_SMOKER = booleanPreferencesKey("caffeine_smoker")
         val HORMONAL_CONTRACEPTION = booleanPreferencesKey("hormonal_contraception")
@@ -204,12 +206,18 @@ class SomnPreferencesRepository @Inject constructor(
                 throw exception
             }
         }.map { preferences ->
-            try {
-                dev.vic41148.somn.core.domain.model.TrackingMode.valueOf(
-                    preferences[PreferencesKeys.TRACKING_MODE] ?: "ACCELEROMETER"
-                )
-            } catch (e: Exception) {
+            // F-30: Sonar UI is disabled until hardware calibration, so a stored
+            // SONAR preference (older builds) must never take effect silently.
+            if (!dev.vic41148.somn.core.domain.model.SONAR_FEATURE_ENABLED) {
                 dev.vic41148.somn.core.domain.model.TrackingMode.ACCELEROMETER
+            } else {
+                try {
+                    dev.vic41148.somn.core.domain.model.TrackingMode.valueOf(
+                        preferences[PreferencesKeys.TRACKING_MODE] ?: "ACCELEROMETER"
+                    )
+                } catch (e: Exception) {
+                    dev.vic41148.somn.core.domain.model.TrackingMode.ACCELEROMETER
+                }
             }
         }
 
@@ -258,8 +266,15 @@ class SomnPreferencesRepository @Inject constructor(
         }
 
     suspend fun updateTrackingMode(mode: dev.vic41148.somn.core.domain.model.TrackingMode) {
+        // F-30: while the Sonar feature is disabled, writes coerce to accelerometer
+        // so no caller can re-enable it behind the hidden Settings picker.
+        val effective = if (dev.vic41148.somn.core.domain.model.SONAR_FEATURE_ENABLED) {
+            mode
+        } else {
+            dev.vic41148.somn.core.domain.model.TrackingMode.ACCELEROMETER
+        }
         context.dataStore.edit { preferences ->
-            preferences[PreferencesKeys.TRACKING_MODE] = mode.name
+            preferences[PreferencesKeys.TRACKING_MODE] = effective.name
         }
     }
 
@@ -923,6 +938,30 @@ class SomnPreferencesRepository @Inject constructor(
         context.dataStore.edit { prefs ->
             if (millis == null) prefs.remove(PreferencesKeys.DIARY_START_MILLIS)
             else prefs[PreferencesKeys.DIARY_START_MILLIS] = millis
+        }
+    }
+
+    /**
+     * 4.8: diary stop tapped on the morning form. Persisted alongside the start so
+     * process death between Stop and Save restores the form with the original stop
+     * time instead of forcing a re-stop at a later wall-clock time.
+     */
+    val diaryPendingStopMillis: Flow<Long?> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { it[PreferencesKeys.DIARY_PENDING_STOP_MILLIS] }
+
+    suspend fun setDiaryPendingStopMillis(millis: Long?) {
+        context.dataStore.edit { prefs ->
+            if (millis == null) prefs.remove(PreferencesKeys.DIARY_PENDING_STOP_MILLIS)
+            else prefs[PreferencesKeys.DIARY_PENDING_STOP_MILLIS] = millis
+        }
+    }
+
+    /** Clears start + pending stop atomically (save success and discard). */
+    suspend fun clearDiaryBlock() {
+        context.dataStore.edit { prefs ->
+            prefs.remove(PreferencesKeys.DIARY_START_MILLIS)
+            prefs.remove(PreferencesKeys.DIARY_PENDING_STOP_MILLIS)
         }
     }
 

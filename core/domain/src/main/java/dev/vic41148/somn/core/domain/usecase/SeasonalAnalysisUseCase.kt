@@ -91,8 +91,8 @@ class SeasonalAnalysisUseCase {
             currentSeason    = currentSeason,
             seasonalPatterns = seasonalPatterns,
             currentTrend     = currentTrend,
-            insight          = buildInsight(currentSeason, currentTrend, seasonalPatterns.size),
-            russianInsight   = buildInsight(currentSeason, currentTrend, seasonalPatterns.size, russian = true)
+            insight          = buildInsight(currentSeason, currentTrend, seasonalPatterns.size, bySeasonRaw.size),
+            russianInsight   = buildInsight(currentSeason, currentTrend, seasonalPatterns.size, bySeasonRaw.size, russian = true)
         )
     }
 
@@ -168,6 +168,7 @@ class SeasonalAnalysisUseCase {
         currentSeason: Season,
         trend: SeasonalTrend?,
         patternCount: Int,
+        seasonsPresent: Int = patternCount,
         russian: Boolean = false
     ): String? {
         if (patternCount == 0) return null
@@ -181,7 +182,7 @@ class SeasonalAnalysisUseCase {
                 return "Данных достаточно за $seasons. Продолжайте отслеживание в сезон «" +
                     "${seasonNameRu(currentSeason)}», чтобы построить сезонную норму."
             }
-            return "Tracking across ${Season.values().size} seasons. Currently ${patternCount} season(s) " +
+            return "Tracking across $seasonsPresent season(s). Currently ${patternCount} season(s) " +
                    "have enough data. Keep tracking through ${currentSeason.displayName} " +
                    "to build your seasonal baseline."
         }

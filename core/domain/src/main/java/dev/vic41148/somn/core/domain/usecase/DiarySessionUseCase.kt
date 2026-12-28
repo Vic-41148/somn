@@ -64,13 +64,17 @@ class DiarySessionUseCase {
 /**
  * D13 primary-night rule: diary nights are main overnight sleep blocks (unlike
  * naps/commute/shift sessions) for streaks, debt, readiness, and bedtime timing.
+ * Zero-duration rows (accidental start/stop taps saved by older builds) are
+ * never nights: they carry no sleep and must not move any baseline.
  */
 fun SleepSession.countsAsPrimaryNight(): Boolean =
-    sessionType == SessionType.MAIN_SLEEP || sessionType == SessionType.DIARY
+    sleepDurationMinutes > 0 &&
+        (sessionType == SessionType.MAIN_SLEEP || sessionType == SessionType.DIARY)
 
 /**
  * D13 baseline rule: diary nights feed duration totals (debt, readiness,
  * streaks) but never stage percentages, scores, or sensor-derived baselines.
+ * Zero-duration rows are excluded for the same reason as above.
  */
 fun SleepSession.countsTowardStageBaselines(): Boolean =
-    sessionType != SessionType.DIARY
+    sleepDurationMinutes > 0 && sessionType != SessionType.DIARY

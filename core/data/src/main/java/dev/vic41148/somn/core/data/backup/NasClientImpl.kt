@@ -87,12 +87,12 @@ class NasClientImpl @Inject constructor(
             }
         }
 
-    override suspend fun upload(
+    override suspend fun uploadDetailed(
         config: NasConfig,
         remotePath: String,
         data: InputStream,
         length: Long
-    ): Boolean = withContext(Dispatchers.IO) {
+    ): NasUploadResult = withContext(Dispatchers.IO) {
         when (config.protocol) {
             NasProtocol.WEBDAV -> uploadWebDav(config, remotePath, data, length)
         }
@@ -137,13 +137,19 @@ class NasClientImpl @Inject constructor(
         }
     }
 
+    /** Explicit port when present, else the scheme default — for origin comparison. */
+    private fun effectivePort(url: URL): Int =
+        if (url.port != -1) url.port else url.defaultPort
+
     private fun isCleartextAllowed(url: URL): Boolean {
         val host = url.host
         if (host == "localhost" || host == "127.0.0.1" || host == "::1") return true
+        // Fail closed (P2-18): an unreadable platform policy must never silently
+        // permit unencrypted credential-bearing traffic.
         return try {
-            NetworkSecurityPolicy.getInstance()?.isCleartextTrafficPermitted(host) ?: true
+            NetworkSecurityPolicy.getInstance()?.isCleartextTrafficPermitted(host) ?: false
         } catch (_: Throwable) {
-            true
+            false
         }
     }
 
@@ -270,16 +276,29 @@ class NasClientImpl @Inject constructor(
             if (!location.isNullOrBlank()) {
                 val resolved = URL(url, location)
                 // Never downgrade HTTPS redirects to plain HTTP.
-                if (!isHttps || resolved.protocol.equals("https", ignoreCase = true)) {
-                    return executeWebDavMethod(
-                        resolved.toString(),
-                        method,
-                        config,
-                        extraHeaders,
-                        maxBodyBytes,
-                        redirectsRemaining - 1
+                if (isHttps && !resolved.protocol.equals("https", ignoreCase = true)) {
+                    return response
+                }
+                // P1-8: never carry Basic credentials to a different origin. A
+                // cross-host/cross-port redirect is refused outright; same-origin
+                // redirects (the common trailing-slash/colleciton shape) keep auth.
+                val sameOrigin =
+                    resolved.protocol.equals(url.protocol, ignoreCase = true) &&
+                        resolved.host.equals(url.host, ignoreCase = true) &&
+                        effectivePort(resolved) == effectivePort(url)
+                if (!sameOrigin) {
+                    throw IOException(
+                        "Refusing cross-origin WebDAV redirect from ${url.host} to ${resolved.host}"
                     )
                 }
+                return executeWebDavMethod(
+                    resolved.toString(),
+                    method,
+                    config,
+                    extraHeaders,
+                    maxBodyBytes,
+                    redirectsRemaining - 1
+                )
             }
         }
         return response
@@ -367,30 +386,6 @@ class NasClientImpl @Inject constructor(
      * and standard RFC 4918 servers reject it with `409 Conflict` until every ancestor
      * collection exists via `MKCOL` (`201 Created` / `405 Method Not Allowed` = already exists).
      */
-    private suspend fun ensureWebDavCollections(config: NasConfig, remotePath: String): Boolean {
-        val parentSegments = pathSegments(remotePath).dropLast(1)
-        if (parentSegments.isEmpty()) return true
-
-        var currentUrl = buildBaseUrl(config).trimEnd('/')
-        var ensuredBase = false
-        for (segment in parentSegments) {
-            currentUrl = "$currentUrl/${encodePathSegment(segment)}"
-            var code = ensureCollectionPath(currentUrl, config)
-            if (code == 409 && !ensuredBase && pathSegments(config.path).isNotEmpty()) {
-                // If the configured base subfolder doesn't exist yet, create its hierarchy once.
-                ensuredBase = true
-                if (ensureBasePathCollections(config)) {
-                    code = ensureCollectionPath(currentUrl, config)
-                }
-            }
-            if (code !in 200..299 && code != 405) {
-                Log.e(TAG, "WebDAV MKCOL rejected (HTTP $code)")
-                return false
-            }
-        }
-        return true
-    }
-
     private suspend fun ensureBasePathCollections(config: NasConfig): Boolean =
         ensureBasePathCollectionsCode(config) == null
 
@@ -431,7 +426,8 @@ class NasClientImpl @Inject constructor(
             }
             conn = openConnection(url, "OPTIONS", config)
             conn.responseCode
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) {
             logWebDavFailure("WebDAV test failed", config, e)
             return NasTestResult.Failure(NasTestResult.Stage.CONNECTION)
         } finally {
@@ -450,7 +446,8 @@ class NasClientImpl @Inject constructor(
 
         val mkcolCode = try {
             ensureBasePathCollectionsCode(config)
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) {
             logWebDavFailure("WebDAV test folder creation failed", config, e)
             return NasTestResult.Failure(NasTestResult.Stage.CONNECTION)
         }
@@ -463,7 +460,8 @@ class NasClientImpl @Inject constructor(
             .toByteArray(Charsets.UTF_8)
         val putCode = try {
             putWebDav(config, probeName, ByteArrayInputStream(payload), payload.size.toLong())
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) {
             logWebDavFailure("WebDAV test upload failed", config, e)
             return NasTestResult.Failure(NasTestResult.Stage.CONNECTION)
         }
@@ -479,7 +477,8 @@ class NasClientImpl @Inject constructor(
                 getCode in 200..299 -> NasTestResult.Failure(NasTestResult.Stage.VERIFY)
                 else -> NasTestResult.Failure(NasTestResult.Stage.GET, getCode)
             }
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) {
             logWebDavFailure("WebDAV test read-back failed", config, e)
             result = NasTestResult.Failure(NasTestResult.Stage.CONNECTION)
         }
@@ -490,7 +489,8 @@ class NasClientImpl @Inject constructor(
             if (result == NasTestResult.Success && deleteCode !in 200..299) {
                 result = NasTestResult.Failure(NasTestResult.Stage.DELETE, deleteCode)
             }
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) {
             logWebDavFailure("WebDAV test cleanup failed", config, e)
             if (result == NasTestResult.Success) {
                 result = NasTestResult.Failure(NasTestResult.Stage.DELETE)
@@ -548,22 +548,71 @@ class NasClientImpl @Inject constructor(
         remotePath: String,
         data: InputStream,
         length: Long
-    ): Boolean {
-        return try {
-            if (!ensureWebDavCollections(config, remotePath)) {
-                return false
-            }
+    ): NasUploadResult {
+        try {
+            ensureWebDavCollectionsDetailed(config, remotePath)?.let { return it }
             val code = putWebDav(config, remotePath, data, length)
             if (code !in 200..299) {
                 Log.e(TAG, "WebDAV upload rejected (HTTP $code)")
-                false
-            } else {
-                true
+                return NasUploadResult.Failure(NasTestResult.Stage.PUT, code)
             }
+            // P1-3: a 2xx PUT alone does not prove the server stored every byte.
+            // When the server answers HEAD with a Content-Length, an explicit
+            // mismatch is a failed upload — never mark it synced on faith.
+            val (headCode, headLength) = headWebDav(config, remotePath)
+            if (headCode in 200..299 && headLength >= 0 && headLength != length) {
+                Log.e(TAG, "WebDAV upload size mismatch: sent $length, server holds $headLength")
+                return NasUploadResult.Failure(NasTestResult.Stage.VERIFY, headCode)
+            }
+            return NasUploadResult.Success
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             logWebDavFailure("WebDAV upload failed", config, e)
-            false
+            return NasUploadResult.Failure(NasTestResult.Stage.CONNECTION)
         }
+    }
+
+    /**
+     * One HEAD round-trip: HTTP code plus the advertised Content-Length (-1 when absent).
+     * Goes through the raw-socket path like MKCOL/PROPFIND: header parsing is ours,
+     * so the length is read exactly as sent.
+     */
+    private suspend fun headWebDav(config: NasConfig, remotePath: String): Pair<Int, Long> {
+        val url = buildTargetUrl(config, remotePath)
+        val response = executeWebDavMethod(url, "HEAD", config)
+        val length = response.headers["content-length"]?.toLongOrNull() ?: -1L
+        return response.code to length
+    }
+
+    /**
+     * Collection-ensuring variant of [ensureWebDavCollections] that reports the
+     * refusing HTTP code instead of a bare boolean (P1-9).
+     */
+    private suspend fun ensureWebDavCollectionsDetailed(
+        config: NasConfig,
+        remotePath: String
+    ): NasUploadResult.Failure? {
+        val parentSegments = pathSegments(remotePath).dropLast(1)
+        if (parentSegments.isEmpty()) return null
+
+        var currentUrl = buildBaseUrl(config).trimEnd('/')
+        var ensuredBase = false
+        for (segment in parentSegments) {
+            currentUrl = "$currentUrl/${encodePathSegment(segment)}"
+            var code = ensureCollectionPath(currentUrl, config)
+            if (code == 409 && !ensuredBase && pathSegments(config.path).isNotEmpty()) {
+                ensuredBase = true
+                if (ensureBasePathCollections(config)) {
+                    code = ensureCollectionPath(currentUrl, config)
+                }
+            }
+            if (code !in 200..299 && code != 405) {
+                Log.e(TAG, "WebDAV MKCOL rejected (HTTP $code)")
+                return NasUploadResult.Failure(NasTestResult.Stage.MKCOL, code)
+            }
+        }
+        return null
     }
 
     private suspend fun listWebDav(config: NasConfig, remotePath: String): List<String> {
@@ -593,7 +642,8 @@ class NasClientImpl @Inject constructor(
                 }
                 .filter { it.isNotBlank() }
                 .toList()
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) {
             logWebDavFailure("WebDAV list failed", config, e)
             emptyList()
         }
@@ -602,7 +652,8 @@ class NasClientImpl @Inject constructor(
     private suspend fun deleteWebDav(config: NasConfig, remotePath: String): Boolean {
         return try {
             deleteWebDavCode(config, remotePath) in 200..299
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) {
             logWebDavFailure("WebDAV delete failed", config, e)
             false
         }

@@ -13,4 +13,5 @@
     <string name="backup_integrity_failed">Проверка целостности резервной копии не пройдена, восстановление отменено.</string>
     <string name="restore_failed">Не удалось восстановить данные.</string>
     <string name="backup_wrong_recovery_key">Неверный ключ восстановления или повреждённый файл резервной копии.</string>
+    <string name="restore_blocked_tracking_active">Сначала остановите отслеживание сна, затем восстанавливайте резервную копию.</string>
 </resources>

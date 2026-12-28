@@ -91,7 +91,7 @@ fun MenopauseSurveyScreen(
                 title = { Text("Menopause check-in") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = settingsText("Back"))
                     }
                 }
             )

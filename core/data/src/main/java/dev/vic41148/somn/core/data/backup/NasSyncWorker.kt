@@ -46,9 +46,13 @@ class NasSyncWorker @AssistedInject constructor(
         const val TAG = "NasSyncWorker"
         const val WORK_NAME = "nas_sync"
         const val KEY_FAILURE_REASON = "failure_reason"
+        const val KEY_FAILURE_DETAIL = "failure_detail"
         const val FAILURE_NO_CONFIG = "no_config"
         const val FAILURE_NO_PASSPHRASE = "no_passphrase"
         const val FAILURE_RETRY_EXHAUSTED = "retry_exhausted"
+        const val FAILURE_LOCAL_BACKUP_FAILED = "local_backup_failed"
+        const val FAILURE_NAS_FAILED = "nas_failed"
+        const val FAILURE_LOCAL_AND_NAS_FAILED = "local_and_nas_failed"
         private const val CLIP_AGE_HOURS = 24L
 
         fun enqueue(
@@ -63,12 +67,28 @@ class NasSyncWorker @AssistedInject constructor(
         }
     }
 
+    /** Distinct local-vs-NAS failure reporting (P1-9): reason keys + stage/code detail. */
+    private fun failureData(localFailed: Boolean, nasDetail: String?): androidx.work.Data {
+        val reason = when {
+            localFailed && nasDetail != null -> FAILURE_LOCAL_AND_NAS_FAILED
+            localFailed -> FAILURE_LOCAL_BACKUP_FAILED
+            nasDetail != null -> FAILURE_NAS_FAILED
+            else -> FAILURE_RETRY_EXHAUSTED
+        }
+        val builder = androidx.work.Data.Builder().putString(KEY_FAILURE_REASON, reason)
+        nasDetail?.let { builder.putString(KEY_FAILURE_DETAIL, it) }
+        return builder.build()
+    }
+
     override suspend fun doWork(): Result {
         Log.d(TAG, "NAS sync started")
 
-        // Any step below that was requested but did not complete flips this, so the run ends
-        // in retry instead of a false "sync complete". Disabled-by-choice states stay success.
-        var hadFailure = false
+        // Local-backup and NAS failures are tracked separately (P1-9): either flips
+        // the run into retry instead of a false "sync complete", but the reported
+        // reason names which side broke. Disabled-by-choice states stay success.
+        var localBackupFailed = false
+        val nasFailureDetails = mutableListOf<String>()
+        fun nasDetail(): String? = nasFailureDetails.take(3).joinToString("; ").ifBlank { null }
 
         // 1. Always run local backup first
         try {
@@ -83,19 +103,21 @@ class NasSyncWorker @AssistedInject constructor(
                 is BackupRepository.BackupResult.Failure ->
                     Log.e(TAG, "Local backup failed: ${result.message}")
             }
-            if (localBackupOutcome(result) == WorkerOutcome.RETRY) hadFailure = true
+            if (localBackupOutcome(result) == WorkerOutcome.RETRY) localBackupFailed = true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Local backup failed (${e.javaClass.simpleName})")
-            hadFailure = true
+            localBackupFailed = true
         }
 
         // 2. Store flavor is strictly offline: stop after the local SAF backup.
         if (!ChannelNetworkPolicy.NETWORK_ENABLED) {
             Log.d(TAG, "Store flavor: remote NAS sync disabled")
-            return when (nasSyncOutcome(hadFailure, runAttemptCount)) {
+            return when (nasSyncOutcome(localBackupFailed, runAttemptCount)) {
                 WorkerOutcome.SUCCESS -> Result.success()
                 WorkerOutcome.RETRY -> Result.retry()
-                WorkerOutcome.FAILURE -> Result.failure(workDataOf(KEY_FAILURE_REASON to FAILURE_RETRY_EXHAUSTED))
+                WorkerOutcome.FAILURE -> Result.failure(failureData(localBackupFailed, null))
             }
         }
 
@@ -103,10 +125,10 @@ class NasSyncWorker @AssistedInject constructor(
         val nasEnabled = preferencesRepository.nasEnabled.first()
         if (!nasEnabled) {
             Log.d(TAG, "NAS disabled, skipping remote sync")
-            return when (nasSyncOutcome(hadFailure, runAttemptCount)) {
+            return when (nasSyncOutcome(localBackupFailed, runAttemptCount)) {
                 WorkerOutcome.SUCCESS -> Result.success()
                 WorkerOutcome.RETRY -> Result.retry()
-                WorkerOutcome.FAILURE -> Result.failure(workDataOf(KEY_FAILURE_REASON to FAILURE_RETRY_EXHAUSTED))
+                WorkerOutcome.FAILURE -> Result.failure(failureData(localBackupFailed, null))
             }
         }
 
@@ -137,8 +159,10 @@ class NasSyncWorker @AssistedInject constructor(
             val clipPath = event.clipPath ?: continue
             val clipFile = File(clipPath)
             if (!clipFile.exists()) {
-                // File gone, mark synced anyway to avoid retry loops
-                audioEventDao.markSynced(event.id)
+                // P1-2: file gone (e.g. a restored database pointing at files this
+                // install never had). Log and skip WITHOUT marking synced — if the
+                // file ever reappears at this path a later run must still upload it.
+                Log.w(TAG, "Clip file missing locally, leaving unsynced: ${clipFile.name}")
                 continue
             }
 
@@ -149,26 +173,30 @@ class NasSyncWorker @AssistedInject constructor(
 
                 // Upload
                 val remoteName = NasRemotePaths.clip(event.sessionId, clipFile.name)
-                val uploaded = nasClient.upload(
+                when (val upload = nasClient.uploadDetailed(
                     config, remoteName,
                     ByteArrayInputStream(encrypted),
                     encrypted.size.toLong()
-                )
-
-                if (uploaded) {
-                    audioEventDao.markSynced(event.id)
-                    // Keep the local clip: NAS upload is a backup copy, not offloading. There
-                    // is no download path back to the phone, so deleting here would destroy
-                    // the only playable copy. Clip retention (age setting) owns local deletion.
-                    successCount++
-                    Log.d(TAG, "Synced: ${clipFile.name}")
-                } else {
-                    Log.e(TAG, "Clip upload rejected: ${clipFile.name}")
-                    hadFailure = true
+                )) {
+                    is NasUploadResult.Success -> {
+                        audioEventDao.markSynced(event.id)
+                        // Keep the local clip: NAS upload is a backup copy, not offloading. There
+                        // is no download path back to the phone, so deleting here would destroy
+                        // the only playable copy. Clip retention (age setting) owns local deletion.
+                        successCount++
+                        Log.d(TAG, "Synced: ${clipFile.name}")
+                    }
+                    is NasUploadResult.Failure -> {
+                        Log.e(TAG, "Clip upload failed (${upload.stage} HTTP ${upload.httpCode}): ${clipFile.name}")
+                        nasFailureDetails += "clip ${clipFile.name}: ${upload.stage}" +
+                            (upload.httpCode?.let { " HTTP $it" } ?: "")
+                    }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to sync clip (${e.javaClass.simpleName})")
-                hadFailure = true
+                nasFailureDetails += "clip ${clipFile.name}: CONNECTION"
             }
         }
 
@@ -183,7 +211,7 @@ class NasSyncWorker @AssistedInject constructor(
                 val dbFile = backupRepository.databaseFile()
                 if (!dbFile.exists()) {
                     Log.e(TAG, "Database missing at ${dbFile.path}. No snapshot uploaded.")
-                    hadFailure = true
+                    nasFailureDetails += "db: CONNECTION"
                 } else {
                     val staging = File.createTempFile("nas-db-snapshot", ".enc", applicationContext.cacheDir)
                     try {
@@ -194,25 +222,30 @@ class NasSyncWorker @AssistedInject constructor(
                         val remoteName = "db/" + BackupNaming.nasSnapshotName(
                             installId, java.time.Instant.now()
                         )
-                        val uploaded = staging.inputStream().use { encryptedStream ->
-                            nasClient.upload(config, remoteName, encryptedStream, staging.length())
+                        val upload = staging.inputStream().use { encryptedStream ->
+                            nasClient.uploadDetailed(config, remoteName, encryptedStream, staging.length())
                         }
-                        if (uploaded) {
+                        if (upload is NasUploadResult.Success) {
                             Log.d(TAG, "DB snapshot uploaded to $remoteName")
                         } else {
-                            Log.e(TAG, "DB snapshot upload rejected")
-                            hadFailure = true
+                            val failure = upload as NasUploadResult.Failure
+                            Log.e(TAG, "DB snapshot upload failed (${failure.stage} HTTP ${failure.httpCode})")
+                            nasFailureDetails += "db snapshot: ${failure.stage}" +
+                                (failure.httpCode?.let { " HTTP $it" } ?: "")
                         }
                     } finally {
                         staging.delete()
                     }
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "DB upload failed (${e.javaClass.simpleName})")
-            hadFailure = true
+            nasFailureDetails += "db snapshot: CONNECTION"
         }
 
+        val hadFailure = localBackupFailed || nasFailureDetails.isNotEmpty()
         return when (nasSyncOutcome(hadFailure, runAttemptCount)) {
             WorkerOutcome.SUCCESS -> {
                 Log.d(TAG, "NAS sync complete. Synced $successCount clips.")
@@ -224,7 +257,7 @@ class NasSyncWorker @AssistedInject constructor(
             }
             WorkerOutcome.FAILURE -> {
                 Log.e(TAG, "NAS sync exhausted retry budget after $runAttemptCount retries.")
-                Result.failure(workDataOf(KEY_FAILURE_REASON to FAILURE_RETRY_EXHAUSTED))
+                Result.failure(failureData(localBackupFailed, nasDetail()))
             }
         }
     }

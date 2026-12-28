@@ -361,13 +361,22 @@ class AnalyticsViewModel @Inject constructor(
         uri: android.net.Uri
     ) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching {
+            val ok = runCatching {
                 val csv = exportEpochsCsv(epochs, zone)
                 context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
                     out.write(csv.toByteArray(Charsets.UTF_8))
                 } ?: error("Could not open the destination")
-            }.onFailure { e ->
+                true
+            }.getOrElse { e ->
                 android.util.Log.e("AnalyticsViewModel", "Epoch CSV export failed", e)
+                false
+            }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                android.widget.Toast.makeText(
+                    context,
+                    if (ok) "CSV saved" else "Could not save CSV",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
             }
         }
     }

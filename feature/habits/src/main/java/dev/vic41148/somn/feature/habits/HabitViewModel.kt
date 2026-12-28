@@ -1,8 +1,11 @@
 package dev.vic41148.somn.feature.habits
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.vic41148.somn.core.ui.localization.withAppLocale
 import dev.vic41148.somn.core.data.repository.HabitLogRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.domain.model.TimeFormatPreference
@@ -45,6 +48,7 @@ enum class HabitLogFeedback(@param:androidx.annotation.StringRes val messageRes:
 
 @HiltViewModel
 class HabitViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val habitLogRepository: HabitLogRepository,
     private val sleepRepository: SleepRepository,
     private val userProfileRepository: UserProfileRepository,
@@ -202,6 +206,7 @@ class HabitViewModel @Inject constructor(
             session.id to runCatching { tagRepository.getTagsForSession(session.id) }
                 .getOrDefault(emptyList()).map { it.name }.toSet()
         }
+        val locale = appContext.withAppLocale().resources.configuration.locales[0]
         return tagsBySession.values.flatten().distinct().mapNotNull { tagName ->
             tagImpact(
                 tagName,
@@ -210,7 +215,8 @@ class HabitViewModel @Inject constructor(
                         tagged = tagsBySession[session.id]?.contains(tagName) == true,
                         score = session.sleepScore
                     )
-                }
+                },
+                locale = locale
             )
         }.sortedByDescending { kotlin.math.abs(it.taggedAvgScore - it.untaggedAvgScore) }
     }

@@ -43,7 +43,11 @@ class BackupRepository @Inject constructor(
     private val alarmScheduler: AlarmScheduler,
     // Bound in core:notifications (which depends on this module, not the reverse);
     // the default keeps manually-constructed repositories in tests notifier-free.
-    private val backupFailureNotifier: BackupFailureNotifier = BackupFailureNotifier.NONE
+    private val backupFailureNotifier: BackupFailureNotifier = BackupFailureNotifier.NONE,
+    // Bound in the app module from SleepTrackingService state; the default never
+    // blocks, keeping manually-constructed repositories in tests working.
+    private val trackingActive: dev.vic41148.somn.core.data.backup.TrackingActivePredicate =
+        dev.vic41148.somn.core.data.backup.TrackingActivePredicate.NEVER
 ) {
     companion object {
         private const val TAG = "BackupRepository"
@@ -82,7 +86,14 @@ class BackupRepository @Inject constructor(
          */
         data class SuccessRestartRequired(
             val preRestoreSnapshot: String? = null,
-            val usedPassphrase: Boolean = false
+            val usedPassphrase: Boolean = false,
+            /**
+             * The exact passphrase form that opened the envelope: the raw input when it
+             * matched byte-for-byte, else its normalized recovery-key form. Adoption must
+             * persist this — never the raw hand-typed variant — or backups written later
+             * would be encrypted behind a key the user's written record cannot open.
+             */
+            val resolvedPassphrase: String? = null
         ) : RestoreResult
 
         /**
@@ -273,16 +284,28 @@ class BackupRepository @Inject constructor(
         if (prefsFile.exists()) {
             // RV-M4: dated prefs copies — the legacy fixed-name file is never
             // opened for writing again, and older dated copies are pruned only
-            // after this one verifies byte-for-byte.
-            val prefsName = BackupNaming.prefsName(java.time.Instant.now())
+            // after this one verifies byte-for-byte. The name carries this
+            // install's ID (P2-12), and the expected digest is captured from the
+            // copy stream itself, so a DataStore rewrite of the source file
+            // between copy and verify cannot false-fail the verification.
+            val prefsName = BackupNaming.prefsName(installId, java.time.Instant.now())
+            var copiedDigest: ByteArray? = null
             val prefsDoc = createNewDocumentInTree(documentTree, prefsName) { output ->
-                prefsFile.inputStream().use { it.copyTo(output) }
+                val digesting = java.security.DigestInputStream(
+                    prefsFile.inputStream(), java.security.MessageDigest.getInstance("SHA-256")
+                )
+                digesting.use { input ->
+                    input.copyTo(output)
+                    copiedDigest = digesting.messageDigest.digest()
+                }
             }
-            if (prefsDoc == null || !verifyWrittenBytes(prefsDoc, prefsFile)) {
+            if (prefsDoc == null || copiedDigest == null ||
+                !verifyWrittenBytes(prefsDoc, copiedDigest!!)
+            ) {
                 prefsDoc?.let { runCatching { it.delete() } }
                 return BackupResult.Failure(text(R.string.backup_preferences_not_written))
             }
-            pruneOldPrefsCopies(documentTree, prefsName)
+            pruneOldPrefsCopies(documentTree, prefsName, installId)
         }
 
         pruneOwnBackups(documentTree, installId)
@@ -332,12 +355,17 @@ class BackupRepository @Inject constructor(
         false
     }
 
-    /** Deletes older dated prefs copies; the legacy fixed-name file is never touched. */
-    private fun pruneOldPrefsCopies(tree: DocumentFile, keepName: String) {
+    /**
+     * Deletes older dated prefs copies written by this install; the legacy
+     * fixed-name file and other installs' copies are never touched (P2-12).
+     */
+    private fun pruneOldPrefsCopies(tree: DocumentFile, keepName: String, installId: String) {
         try {
             tree.listFiles().forEach { file ->
                 val name = file.name
-                if (name != null && name != keepName && BackupNaming.isDatedPrefsName(name)) {
+                if (name != null && name != keepName &&
+                    BackupNaming.parsePrefsInstallId(name) == installId
+                ) {
                     runCatching { file.delete() }
                 }
             }
@@ -396,14 +424,17 @@ class BackupRepository @Inject constructor(
         }
     }
 
-    /** Byte-for-byte check of a just-written copy against its source file. */
-    internal fun verifyWrittenBytes(doc: DocumentFile, source: File): Boolean {
+    /**
+     * Byte-for-byte check of a just-written copy against the digest captured while
+     * that copy was being written (P2-12) — the destination is re-read and hashed,
+     * never the (possibly since-rewritten) source file.
+     */
+    internal fun verifyWrittenBytes(doc: DocumentFile, expectedDigest: ByteArray): Boolean {
         return try {
             val writtenDigest = context.contentResolver.openInputStream(doc.uri)?.use { input ->
                 digestOf(input)
             } ?: return false
-            val sourceDigest = source.inputStream().use { digestOf(it) }
-            writtenDigest.contentEquals(sourceDigest)
+            writtenDigest.contentEquals(expectedDigest)
         } catch (e: Exception) {
             Log.w(TAG, "Written copy failed byte verification (${e.javaClass.simpleName})")
             false
@@ -452,20 +483,22 @@ class BackupRepository @Inject constructor(
     }
 
     /**
-     * True when [passphrase] opens the encrypted backup at [backupUri] and the payload
-     * is a valid Somn database. Used to verify an existing recovery key the user typed
-     * (F-R1) before adopting it, so a typo cannot silently become the active key and
-     * lock every future backup behind a key nobody holds. Nothing is changed on disk.
+     * The exact passphrase form that opens the encrypted backup at [backupUri] (raw input
+     * or its normalized recovery-key form), or null when none does. Used to verify an
+     * existing recovery key the user typed (F-R1) before adopting it, so a typo cannot
+     * silently become the active key and lock every future backup behind a key nobody
+     * holds — and so adoption persists the form that actually unlocked the envelope.
+     * Nothing is changed on disk.
      */
-    suspend fun verifyPassphraseAgainstBackup(backupUri: Uri, passphrase: String): Boolean =
+    suspend fun verifyPassphraseAgainstBackup(backupUri: Uri, passphrase: String): String? =
         withContext(Dispatchers.IO) {
-            if (passphrase.isBlank()) return@withContext false
+            if (passphrase.isBlank()) return@withContext null
             val staging = File(context.cacheDir, "verify-${System.currentTimeMillis()}.db")
             try {
                 val resolver = context.contentResolver
                 val declaredSize = resolver.query(backupUri, arrayOf(OpenableColumns.SIZE), null, null, null)
                     ?.use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else -1L } ?: -1L
-                if (declaredSize > MAX_RESTORE_BYTES) return@withContext false
+                if (declaredSize > MAX_RESTORE_BYTES) return@withContext null
 
                 val prefix = resolver.openInputStream(backupUri)?.use { input ->
                     ByteArray(8).also { buffer ->
@@ -476,8 +509,8 @@ class BackupRepository @Inject constructor(
                             offset += read
                         }
                     }
-                } ?: return@withContext false
-                if (!portableCrypto.isPortableEnvelope(prefix)) return@withContext false
+                } ?: return@withContext null
+                if (!portableCrypto.isPortableEnvelope(prefix)) return@withContext null
 
                 // Hand-typed keys may differ in case, dashes, padding, or confusable
                 // letters, so try the exact input first, then the normalized form.
@@ -498,15 +531,15 @@ class BackupRepository @Inject constructor(
                         continue
                     }
                     if (looksLikeSqlite(staging) && keyManager.passesIntegrityCheck(staging, null)) {
-                        return@withContext true
+                        return@withContext candidate
                     }
                 }
-                false
+                null
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Recovery key verification failed (${e.javaClass.simpleName})")
-                false
+                null
             } finally {
                 staging.delete()
             }
@@ -532,6 +565,12 @@ class BackupRepository @Inject constructor(
         passphrase: String?,
         safetyCopyDestinationUri: Uri?
     ): RestoreResult = withContext(Dispatchers.IO) {
+        // P1-4: never close Room while tracking may still write epochs/clips into it.
+        // Enforced here (not only in callers) so every restore entry point — settings,
+        // update-restore, future callers — is covered; nothing is touched on refusal.
+        if (trackingActive.isActive()) {
+            return@withContext RestoreResult.Failure(text(R.string.restore_blocked_tracking_active))
+        }
         val staging = File(context.cacheDir, "restore-${System.currentTimeMillis()}.db")
         var databaseClosed = false
         try {
@@ -563,6 +602,9 @@ class BackupRepository @Inject constructor(
                 return@withContext RestoreResult.Failure(text(R.string.backup_passphrase_required))
             }
 
+            // The candidate form that actually opened the envelope (raw or normalized);
+            // adoption and the safety copy must use it, never the raw typed variant.
+            var winningPassphrase: String? = null
             if (encrypted) {
                 // Hand-typed keys may differ in case, dashes, padding, or confusable
                 // letters, so try the exact input first, then the normalized form.
@@ -581,6 +623,7 @@ class BackupRepository @Inject constructor(
                             text(R.string.backup_file_open_failed)
                         )
                         decrypted = true
+                        winningPassphrase = candidate
                         break
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
@@ -654,7 +697,9 @@ class BackupRepository @Inject constructor(
             // The safety copy is mandatory when there is data: ask for a destination or abort
             // before closing or replacing anything (F-R2).
             val preRestoreSnapshot = when (
-                val outcome = writePreRestoreSnapshot(safetyCopyDestinationUri, passphrase)
+                val outcome = writePreRestoreSnapshot(
+                    safetyCopyDestinationUri, winningPassphrase ?: passphrase
+                )
             ) {
                 is PreRestoreOutcome.Written -> outcome.location
                 PreRestoreOutcome.SkippedNoData -> null
@@ -689,15 +734,19 @@ class BackupRepository @Inject constructor(
                 } finally {
                     tmp.delete()
                 }
-                // The old -wal/-shm describe the *previous* database and would corrupt the restored one.
+                // The old -wal/-shm/-journal describe the *previous* database and would
+                // corrupt the restored one (P2-15: journal included, like every other
+                // swap path).
                 File("${target.path}-wal").delete()
                 File("${target.path}-shm").delete()
+                File("${target.path}-journal").delete()
             }
 
             Log.i(TAG, "Database restored (pre-restore snapshot: ${preRestoreSnapshot ?: "none"})")
             RestoreResult.SuccessRestartRequired(
                 preRestoreSnapshot,
-                usedPassphrase = encrypted && !passphrase.isNullOrBlank()
+                usedPassphrase = encrypted && !passphrase.isNullOrBlank(),
+                resolvedPassphrase = winningPassphrase
             )
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -778,26 +827,38 @@ class BackupRepository @Inject constructor(
      * the chosen backup folder, NAS, Health Connect, their own Downloads exports —
      * are deliberately untouched, and crash logs stay per PRIVACY.md.
      */
-    suspend fun deleteAppStorageBackupCopies() = withContext(Dispatchers.IO) {
-        runCatching { File(context.filesDir, "update_backups").deleteRecursively() }
-        runCatching { File(context.cacheDir, "pre_update").deleteRecursively() }
+    /**
+     * Returns false when any file/dir could not be deleted, so the wipe caller can
+     * warn honestly instead of reporting a clean deletion over leftover recordings
+     * or snapshots (P1-5). A path that does not exist counts as deleted.
+     */
+    suspend fun deleteAppStorageBackupCopies(): Boolean = withContext(Dispatchers.IO) {
+        var allDeleted = true
+        fun deleteTree(file: File) {
+            if (file.exists() && !file.deleteRecursively()) allDeleted = false
+        }
+        deleteTree(File(context.filesDir, "update_backups"))
+        deleteTree(File(context.cacheDir, "pre_update"))
         listOf("sleep_talk", "sleep_snore", "sleep_cough", "sleep_events").forEach { name ->
-            runCatching { File(context.filesDir, name).deleteRecursively() }
+            deleteTree(File(context.filesDir, name))
         }
         val stagingPrefixes = listOf(
             "backup-plain", "nas-db-plain", "pre-restore-plain", "restore-", "verify-",
             "nas-db-snapshot", "preupdate-", "somn-preupdate-", "somn-export-", "play_"
         )
         context.cacheDir.listFiles()?.forEach { file ->
-            if (stagingPrefixes.any { file.name.startsWith(it) }) {
-                runCatching { file.delete() }
+            if (stagingPrefixes.any { file.name.startsWith(it) } && !file.delete()) {
+                Log.w(TAG, "Wipe could not delete staging file ${file.name}")
+                allDeleted = false
             }
         }
-        deleteVisiblePreUpdateMirrors()
+        if (!deleteVisiblePreUpdateMirrors()) allDeleted = false
+        allDeleted
     }
 
     /** Deletes the visible-storage mirrors the update flow wrote (`somn-preupdate-*`). */
-    private fun deleteVisiblePreUpdateMirrors() {
+    private fun deleteVisiblePreUpdateMirrors(): Boolean {
+        var allDeleted = true
         try {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                 val uri = android.provider.MediaStore.Downloads.getContentUri(
@@ -815,24 +876,27 @@ class BackupRepository @Inject constructor(
                     while (cursor.moveToNext()) ids.add(cursor.getLong(0))
                 }
                 ids.forEach { id ->
-                    runCatching {
+                    val deleted = runCatching {
                         context.contentResolver.delete(
                             android.content.ContentUris.withAppendedId(uri, id), null, null
-                        )
-                    }
+                        ) > 0
+                    }.getOrDefault(false)
+                    if (!deleted) allDeleted = false
                 }
             } else {
                 val base = android.os.Environment.getExternalStoragePublicDirectory(
                     android.os.Environment.DIRECTORY_DOCUMENTS
-                ) ?: return
+                ) ?: return true
                 val dir = java.io.File(base, "Somn/update_backups")
                 dir.listFiles()
                     ?.filter { it.name.startsWith(dev.vic41148.somn.core.data.backup.PreUpdateBackupFiles.SNAPSHOT_PREFIX) }
-                    ?.forEach { file -> runCatching { file.delete() } }
+                    ?.forEach { file -> if (!file.delete()) allDeleted = false }
             }
         } catch (e: Exception) {
             Log.w(TAG, "Visible mirror sweep failed (${e.javaClass.simpleName})")
+            allDeleted = false
         }
+        return allDeleted
     }
 
     /** Resolves the real on-disk database path. */
@@ -867,7 +931,22 @@ class BackupRepository @Inject constructor(
             val key = keyManager.getOrCreatePassphrase()
             val staged = File(dest.parentFile, "${dest.name}.writing")
             try {
-                checkpointWal()
+                // A busy checkpoint must never produce a snapshot: the copy would pass
+                // verification as an older consistent state while silently dropping
+                // committed WAL frames. Retry briefly (a reader transaction usually
+                // ends quickly), then abort without writing anything.
+                var checkpointed = false
+                repeat(5) { attempt ->
+                    checkpointed = checkpointWal()
+                    if (!checkpointed && attempt < 4) kotlinx.coroutines.delay(50)
+                }
+                if (!checkpointed) {
+                    Log.e(
+                        TAG,
+                        "Encrypted pre-update snapshot aborted: WAL checkpoint stayed busy; nothing written."
+                    )
+                    return@withContext false
+                }
                 dest.parentFile?.mkdirs()
                 live.copyTo(staged, overwrite = true)
                 if (!isFullyVerifiedEncryptedSnapshot(staged, key)) {
@@ -1079,15 +1158,25 @@ class BackupRepository @Inject constructor(
 
     /**
      * Merges the write-ahead log into the main database file so a plain file copy is a complete,
-     * consistent snapshot.
+     * consistent snapshot. Returns true only when the checkpoint ran to completion
+     * (`busy == 0`): a busy result means a reader still holds WAL frames that a raw
+     * file copy would silently omit, so snapshot callers must retry or abort instead
+     * of writing a stale-but-verifiable copy.
      */
-    internal fun checkpointWal() {
-        try {
-            database.openHelper.writableDatabase
+    internal fun checkpointWal(): Boolean {
+        return try {
+            val complete = database.openHelper.writableDatabase
                 .query("PRAGMA wal_checkpoint(TRUNCATE)")
-                .use { it.moveToFirst() }
+                .use { cursor -> cursor.moveToFirst() && cursor.getInt(0) == 0 }
+            if (!complete) {
+                Log.w(TAG, "WAL checkpoint busy; recent writes may not be in the main file yet")
+            }
+            complete
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "WAL checkpoint failed; backup may omit recent writes", e)
+            false
         }
     }
 

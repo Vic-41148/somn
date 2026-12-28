@@ -208,6 +208,14 @@ class SettingsViewModel @Inject constructor(
     val needsSafetyCopyDestination: StateFlow<Boolean> =
         _needsSafetyCopyDestination.asStateFlow()
 
+    /**
+     * P2-19: the last restore failure reason, shown persistently on the backup
+     * screen until the next attempt or a success. The transient export-status
+     * snackbar alone left users staring at a closed dialog with no reason.
+     */
+    private val _lastRestoreError = MutableStateFlow<String?>(null)
+    val lastRestoreError: StateFlow<String?> = _lastRestoreError.asStateFlow()
+
     // Declared before the init block on purpose: init launches ~30 collectors that write
     // this, and on a cold entry (main thread busy verifying classes) a fast resume can
     // win the race against the rest of construction, a later declaration NPEs under R8.
@@ -678,7 +686,17 @@ class SettingsViewModel @Inject constructor(
 
     fun updateAdhdMode(enabled: Boolean) {
         _settings.value = _settings.value.copy(adhdMode = enabled)
-        saveProfileTransform { it.copy(neurodivergentProfile = it.neurodivergentProfile.copy(adhdMode = enabled)) }
+        // Keep medicationTracking aligned with adhdMode (the onboarding rule):
+        // flipping ADHD off in Settings must not orphan the Medication card via a
+        // stale medicationTracking=true left over from onboarding.
+        saveProfileTransform {
+            it.copy(
+                neurodivergentProfile = it.neurodivergentProfile.copy(
+                    adhdMode = enabled,
+                    medicationTracking = enabled
+                )
+            )
+        }
     }
 
     fun updateAsdMode(enabled: Boolean) {
@@ -878,13 +896,25 @@ class SettingsViewModel @Inject constructor(
                         )
                     }
                 }
+                // P1-4: give the stop intent a bounded moment to actually reach IDLE
+                // before clearing tables under the still-running writer. The wait is
+                // capped so a wedged service cannot block the wipe forever.
+                var idleWaited = 0
+                while (dev.vic41148.somn.feature.tracking.service.SleepTrackingService.trackingState.value !=
+                    dev.vic41148.somn.feature.tracking.service.TrackingState.IDLE &&
+                    idleWaited < 20
+                ) {
+                    kotlinx.coroutines.delay(100)
+                    idleWaited++
+                }
                 // Run the entire wipe NonCancellable so deleting user_profile (which triggers
                 // NavHost to swap to onboarding and clear this ViewModelStore) cannot abort
                 // backup-file sweeping or preferencesRepository.clearAll() mid-flight (F-29).
+                var fullyDeleted = true
                 kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                     // Cancel armed alarms while their rows still exist (F-X5): AlarmManager
                     // PendingIntents are OS-held and survive a tables-only wipe.
-                    sleepRepository.cancelAllAlarms(alarmScheduler)
+                    if (!sleepRepository.cancelAllAlarms(alarmScheduler)) fullyDeleted = false
                     windDownScheduler.cancel()
                     // Tables first, files last (F-X1/X4): deleteAllData hops to IO itself,
                     // and the app-storage sweep runs only once the wipe has succeeded.
@@ -892,11 +922,16 @@ class SettingsViewModel @Inject constructor(
                     // cannot export a half-wiped database (or prune during the sweep).
                     backupRepository.withBackupLock {
                         sleepRepository.deleteAllData()
-                        backupRepository.deleteAppStorageBackupCopies()
+                        if (!backupRepository.deleteAppStorageBackupCopies()) fullyDeleted = false
                         preferencesRepository.clearAll()
                     }
                 }
-                "All data deleted"
+                if (fullyDeleted) {
+                    "All data deleted"
+                } else {
+                    "All data deleted, but some alarms or backup files could not be " +
+                        "removed from this device. Check Storage in system Settings."
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 "Failed to delete data: ${e.message}"
@@ -1023,9 +1058,12 @@ class SettingsViewModel @Inject constructor(
     fun adoptExistingRecoveryKey(backupUri: android.net.Uri, passphrase: String) {
         viewModelScope.launch {
             _exportStatus.value = "Verifying recovery key..."
-            val verified = backupRepository.verifyPassphraseAgainstBackup(backupUri, passphrase)
-            if (verified) {
-                preferencesRepository.updateBackupPassphrase(passphrase)
+            // Persist the exact form that opened the envelope (normalized when the typed
+            // variant only matched after normalization), never the raw typed text: later
+            // backups must stay openable with the canonical written key.
+            val winning = backupRepository.verifyPassphraseAgainstBackup(backupUri, passphrase)
+            if (winning != null) {
+                preferencesRepository.updateBackupPassphrase(winning)
                 _exportStatus.value = "Recovery key saved"
             } else {
                 _exportStatus.value = "That key does not open the selected backup"
@@ -1085,6 +1123,7 @@ class SettingsViewModel @Inject constructor(
         context: Context? = null
     ) {
         viewModelScope.launch {
+            _lastRestoreError.value = null
             // 1.10: never close Room while tracking may still write epochs into it.
             // Refuse with a localized message (English fallback without a context);
             // the live database and the pending retry stay untouched.
@@ -1092,8 +1131,10 @@ class SettingsViewModel @Inject constructor(
                     dev.vic41148.somn.feature.tracking.service.SleepTrackingService.trackingState.value
                 )
             ) {
-                _exportStatus.value = context?.getString(R.string.restore_blocked_tracking_active)
+                val message = context?.getString(R.string.restore_blocked_tracking_active)
                     ?: "Stop sleep tracking before restoring a backup."
+                _exportStatus.value = message
+                _lastRestoreError.value = message
                 return@launch
             }
             _exportStatus.value = "Restoring..."
@@ -1103,13 +1144,16 @@ class SettingsViewModel @Inject constructor(
                 is BackupRepository.RestoreResult.SuccessRestartRequired -> {
                     pendingRestoreRetry.clear()
                     _needsSafetyCopyDestination.value = false
+                    // Adopt the resolved form that opened the envelope, not the raw typed
+                    // variant: future backups must open with the canonical written key.
+                    val adoptKey = result.resolvedPassphrase ?: passphrase
                     if (shouldOfferAdoptedRestoreKey(
                             result.usedPassphrase,
-                            passphrase,
+                            adoptKey,
                             preferencesRepository.getBackupPassphrase()
                         )
                     ) {
-                        _adoptRestoreKeyOffer.value = passphrase
+                        _adoptRestoreKeyOffer.value = adoptKey
                     }
                     _exportStatus.value = buildString {
                         append("Restore complete. Restart Somn to load it.")
@@ -1132,6 +1176,7 @@ class SettingsViewModel @Inject constructor(
                     pendingRestoreRetry.clear()
                     _needsSafetyCopyDestination.value = false
                     _exportStatus.value = "Restore failed: ${result.message}"
+                    _lastRestoreError.value = result.message
                     if (restoreRequiresRestart(result)) {
                         _restartRequired.value = true
                     }

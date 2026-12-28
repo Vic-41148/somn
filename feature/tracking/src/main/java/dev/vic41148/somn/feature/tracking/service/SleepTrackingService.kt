@@ -1131,6 +1131,13 @@ class SleepTrackingService : Service() {
             oversleepThresholdMinutes = oversleepThresholdMinutes
         )
 
+        // Accidental start/stop taps measure nothing: delete the abandoned row
+        // instead of completing a 0-minute session (mirrors the ViewModel stop).
+        if (dev.vic41148.somn.feature.tracking.isDiscardableShortSession(epochs, completedSession)) {
+            sleepRepository.deleteSession(completedSession)
+            return
+        }
+
         val score = dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase()
             .scoreForSession(completedSession, profile, cyclePhase)
         sleepRepository.completeSession(completedSession.copy(sleepScore = score))
@@ -1270,7 +1277,11 @@ internal fun effectiveTrackingMode(
     requested: TrackingMode,
     recordAudioGranted: Boolean
 ): TrackingMode =
-    if (requested == TrackingMode.SONAR && !recordAudioGranted) {
+    // F-30: Sonar UI is disabled until hardware calibration; never run it
+    // secretly behind an Accelerometer-labelled Settings screen.
+    if (!dev.vic41148.somn.core.domain.model.SONAR_FEATURE_ENABLED) {
+        TrackingMode.ACCELEROMETER
+    } else if (requested == TrackingMode.SONAR && !recordAudioGranted) {
         TrackingMode.ACCELEROMETER
     } else {
         requested

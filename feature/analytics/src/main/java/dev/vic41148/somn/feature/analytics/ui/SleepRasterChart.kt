@@ -154,6 +154,13 @@ internal fun rasterPredictionSegments(
 internal fun rasterX(fraction: Float, widthPx: Float, rtl: Boolean): Float =
     if (rtl) widthPx * (1f - fraction) else widthPx * fraction
 
+/** Top hour-axis tick labels matching the 6h (24h span) or 12h (48h span) grid. */
+internal fun rasterAxisLabels(spanHours: Int): List<String> = when (spanHours) {
+    24 -> listOf("00", "06", "12", "18", "00")
+    48 -> listOf("00", "12", "00", "12", "00")
+    else -> throw IllegalArgumentException("Raster span must be 24h or 48h")
+}
+
 /** Reference links for the About sheet - external browser only, no copied text. */
 internal val SUPERMEMO_SLEEP_CHART_URLS = listOf(
     "https://supermemo.guru/wiki/SleepChart",
@@ -175,8 +182,8 @@ fun SleepRasterCard(
     var showAbout by remember { mutableStateOf(false) }
 
     val anchorDate = remember(sessions) {
-        sessions.maxByOrNull { it.startTimeMillis }
-            ?.let { java.time.Instant.ofEpochMilli(it.startTimeMillis).atZone(zone).toLocalDate() }
+        sessions.maxByOrNull { it.endTimeMillis }
+            ?.let { java.time.Instant.ofEpochMilli(it.endTimeMillis).atZone(zone).toLocalDate() }
             ?: java.time.LocalDate.now(zone)
     }
     val twoProcessUseCase = remember { TwoProcessAlertnessUseCase() }
@@ -254,10 +261,25 @@ fun SleepRasterCard(
                     R.string.sleep_chart_summary,
                     rows.sumOf { it.segments.size }
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    rasterAxisLabels(spanHours).forEach { label ->
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(2.dp))
                 RasterCanvas(
                     rows = rows,
                     spanHours = spanHours,
-                    modifier = Modifier.semantics { contentDescription = summary }
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = summary }
                 )
             }
             fit?.let { drift ->
@@ -337,7 +359,11 @@ private fun RasterCanvas(
     val rowHeightDp = 18.dp
     val rowHeightPx = with(androidx.compose.ui.platform.LocalDensity.current) { rowHeightDp.toPx() }
 
-    Box(modifier = modifier.height(rowHeightDp * rows.size.coerceAtLeast(1))) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(rowHeightDp * rows.size.coerceAtLeast(1))
+    ) {
         Canvas(modifier = Modifier.matchParentSize()) {
             val spanMinutes = spanHours * 60f
             // Six-hour gridlines, mirrored with the axis under RTL.

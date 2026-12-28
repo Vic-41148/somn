@@ -15,6 +15,8 @@ import dagger.hilt.components.SingletonComponent
 import dev.vic41148.somn.app.MainActivity
 import dev.vic41148.somn.app.R
 import dev.vic41148.somn.core.data.database.dao.SleepSessionDao
+import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
+import kotlinx.coroutines.flow.first
 import dev.vic41148.somn.feature.tracking.service.SleepTrackingService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +34,7 @@ class DailyStatsWidget : AppWidgetProvider() {
     @InstallIn(SingletonComponent::class)
     interface SleepSessionDaoEntryPoint {
         fun sleepSessionDao(): SleepSessionDao
+        fun preferencesRepository(): SomnPreferencesRepository
     }
 
     override fun onUpdate(
@@ -72,13 +75,23 @@ class DailyStatsWidget : AppWidgetProvider() {
                 )
                 val session = entryPoint.sleepSessionDao()
                     .getRecentMainSleepSessions(1).firstOrNull()
+                // Gamification kill-switch (spec §6.6): hide the numeric score and ring,
+                // raw duration/efficiency/stages stay. Best-effort read like RhythmWidget.
+                val showScores = runCatching {
+                    entryPoint.preferencesRepository().showStreaksScores.first()
+                }.getOrDefault(true)
 
                 if (session != null) {
-                    views.setTextViewText(R.id.widget_daily_score, "${session.sleepScore}")
+                    views.setTextViewText(
+                        R.id.widget_daily_score,
+                        if (showScores) "${session.sleepScore}" else ""
+                    )
                     views.setImageViewBitmap(
                         R.id.widget_daily_ring,
                         WidgetRings.drawScoreRing(
-                            context, session.sleepScore, WidgetRings.isNight(context)
+                            context,
+                            if (showScores) session.sleepScore else 0,
+                            WidgetRings.isNight(context)
                         )
                     )
                     views.setTextViewText(
@@ -105,6 +118,10 @@ class DailyStatsWidget : AppWidgetProvider() {
                     )
                 } else {
                     views.setTextViewText(R.id.widget_daily_score, "--")
+                    views.setImageViewBitmap(
+                        R.id.widget_daily_ring,
+                        WidgetRings.drawScoreRing(context, 0, WidgetRings.isNight(context))
+                    )
                     views.setTextViewText(
                         R.id.widget_daily_duration,
                         localized.getString(R.string.widget_no_data)
@@ -117,6 +134,10 @@ class DailyStatsWidget : AppWidgetProvider() {
                 }
             } catch (e: Exception) {
                 views.setTextViewText(R.id.widget_daily_score, "--")
+                views.setImageViewBitmap(
+                    R.id.widget_daily_ring,
+                    WidgetRings.drawScoreRing(context, 0, WidgetRings.isNight(context))
+                )
                 views.setTextViewText(
                     R.id.widget_daily_duration,
                     localized.getString(R.string.widget_no_data)

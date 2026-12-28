@@ -67,7 +67,8 @@ object ReportPdfRenderer {
                 strokeWidth = 1f
             }
 
-            var page = startPage(doc)
+            var pageNumber = 1
+            var page = startPage(doc, pageNumber)
             var y = 64f
 
             y = drawWrapped(page, model.title, MARGIN, y, CONTENT_W, titlePaint, 26f)
@@ -78,13 +79,16 @@ object ReportPdfRenderer {
             y += 12f
 
             if (scoreTrend.isNotEmpty()) {
-                val (np, ny) = ensureSpace(doc, page, y, 96f, headPaint, subPaint)
+                val (np, ny, nn) = ensureSpace(doc, page, y, 96f, headPaint, subPaint, model.footer, pageNumber)
                 page = np
                 y = ny
-                y = drawWrapped(page, "Nightly scores", MARGIN, y, CONTENT_W, headPaint, 20f)
+                pageNumber = nn
+                y = drawWrapped(page, model.chartHeading, MARGIN, y, CONTENT_W, headPaint, 20f)
                 y += 8f
                 val bars = scoreTrend.takeLast(30)
-                val barW = CONTENT_W / 30f
+                // Scale to the bars actually drawn (floor of 7 keeps a short week readable
+                // instead of squeezing it into the left edge of a 30-slot strip).
+                val barW = CONTENT_W / bars.size.coerceAtLeast(7).toFloat()
                 bars.forEachIndexed { i, score ->
                     val clamped = score.coerceIn(0, 100) / 100f
                     val x = MARGIN + i * barW + 1f
@@ -95,9 +99,10 @@ object ReportPdfRenderer {
             }
 
             model.sections.forEach { section ->
-                val (np, ny) = ensureSpace(doc, page, y, 64f, headPaint, subPaint)
+                val (np, ny, nn) = ensureSpace(doc, page, y, 64f, headPaint, subPaint, model.footer, pageNumber)
                 page = np
                 y = ny
+                pageNumber = nn
                 y = drawWrapped(page, section.heading, MARGIN, y, CONTENT_W, headPaint, 20f)
                 y += 4f
                 section.rows.forEach { (label, value) ->
@@ -105,16 +110,17 @@ object ReportPdfRenderer {
                     // near a page break previously drew into the bottom margin/footer.
                     val text = "$label: $value"
                     val lineCount = wrappedLines(text, CONTENT_W, rowPaint).size.coerceAtLeast(1)
-                    val (np2, ny2) = ensureSpace(doc, page, y, lineCount * 15f, headPaint, subPaint)
+                    val (np2, ny2, nn2) = ensureSpace(doc, page, y, lineCount * 15f, headPaint, subPaint, model.footer, pageNumber)
                     page = np2
                     y = ny2
+                    pageNumber = nn2
                     y = drawWrapped(page, text, MARGIN, y, CONTENT_W, rowPaint, 15f)
                 }
                 page.canvas.drawLine(MARGIN, y + 4f, MARGIN + CONTENT_W, y + 4f, linePaint)
                 y += 16f
             }
 
-            drawFooter(page, subPaint)
+            drawFooter(page, subPaint, model.footer, pageNumber)
             doc.finishPage(page)
             doc.writeTo(output)
         } finally {
@@ -122,8 +128,8 @@ object ReportPdfRenderer {
         }
     }
 
-    private fun startPage(doc: PdfDocument): PdfDocument.Page =
-        doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, 1).create())
+    private fun startPage(doc: PdfDocument, pageNumber: Int): PdfDocument.Page =
+        doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNumber).create())
 
     /** Finishes the page and opens a fresh one when fewer than [need] points remain. */
     private fun ensureSpace(
@@ -132,20 +138,26 @@ object ReportPdfRenderer {
         y: Float,
         need: Float,
         headPaint: Paint,
-        subPaint: Paint
-    ): Pair<PdfDocument.Page, Float> {
+        subPaint: Paint,
+        footerText: String,
+        pageNumber: Int
+    ): Triple<PdfDocument.Page, Float, Int> {
         if (y + need > PAGE_H - MARGIN) {
-            drawFooter(page, subPaint)
+            drawFooter(page, subPaint, footerText, pageNumber)
             doc.finishPage(page)
-            return startPage(doc) to 64f
+            return Triple(startPage(doc, pageNumber + 1), 64f, pageNumber + 1)
         }
-        return page to y
+        return Triple(page, y, pageNumber)
     }
 
-    private fun drawFooter(page: PdfDocument.Page, paint: Paint) {
+    private fun drawFooter(page: PdfDocument.Page, paint: Paint, footerText: String, pageNumber: Int) {
+        page.canvas.drawText(footerText, MARGIN, PAGE_H - 32f, paint)
+        val number = pageNumber.toString()
         page.canvas.drawText(
-            "Generated on-device by Somn. Your data never left this phone.",
-            MARGIN, PAGE_H - 32f, paint
+            number,
+            PAGE_W - MARGIN - paint.measureText(number),
+            PAGE_H - 32f,
+            paint
         )
     }
 

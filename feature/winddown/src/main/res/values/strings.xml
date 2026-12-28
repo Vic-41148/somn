@@ -18,4 +18,6 @@
     <string name="adhd_description">Break hyperfocus with a tap-through pattern</string>
     <string name="disengage_hyperfocus">Disengage Hyperfocus</string>
     <string name="adhd_instruction">Tap the pattern to break cognitive loops.</string>
+    <string name="adhd_step">Step %1$d of 4</string>
+    <string name="adhd_dot_label">Dot %1$d of 4</string>
 </resources>

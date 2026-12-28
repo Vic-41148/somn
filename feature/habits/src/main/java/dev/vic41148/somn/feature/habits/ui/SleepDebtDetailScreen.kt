@@ -279,7 +279,9 @@ private fun debtTrendLabelRes(trend: DebtTrend): Int = when (trend) {
 
 @Composable
 private fun DebtBarChart(days: List<DailyDebt>) {
-    val dayFormatter = DateTimeFormatter.ofPattern("d/M")
+    // Day-of-month only: "d/M" wraps mid-date ("14/" + "12") in the ~19dp
+    // per-bar column. Bars are sequential, month rollover stays readable.
+    val dayFormatter = DateTimeFormatter.ofPattern("d")
     val maxHeight = 80.dp
     val surplusColor = MaterialTheme.colorScheme.primary
     val deficitColor = MaterialTheme.colorScheme.error
@@ -340,7 +342,9 @@ private fun DebtBarChart(days: List<DailyDebt>) {
                         text = day.date.format(dayFormatter),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }

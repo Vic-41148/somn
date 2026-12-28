@@ -192,7 +192,8 @@ fun TrendsScreen(
                         trendDateFormat.format(Date(it.startTimeMillis)) to
                             formatAxisValue(viewModel.valueFor(it, metric), metric)
                     },
-                    tableDeltaLabel = { delta -> formatDeltaValue(delta, metric) }
+                    tableDeltaLabel = { delta -> formatDeltaValue(delta, metric) },
+                    yMaxBound = if (metric == TrendMetric.DURATION_HOURS) null else 100f
                 )
                 if (metric == TrendMetric.DEEP_PERCENT && deepTarget != null) {
                     Text(
@@ -238,7 +239,8 @@ fun TrendsScreen(
                                     }),
                                     lineColors = listOf(MaterialTheme.colorScheme.secondary),
                                     height = 110.dp,
-                                    yLabel = { value -> formatAxisValue(value, metric) }
+                                    yLabel = { value -> formatAxisValue(value, metric) },
+                                    yMaxBound = if (metric == TrendMetric.DURATION_HOURS) null else 100f
                                 )
                             }
                         }

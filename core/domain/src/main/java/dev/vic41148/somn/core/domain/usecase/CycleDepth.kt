@@ -81,7 +81,7 @@ fun refinePhase(
 fun lutealCoaching(phase: MenstrualCyclePhase?): String? = when (phase) {
     MenstrualCyclePhase.LUTEAL ->
         "Luteal phase: efficiency typically dips while temperature runs high. " +
-            "plan an extra 20 minutes in bed this week."
+            "Plan an extra 20 minutes in bed this week."
     MenstrualCyclePhase.PREMENSTRUAL ->
         "Pre-menstruation: the hardest sleep nights of the cycle are hormonal, " +
             "not a regression. Plan an extra 20 minutes in bed."

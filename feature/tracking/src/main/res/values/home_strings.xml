@@ -18,7 +18,9 @@
     <string name="tracking_home_verdict_steady">A steady day. Normal load is fine, save max efforts.</string>
     <string name="tracking_home_verdict_rest">Take it easy. Rest beats training today.</string>
     <string name="tracking_home_rest_mode">Rest Mode is on. Sick nights do not count.</string>
-    <string name="tracking_home_baseline_pending">%1$d/3 nights, settling your baseline</string>
+    <string name="tracking_home_baseline_pending_one">%1$d/3 night, settling your baseline</string>
+    <string name="tracking_home_baseline_pending_few">%1$d/3 nights, settling your baseline</string>
+    <string name="tracking_home_baseline_pending_other">%1$d/3 nights, settling your baseline</string>
     <string name="tracking_home_baseline_done">Nights in your baseline: %1$d</string>
     <string name="tracking_home_debt_more">Tap for your 14-day breakdown and recovery plan →</string>
     <string name="tracking_home_debt_none">No deficit</string>
@@ -58,7 +60,9 @@
     <string name="tracking_home_next_alarm_cd">Next alarm</string>
     <string name="tracking_home_set_alarm">Set an alarm</string>
     <string name="tracking_home_weekly_rhythm">Weekly Rhythm</string>
-    <string name="tracking_home_nights">Nights</string>
+    <string name="tracking_home_night_label_one">Night</string>
+    <string name="tracking_home_night_label_few">Nights</string>
+    <string name="tracking_home_night_label_other">Nights</string>
     <string name="tracking_home_morning_ready">Morning Ready</string>
     <string name="tracking_home_readiness_ready">Ready</string>
     <string name="tracking_home_readiness_steady">Steady</string>
@@ -70,6 +74,6 @@
     <string name="tracking_home_trend_improving">Improving</string>
     <string name="tracking_home_trend_stable">Stable</string>
     <string name="tracking_home_trend_worsening">Worsening</string>
-    <string name="tracking_home_cycle_luteal">Luteal phase: efficiency typically dips while temperature runs high. plan an extra 20 minutes in bed this week.</string>
+    <string name="tracking_home_cycle_luteal">Luteal phase: efficiency typically dips while temperature runs high. Plan an extra 20 minutes in bed this week.</string>
     <string name="tracking_home_cycle_premenstrual">Pre-menstruation: the hardest sleep nights of the cycle are hormonal, not a regression. Plan an extra 20 minutes in bed.</string>
 </resources>

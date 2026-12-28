@@ -17,4 +17,5 @@
     <string name="backup_schema_too_old">This backup is too old to restore safely.</string>
     <string name="backup_schema_invalid">This file does not contain a Somn sleep database.</string>
     <string name="backup_safety_copy_failed">Could not save a safety copy of your current data, so nothing was restored. Free up space and try again.</string>
+    <string name="restore_blocked_tracking_active">Stop sleep tracking before restoring a backup.</string>
 </resources>

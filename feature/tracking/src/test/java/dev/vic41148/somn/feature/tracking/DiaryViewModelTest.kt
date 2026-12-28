@@ -127,7 +127,15 @@ class DiaryViewModelTest {
 
         val stopMillis = startMillis + 8 * 60 * 60 * 1000L
         recreated.stopDiaryEntry(stopMillis)
-        assertThat(recreated.diaryPendingStopMillis.value).isEqualTo(stopMillis)
+        assertThat(
+            pumpUntil(5_000) { recreated.diaryPendingStopMillis.value == stopMillis }
+        ).isTrue()
+        // Pending stop is persisted: a recreated ViewModel (process death between
+        // Stop and Save) restores the morning form with the original stop time.
+        val recreatedAfterStop = newViewModel()
+        assertThat(
+            pumpUntil(5_000) { recreatedAfterStop.diaryPendingStopMillis.value == stopMillis }
+        ).isTrue()
 
         var saved: Boolean? = null
         recreated.saveDiaryEntry(
@@ -145,6 +153,41 @@ class DiaryViewModelTest {
             assertThat(sessions.single().sessionType).isEqualTo(SessionType.DIARY)
             assertThat(sessions.single().sleepDurationMinutes).isEqualTo(445)
             assertThat(preferences.diaryStartMillis.first()).isNull()
+            assertThat(preferences.diaryPendingStopMillis.first()).isNull()
+        }
+        Unit
+    }
+
+    @Test
+    fun cancelDiaryEntryClearsPersistedStartAndPendingStop() {
+        val startMillis = 1_767_841_200_000L
+        val stopMillis = startMillis + 8 * 60 * 60 * 1000L
+        val viewModel = newViewModel()
+
+        viewModel.startDiaryEntry(startMillis)
+        pumpUntil(5_000) { viewModel.diaryStartMillis.value == startMillis }
+        viewModel.stopDiaryEntry(stopMillis)
+        pumpUntil(5_000) { viewModel.diaryPendingStopMillis.value == stopMillis }
+
+        viewModel.cancelDiaryEntry()
+        assertThat(
+            pumpUntil(5_000) {
+                viewModel.diaryStartMillis.value == null &&
+                    viewModel.diaryPendingStopMillis.value == null
+            }
+        ).isTrue()
+
+        val recreated = newViewModel()
+        assertThat(
+            pumpUntil(5_000) {
+                recreated.diaryStartMillis.value == null &&
+                    recreated.diaryPendingStopMillis.value == null
+            }
+        ).isTrue()
+        runBlocking {
+            assertThat(preferences.diaryStartMillis.first()).isNull()
+            assertThat(preferences.diaryPendingStopMillis.first()).isNull()
+            assertThat(sleepRepository.getAllCompletedSessions()).isEmpty()
         }
         Unit
     }

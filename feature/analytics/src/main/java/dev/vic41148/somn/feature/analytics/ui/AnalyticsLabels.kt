@@ -33,6 +33,22 @@ internal fun nightsLabel(count: Int): String {
     return stringResource(res, count)
 }
 
+/** Label-only form ("Night"/"Nights"/"Ночей") for stat readouts that render the count separately. */
+@Composable
+internal fun nightsWordLabel(count: Int): String {
+    val isRu = LocalConfiguration.current.locales[0]?.language == "ru"
+    val res = if (!isRu) {
+        if (count == 1) R.string.analytics_night_word_one else R.string.analytics_night_word_other
+    } else {
+        when {
+            count % 10 == 1 && count % 100 != 11 -> R.string.analytics_night_word_one
+            count % 10 in 2..4 && count % 100 !in 12..14 -> R.string.analytics_night_word_few
+            else -> R.string.analytics_night_word_other
+        }
+    }
+    return stringResource(res)
+}
+
 @StringRes
 internal fun sessionTypeLabelRes(type: SessionType): Int = when (type) {
     SessionType.MAIN_SLEEP -> R.string.session_type_main

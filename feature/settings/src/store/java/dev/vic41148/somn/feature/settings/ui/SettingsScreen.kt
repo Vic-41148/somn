@@ -73,6 +73,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import kotlinx.coroutines.flow.flowOf
 import zxingcpp.BarcodeReader
+import dev.vic41148.somn.core.data.widget.WidgetRefresher
 import dev.vic41148.somn.core.domain.haptic.HapticsIntensity
 import dev.vic41148.somn.core.domain.model.HealthConnectStatus
 import dev.vic41148.somn.core.domain.model.HemisphereOverride
@@ -171,8 +172,8 @@ fun SettingsScreen(
     val focusManager = LocalFocusManager.current
     val searchTrimmed = searchQuery.trim()
     fun settingMatches(vararg haystacks: String): Boolean = searchTrimmed.isBlank() || haystacks.any {
-        it.contains(searchTrimmed, ignoreCase = true) ||
-            russianSettingsText(it).contains(searchTrimmed, ignoreCase = true)
+        settingsKeywordMatches(it, searchTrimmed) ||
+            settingsKeywordMatches(russianSettingsText(it), searchTrimmed)
     }
     val showProfile = settingMatches("Profile", "personal profile", "profile", "date of birth", "birth date", "age", "biological sex", "sex", "life stage", "pregnant", "pregnancy", "menopause", "cycle", "ADHD", "ASD", "autism", "neurodivergent", "профиль", "дата рождения", "пол", "возраст", "стадия жизни", "беременность", "менопауза", "цикл", "СДВГ", "аутизм")
     val showSleepTarget = settingMatches("Sleep Target", "target", "goal", "hours", "bedtime")
@@ -230,11 +231,11 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
                 placeholder = { Text("Search settings") },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Search settings") },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = settingsText("Search settings")) },
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
                         IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                            Icon(Icons.Filled.Close, contentDescription = settingsText("Clear search"))
                         }
                     }
                 },
@@ -887,6 +888,9 @@ fun SettingsScreen(
                             AppCompatDelegate.setApplicationLocales(
                                 LocaleListCompat.forLanguageTags(tag)
                             )
+                            // Widgets render from the app locale; refresh them now instead
+                            // of leaving stale-language cards until the next update tick.
+                            WidgetRefresher.notifyAll(context)
                         }
                     )
                     Spacer(modifier = Modifier.height(16.dp))
@@ -1394,7 +1398,7 @@ fun SettingsScreen(
                         painter = painterResource(
                             id = dev.vic41148.somn.core.ui.R.drawable.img_somn_logotype_mask
                         ),
-                        contentDescription = "Somn logo",
+                        contentDescription = settingsText("Somn logo"),
                         colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(
                             MaterialTheme.colorScheme.primary
                         ),

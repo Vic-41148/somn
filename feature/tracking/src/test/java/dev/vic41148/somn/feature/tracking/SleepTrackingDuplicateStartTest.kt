@@ -8,6 +8,7 @@ import com.google.common.truth.Truth.assertThat
 import dev.vic41148.somn.core.data.audio.AudioClipStore
 import dev.vic41148.somn.core.data.backup.EncryptionUtils
 import dev.vic41148.somn.core.data.database.SleepDatabase
+import dev.vic41148.somn.core.data.database.entity.SleepEpochEntity
 import dev.vic41148.somn.core.data.database.entity.SleepSessionEntity
 import dev.vic41148.somn.core.data.model.YamnetModelRepository
 import dev.vic41148.somn.core.data.repository.AlarmRepository
@@ -18,6 +19,7 @@ import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.data.repository.UserProfileRepository
 import dev.vic41148.somn.core.domain.model.SessionType
+import dev.vic41148.somn.core.domain.model.SleepStage
 import dev.vic41148.somn.core.domain.model.TrackingMode
 import dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase
 import dev.vic41148.somn.core.domain.usecase.ClassifySleepStageUseCase
@@ -196,6 +198,26 @@ class SleepTrackingDuplicateStartTest {
             2
         )
         Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        // Two sleep epochs on the newest session: sub-2-epoch stops are now
+        // discarded as accidental taps instead of finalizing.
+        val epochBase = now - 3600_000L
+        database.sleepEpochDao().insert(
+            SleepEpochEntity(
+                sessionId = newestId,
+                timestampMillis = epochBase,
+                stage = SleepStage.LIGHT.name,
+                movementMagnitude = 0.05f
+            )
+        )
+        database.sleepEpochDao().insert(
+            SleepEpochEntity(
+                sessionId = newestId,
+                timestampMillis = epochBase + 30_000L,
+                stage = SleepStage.LIGHT.name,
+                movementMagnitude = 0.05f
+            )
+        )
 
         service.onStartCommand(
             Intent(context, SleepTrackingService::class.java).apply {

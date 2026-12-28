@@ -209,49 +209,76 @@ class AlarmService : Service() {
             }
             "SNOOZE" -> {
                 val episode = alarmEpisode
-                snoozeCount++
-                if (snoozeCount >= maxSnoozeCount) {
-                    _canSnooze.value = false
-                }
-                val snoozeMinutes = intent.getIntExtra("snooze_minutes", 9)
-                val alarmIdForSnooze = currentAlarmId
-                serviceScope.launch(Dispatchers.IO) {
-                    recordEvent(AlarmEventType.SNOOZED, "Snoozed for $snoozeMinutes min")
-                }
-                stopAlarm()
-                // Ends the firing episode: AlarmActivity's phase watcher finishes it, and the nav
-                // graph pops the in-app firing screen. (Previously phase stayed FIRING. Any UI
-                // that observed the phase, e.g. the alarm_firing route, would sit on a "ringing"
-                // screen forever after a snooze.)
-                _phase.value = AlarmPhase.DISMISSED
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                // Re-arm a one-shot snooze trigger before stopping the service, guarding
-                // stopSelf() by episode so a newer alarm starting mid-IO is never killed (F-06).
-                if (alarmIdForSnooze != -1L) {
+                if (!_canSnooze.value) {
+                    // Snooze budget already exhausted (stale or double tap after the
+                    // cap): dismiss instead of snoozing past maxSnoozeCount.
                     serviceScope.launch {
-                        val alarm = withContext(Dispatchers.IO) {
-                            if (DirectBootAlarmStore.isUserUnlocked(this@AlarmService)) {
-                                alarmRepository.get().getAlarm(alarmIdForSnooze)
-                            } else {
-                                DirectBootAlarmStore.get(this@AlarmService, alarmIdForSnooze)
+                        if (episode == alarmEpisode) performFullDismiss()
+                    }
+                } else {
+                    snoozeCount++
+                    if (snoozeCount >= maxSnoozeCount) {
+                        _canSnooze.value = false
+                    }
+                    val fallbackMinutes = intent.getIntExtra("snooze_minutes", 9)
+                    val alarmIdForSnooze = currentAlarmId
+                    stopAlarm()
+                    // Ends the firing episode: AlarmActivity's phase watcher finishes it, and the nav
+                    // graph pops the in-app firing screen. (Previously phase stayed FIRING. Any UI
+                    // that observed the phase, e.g. the alarm_firing route, would sit on a "ringing"
+                    // screen forever after a snooze.)
+                    _phase.value = AlarmPhase.DISMISSED
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    // Re-arm a one-shot snooze trigger before stopping the service, guarding
+                    // stopSelf() by episode so a newer alarm starting mid-IO is never killed (F-06).
+                    // The snooze duration and history snapshot are resolved inside this
+                    // coroutine from the reloaded alarm: the fire path nulls the snapshot
+                    // and loads it async, so reading either before the reload loses a
+                    // fast tap (and DirectBoot fires, which never set a snapshot) to the
+                    // 9-minute intent fallback and drops the SNOOZED history row.
+                    if (alarmIdForSnooze != -1L) {
+                        serviceScope.launch {
+                            val alarm = withContext(Dispatchers.IO) {
+                                if (DirectBootAlarmStore.isUserUnlocked(this@AlarmService)) {
+                                    alarmRepository.get().getAlarm(alarmIdForSnooze)
+                                } else {
+                                    DirectBootAlarmStore.get(this@AlarmService, alarmIdForSnooze)
+                                }
                             }
+                            val snoozeAlarm = alarm ?: currentAlarmSnapshot
+                            if (snoozeAlarm != null) {
+                                currentAlarmSnapshot = snoozeAlarm
+                                val snoozeMinutes = snoozeAlarm.snoozeDurationMinutes
+                                withContext(Dispatchers.IO) {
+                                    recordEvent(
+                                        AlarmEventType.SNOOZED,
+                                        "Snoozed for $snoozeMinutes min",
+                                        snapshot = snoozeAlarm
+                                    )
+                                }
+                                if (alarm != null) {
+                                    AlarmReceiver.scheduleSnooze(
+                                        context = this@AlarmService,
+                                        alarmId = alarm.id,
+                                        timeInMillis = System.currentTimeMillis() + snoozeMinutes * 60_000L,
+                                        label = alarm.label,
+                                        vibration = alarm.vibrationEnabled,
+                                        gradualSeconds = alarm.gradualVolumeSeconds,
+                                        captchaType = alarm.captchaType.name,
+                                        wakeWindowMinutes = alarm.wakeWindowMinutes
+                                    )
+                                }
+                            }
+                            if (episode == alarmEpisode) stopSelf()
                         }
-                        if (alarm != null) {
-                            AlarmReceiver.scheduleSnooze(
-                                context = this@AlarmService,
-                                alarmId = alarm.id,
-                                timeInMillis = System.currentTimeMillis() + snoozeMinutes * 60_000L,
-                                label = alarm.label,
-                                vibration = alarm.vibrationEnabled,
-                                gradualSeconds = alarm.gradualVolumeSeconds,
-                                captchaType = alarm.captchaType.name,
-                                wakeWindowMinutes = alarm.wakeWindowMinutes
-                            )
+                    } else {
+                        val snoozeMinutes = currentAlarmSnapshot?.snoozeDurationMinutes
+                            ?: fallbackMinutes
+                        serviceScope.launch(Dispatchers.IO) {
+                            recordEvent(AlarmEventType.SNOOZED, "Snoozed for $snoozeMinutes min")
                         }
                         if (episode == alarmEpisode) stopSelf()
                     }
-                } else {
-                    if (episode == alarmEpisode) stopSelf()
                 }
             }
             else -> {
