@@ -77,6 +77,41 @@ internal fun audioEventEpochIndex(
 }
 
 /**
+ * F-4: elapsed-time fraction of [timestampMillis] over the real session span
+ * [[startMillis], [endMillis]), null when the span is degenerate or the instant
+ * falls outside it. Chart bars, hour ticks and audio markers all position by
+ * this so non-uniform epoch cadence (lift inserts, bursts, gaps) cannot drift.
+ */
+internal fun hypnogramTimeFraction(
+    timestampMillis: Long,
+    startMillis: Long,
+    endMillis: Long
+): Float? {
+    val span = endMillis - startMillis
+    if (span <= 0) return null
+    val fraction = ((timestampMillis - startMillis).toDouble() / span.toDouble()).toFloat()
+    return fraction.takeIf { it in 0f..1f }
+}
+
+/**
+ * Fraction range one epoch occupies: from its own timestamp to the next epoch's
+ * (or the session end for the last). Null for degenerate spans/indices.
+ */
+internal fun hypnogramEpochRangeFraction(
+    index: Int,
+    timestampsMillis: List<Long>,
+    spanStartMillis: Long,
+    spanEndMillis: Long
+): Pair<Float, Float>? {
+    if (index !in timestampsMillis.indices || spanEndMillis <= spanStartMillis) return null
+    val start = hypnogramTimeFraction(timestampsMillis[index], spanStartMillis, spanEndMillis)
+        ?: return null
+    val endTs = if (index + 1 < timestampsMillis.size) timestampsMillis[index + 1] else spanEndMillis
+    val end = hypnogramTimeFraction(endTs, spanStartMillis, spanEndMillis) ?: return null
+    return start to end
+}
+
+/**
  * (fraction across the chart, clock label) at every whole-hour boundary falling
  * inside [startMillis, startMillis + epochCount * epochSeconds * 1000). Works
  * regardless of what second the session started on and handles DST cleanly.
@@ -90,7 +125,21 @@ internal fun hypnogramHourLabels(
 ): List<Pair<Float, String>> {
     if (epochCount <= 0 || epochSeconds <= 0) return emptyList()
     val totalMillis = epochCount.toLong() * epochSeconds * 1000L
-    val endMillis = startMillis + totalMillis
+    return hypnogramHourLabelsForSpan(startMillis, startMillis + totalMillis, zone, use24h)
+}
+
+/**
+ * F-4: hour-boundary labels as fractions of the real span [[startMillis], [endMillis]),
+ * so ticks sit on the bars they name even when epoch cadence is non-uniform.
+ */
+internal fun hypnogramHourLabelsForSpan(
+    startMillis: Long,
+    endMillis: Long,
+    zone: java.time.ZoneId,
+    use24h: Boolean = true
+): List<Pair<Float, String>> {
+    val totalMillis = endMillis - startMillis
+    if (totalMillis <= 0) return emptyList()
     val startZoned = Instant.ofEpochMilli(startMillis).atZone(zone)
     val truncated = startZoned.truncatedTo(ChronoUnit.HOURS)
     var cursor = if (truncated.toInstant().toEpochMilli() == startMillis) {
@@ -151,9 +200,21 @@ fun Hypnogram(
     startTimeMillis: Long? = null,
     zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
     scrollable: Boolean = false,
-    use24h: Boolean = true
+    use24h: Boolean = true,
+    /** F-4: real per-epoch timestamps; when size matches [stages], bars position by elapsed time. */
+    epochTimestampsMillis: List<Long> = emptyList(),
+    sessionEndMillis: Long? = null,
+    epochSeconds: Int = 30
 ) {
     if (stages.isEmpty()) return
+
+    // F-4: resolve the real span once; timestamp positioning only engages when
+    // every stage has a timestamp and the span is sane, else uniform fallback.
+    val spanStartMillis = startTimeMillis ?: epochTimestampsMillis.firstOrNull()
+    val spanEndMillis = sessionEndMillis
+        ?: epochTimestampsMillis.lastOrNull()?.plus(epochSeconds * 1000L)
+    val useTimestamps = epochTimestampsMillis.size == stages.size &&
+        spanStartMillis != null && spanEndMillis != null && spanEndMillis > spanStartMillis
 
     // Canvas bars never inherit RTL mirroring, flip run order explicitly so the night
     // still reads start-to-end in the layout direction.
@@ -164,7 +225,7 @@ fun Hypnogram(
                 .fillMaxWidth()
                 .height(height)
         ) {
-            drawStageRuns(stages, rtl)
+            drawStageRuns(stages, rtl, epochTimestampsMillis, spanStartMillis, spanEndMillis)
         }
         return
     }
@@ -180,8 +241,14 @@ fun Hypnogram(
         )
     }
     val fallbackMarkerColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val hourLabels = remember(startTimeMillis, stages.size, zone, use24h) {
-        startTimeMillis?.let { hypnogramHourLabels(it, stages.size, zone, use24h = use24h) }.orEmpty()
+    val hourLabels = remember(startTimeMillis, stages.size, zone, use24h, epochTimestampsMillis, spanEndMillis) {
+        when {
+            useTimestamps && spanStartMillis != null && spanEndMillis != null ->
+                hypnogramHourLabelsForSpan(spanStartMillis, spanEndMillis, zone, use24h = use24h)
+            startTimeMillis != null ->
+                hypnogramHourLabels(startTimeMillis, stages.size, zone, epochSeconds = epochSeconds, use24h = use24h)
+            else -> emptyList()
+        }
     }
 
     Row(modifier = modifier.fillMaxWidth()) {
@@ -228,7 +295,7 @@ fun Hypnogram(
                                 end = Offset(x, size.height)
                             )
                         }
-                        drawStageRuns(stages, rtl)
+                        drawStageRuns(stages, rtl, epochTimestampsMillis, spanStartMillis, spanEndMillis)
                     }
                     if (hourLabels.isNotEmpty()) {
                         Box(
@@ -254,7 +321,7 @@ fun Hypnogram(
                             }
                         }
                     }
-                    if (audioEvents.isNotEmpty() && startTimeMillis != null) {
+                    if (audioEvents.isNotEmpty() && spanStartMillis != null) {
                         Canvas(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -263,10 +330,18 @@ fun Hypnogram(
                             drawRect(color = stripTrackColor, size = size)
                             val barWidth = size.width / stages.size
                             audioEvents.forEach { event ->
-                                val index = audioEventEpochIndex(
-                                    event.timestampMillis, startTimeMillis, stages.size
-                                ) ?: return@forEach
-                                val centerFraction = (index + 0.5f) / stages.size
+                                // F-4: position by true elapsed-time fraction over the
+                                // real span when timestamps are available; the uniform
+                                // 30s index grid drifts minutes on non-uniform nights.
+                                val centerFraction = if (useTimestamps && spanEndMillis != null) {
+                                    hypnogramTimeFraction(event.timestampMillis, spanStartMillis, spanEndMillis)
+                                        ?: return@forEach
+                                } else {
+                                    val index = audioEventEpochIndex(
+                                        event.timestampMillis, spanStartMillis, stages.size, epochSeconds
+                                    ) ?: return@forEach
+                                    (index + 0.5f) / stages.size
+                                }
                                 val centerX = if (rtl) {
                                     size.width * (1f - centerFraction)
                                 } else {
@@ -292,10 +367,15 @@ fun Hypnogram(
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawStageRuns(
     stages: List<SleepStage>,
-    rtl: Boolean
+    rtl: Boolean,
+    timestampsMillis: List<Long> = emptyList(),
+    spanStartMillis: Long? = null,
+    spanEndMillis: Long? = null
 ) {
     val barWidth = size.width / stages.size
     val stageHeight = size.height / 4f  // 4 stage levels
+    val useTimestamps = timestampsMillis.size == stages.size &&
+        spanStartMillis != null && spanEndMillis != null && spanEndMillis > spanStartMillis
     // Merge consecutive same-stage epochs into one rect per run.
     var runStart = 0
     while (runStart < stages.size) {
@@ -311,8 +391,22 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawStageRuns(
             SleepStage.UNKNOWN -> stageHeight * 2
         }
         val barHeight = size.height - yOffset
-        val runWidth = (runEnd - runStart + 1) * barWidth + 1f
-        val x = hypnogramRunXPx(runStart, runEnd, stages.size, size.width, rtl)
+        val (x, runWidth) = if (useTimestamps) {
+            // F-4: run edges come from true epoch timestamps over the real span.
+            val startRange = hypnogramEpochRangeFraction(runStart, timestampsMillis, spanStartMillis!!, spanEndMillis!!)
+            val endRange = hypnogramEpochRangeFraction(runEnd, timestampsMillis, spanStartMillis, spanEndMillis)
+            if (startRange != null && endRange != null) {
+                val left = if (rtl) size.width * (1f - endRange.second) else size.width * startRange.first
+                val width = ((endRange.second - startRange.first) * size.width + 1f).coerceAtLeast(1f)
+                left to width
+            } else {
+                hypnogramRunXPx(runStart, runEnd, stages.size, size.width, rtl) to
+                    (runEnd - runStart + 1) * barWidth + 1f
+            }
+        } else {
+            hypnogramRunXPx(runStart, runEnd, stages.size, size.width, rtl) to
+                (runEnd - runStart + 1) * barWidth + 1f
+        }
         drawRect(
             color = stage.toColor(),
             topLeft = Offset(x = x, y = yOffset),
@@ -345,7 +439,10 @@ fun HypnogramWithTable(
     /** 4.10: markers for the audio strip under the chart (chart mode only). */
     audioEvents: List<dev.vic41148.somn.core.domain.model.AudioEvent> = emptyList(),
     startTimeMillis: Long? = null,
-    zone: java.time.ZoneId = java.time.ZoneId.systemDefault()
+    zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    /** F-4: real per-epoch timestamps for true-time positioning (chart mode). */
+    epochTimestampsMillis: List<Long> = emptyList(),
+    sessionEndMillis: Long? = null
 ) {
     if (stages.isEmpty()) return
     var showTable by remember { mutableStateOf(false) }
@@ -376,7 +473,10 @@ fun HypnogramWithTable(
                 startTimeMillis = startTimeMillis,
                 zone = zone,
                 scrollable = true,
-                use24h = use24h
+                use24h = use24h,
+                epochTimestampsMillis = epochTimestampsMillis,
+                sessionEndMillis = sessionEndMillis,
+                epochSeconds = epochSeconds
             )
         }
     }

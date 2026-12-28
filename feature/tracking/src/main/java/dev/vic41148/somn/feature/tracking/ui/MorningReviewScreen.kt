@@ -202,7 +202,9 @@ fun MorningReviewScreen(
                 HypnogramWithTable(
                     stages = hypnogramStages,
                     modifier = Modifier.fillMaxWidth(),
-                    height = 100.dp
+                    height = 100.dp,
+                    startTimeMillis = epochs.firstOrNull()?.timestampMillis,
+                    epochTimestampsMillis = remember(epochs) { epochs.map { it.timestampMillis } }
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(

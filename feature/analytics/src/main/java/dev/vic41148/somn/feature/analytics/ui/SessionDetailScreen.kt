@@ -292,7 +292,9 @@ fun SessionDetailScreen(
                         modifier = Modifier.fillMaxWidth(),
                         height = 100.dp,
                         audioEvents = audioEvents,
-                        startTimeMillis = epochs.firstOrNull()?.timestampMillis
+                        startTimeMillis = session.startTimeMillis,
+                        epochTimestampsMillis = remember(epochs) { epochs.map { it.timestampMillis } },
+                        sessionEndMillis = session.endTimeMillis
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(

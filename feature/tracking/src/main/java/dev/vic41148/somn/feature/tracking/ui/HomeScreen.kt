@@ -637,7 +637,12 @@ fun HomeScreen(
                         Hypnogram(
                             stages = stages,
                             height = 56.dp,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
+                            startTimeMillis = session.startTimeMillis,
+                            epochTimestampsMillis = remember(lastSessionEpochs) {
+                                lastSessionEpochs.map { it.timestampMillis }
+                            },
+                            sessionEndMillis = session.endTimeMillis
                         )
                     }
 
