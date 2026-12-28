@@ -139,6 +139,22 @@ class ReportPeriodTest {
     }
 
     @Test
+    fun `pdf model carries chart heading and footer in both languages`() {
+        val report = buildPeriodReport(emptyList(), ReportWindow.WEEK)
+
+        val english = toReportPdfModel(report, emptyList(), locale = java.util.Locale.US)
+        val russian = toReportPdfModel(report, emptyList(), locale = java.util.Locale("ru"))
+        val russianClinician = toClinicianPdfModel(emptyList(), locale = java.util.Locale("ru"))
+
+        assertThat(english.chartHeading).isEqualTo("Nightly scores")
+        assertThat(english.footer).isEqualTo("Generated on-device by Somn. Your data never left this phone.")
+        assertThat(russian.chartHeading).isEqualTo("Оценки по ночам")
+        assertThat(russian.footer).isEqualTo("Сформировано на устройстве в Somn. Ваши данные не покидали этот телефон.")
+        assertThat(russianClinician.chartHeading).isEqualTo("Оценки по ночам")
+        assertThat(russianClinician.footer).isEqualTo(russian.footer)
+    }
+
+    @Test
     fun `period label includes start year only across calendar years`() {
         fun millis(date: LocalDate) = date.atStartOfDay(zone).toInstant().toEpochMilli()
 

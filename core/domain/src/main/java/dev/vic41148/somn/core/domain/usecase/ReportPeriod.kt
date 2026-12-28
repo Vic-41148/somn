@@ -94,7 +94,11 @@ data class ReportPdfModel(
     val subtitle: String,
     val sections: List<ReportPdfSection>,
     /** D2: honest label for movement-estimated stages, drawn under the subtitle. */
-    val stageEstimateCaption: String = ""
+    val stageEstimateCaption: String = "",
+    /** Score-chart heading drawn by the renderer; localized by the model builders. */
+    val chartHeading: String = "Nightly scores",
+    /** Page footer drawn by the renderer; localized by the model builders. */
+    val footer: String = "Generated on-device by Somn. Your data never left this phone."
 )
 
 /** Wellness framing only: the strongest claim the PDF ever makes is "mention to a doctor". */
@@ -153,6 +157,11 @@ fun toReportPdfModel(
         title = title,
         subtitle = "${report.windowLabel} · ${report.calibration}",
         stageEstimateCaption = t("Estimated from phone movement", "Оценка по движению телефона"),
+        chartHeading = t("Nightly scores", "Оценки по ночам"),
+        footer = t(
+            "Generated on-device by Somn. Your data never left this phone.",
+            "Сформировано на устройстве в Somn. Ваши данные не покидали этот телефон."
+        ),
         sections = listOf(
             ReportPdfSection(t("Sleep summary", "Сводка сна"), statsRows),
             ReportPdfSection(
@@ -240,6 +249,11 @@ fun toClinicianPdfModel(
         stageEstimateCaption = t(
             "Estimated from phone movement",
             "Оценка по движению телефона"
+        ),
+        chartHeading = t("Nightly scores", "Оценки по ночам"),
+        footer = t(
+            "Generated on-device by Somn. Your data never left this phone.",
+            "Сформировано на устройстве в Somn. Ваши данные не покидали этот телефон."
         ),
         sections = listOf(
             ReportPdfSection(t("Summary", "Сводка"), averageRows),
