@@ -196,6 +196,46 @@ class SleepRasterProjectionTest {
     }
 
     @Test
+    fun summaryCountsDistinctRecordedSessionsNotSegmentsOrPredictions() {
+        // F-5: 1 recorded session (double-plotted across 48h rows) + 2 predicted
+        // overlays must summarize as 1 session, not "4 sleep blocks".
+        val night = session(
+            LocalDateTime.of(2026, 1, 9, 23, 0),
+            LocalDateTime.of(2026, 1, 10, 7, 0)
+        )
+        val sessions = listOf(night)
+        val rows = rasterRows(sessions, utc, spanHours = 48, rowCount = 14, anchorDate = LocalDate.of(2026, 1, 10))
+        val prediction = dev.vic41148.somn.core.domain.usecase.TwoProcessAlertnessUseCase()
+            .predict(sessions, freeRunning = false, zone = utc)!!
+        val overlay = rasterPredictionSegments(prediction, rows.last().date, utc, spanHours = 48)
+        val withPredictions = rows.dropLast(1) + rows.last().copy(segments = rows.last().segments + overlay)
+
+        assertEquals(1, distinctRecordedSessionCount(withPredictions))
+        assertEquals(2, overlay.size)
+    }
+
+    @Test
+    fun tableDeduplicatesRecordedSessionsAndSeparatesPredictions() {
+        val night = session(
+            LocalDateTime.of(2026, 1, 9, 23, 0),
+            LocalDateTime.of(2026, 1, 10, 7, 0)
+        )
+        val sessions = listOf(night)
+        val rows = rasterRows(sessions, utc, spanHours = 48, rowCount = 14, anchorDate = LocalDate.of(2026, 1, 10))
+        val prediction = dev.vic41148.somn.core.domain.usecase.TwoProcessAlertnessUseCase()
+            .predict(sessions, freeRunning = false, zone = utc)!!
+        val overlay = rasterPredictionSegments(prediction, rows.last().date, utc, spanHours = 48)
+        val withPredictions = rows.dropLast(1) + rows.last().copy(segments = rows.last().segments + overlay)
+
+        val recorded = rasterTableRecordedSessions(withPredictions, sessions)
+        val predicted = rasterTablePredictedSegments(withPredictions)
+
+        assertEquals(listOf(night.id), recorded.map { it.id })
+        assertEquals(2, predicted.size)
+        assertTrue(predicted.all { it.second.kind == RasterKind.PREDICTED_SLEEP || it.second.kind == RasterKind.PREDICTED_SIESTA })
+    }
+
+    @Test
     fun axisLabelsMatch24hAnd48hSpans() {
         assertEquals(listOf("00", "06", "12", "18", "00"), rasterAxisLabels(24))
         assertEquals(listOf("00", "12", "00", "12", "00"), rasterAxisLabels(48))

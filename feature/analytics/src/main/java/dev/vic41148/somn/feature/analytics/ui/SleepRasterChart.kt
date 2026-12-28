@@ -150,6 +150,44 @@ internal fun rasterPredictionSegments(
     )
 }
 
+/**
+ * F-5: distinct recorded sessions behind the chart rows. In 48h mode one
+ * session projects onto two rows and predictions overlay the last row, so
+ * segment counting reported "4 sleep blocks" for one real night.
+ */
+internal fun distinctRecordedSessionCount(rows: List<RasterRowData>): Int =
+    rows.flatMap { it.segments }
+        .filter {
+            it.kind == RasterKind.NATURAL || it.kind == RasterKind.ALARM || it.kind == RasterKind.NAP
+        }
+        .map { it.sessionId }
+        .distinct()
+        .size
+
+/** F-5: recorded sessions to list in the table, each once, at real start/end times. */
+internal fun rasterTableRecordedSessions(
+    rows: List<RasterRowData>,
+    sessions: List<SleepSession>
+): List<SleepSession> {
+    val recordedIds = rows.flatMap { it.segments }
+        .filter {
+            it.kind == RasterKind.NATURAL || it.kind == RasterKind.ALARM || it.kind == RasterKind.NAP
+        }
+        .map { it.sessionId }
+        .toSet()
+    return sessions.filter { it.id in recordedIds }.sortedBy { it.startTimeMillis }
+}
+
+/** F-5: predicted overlay segments, kept apart from recorded rows in the table. */
+internal fun rasterTablePredictedSegments(
+    rows: List<RasterRowData>
+): List<Pair<LocalDate, RasterSegment>> =
+    rows.flatMap { row ->
+        row.segments
+            .filter { it.kind == RasterKind.PREDICTED_SLEEP || it.kind == RasterKind.PREDICTED_SIESTA }
+            .map { row.date to it }
+    }
+
 /** X position for an axis fraction, mirrored under RTL so time still reads forward. */
 internal fun rasterX(fraction: Float, widthPx: Float, rtl: Boolean): Float =
     if (rtl) widthPx * (1f - fraction) else widthPx * fraction
@@ -255,11 +293,11 @@ fun SleepRasterCard(
             }
             Spacer(modifier = Modifier.height(8.dp))
             if (showTable) {
-                RasterTable(rows = rows, spanHours = spanHours, zone = zone)
+                RasterTable(rows = rows, spanHours = spanHours, zone = zone, sessions = sessions)
             } else {
                 val summary = stringResource(
                     R.string.sleep_chart_summary,
-                    rows.sumOf { it.segments.size }
+                    distinctRecordedSessionCount(rows)
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -281,6 +319,14 @@ fun SleepRasterCard(
                         .fillMaxWidth()
                         .semantics { contentDescription = summary }
                 )
+                if (spanHours == 48) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.sleep_chart_48h_overlap),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
             fit?.let { drift ->
                 Spacer(modifier = Modifier.height(8.dp))
@@ -429,7 +475,12 @@ private fun RasterCanvas(
 }
 
 @Composable
-private fun RasterTable(rows: List<RasterRowData>, spanHours: Int, zone: ZoneId) {
+private fun RasterTable(
+    rows: List<RasterRowData>,
+    spanHours: Int,
+    zone: ZoneId,
+    sessions: List<SleepSession>
+) {
     val dateFormat = remember(zone) {
         java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd")
     }
@@ -442,30 +493,80 @@ private fun RasterTable(rows: List<RasterRowData>, spanHours: Int, zone: ZoneId)
         RasterKind.PREDICTED_SIESTA to stringResource(R.string.raster_kind_predicted_siesta)
     )
     Column {
-        rows.forEach { row ->
-            val windowStart = row.date.atStartOfDay(zone)
-            if (row.segments.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.raster_table_empty, row.date.format(dateFormat)),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        // F-5: the header names the exact visible window for the selected span,
+        // recorded sessions appear once at their real times (48h double-plotting
+        // no longer duplicates rows), and predictions sit in their own section.
+        val windowText = if (rows.isEmpty()) {
+            ""
+        } else {
+            stringResource(
+                if (spanHours == 48) R.string.sleep_chart_table_window_48h else R.string.sleep_chart_table_window_24h,
+                rows.first().date.format(dateFormat),
+                rows.last().date.format(dateFormat)
+            )
+        }
+        if (windowText.isNotEmpty()) {
+            Text(
+                text = windowText,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+        }
+        val recorded = rasterTableRecordedSessions(rows, sessions)
+        if (recorded.isEmpty()) {
+            Text(
+                text = stringResource(R.string.raster_table_empty, rows.lastOrNull()?.date?.format(dateFormat) ?: ""),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        recorded.forEach { session ->
+            val kind = when (session.sessionType) {
+                SessionType.NAP -> RasterKind.NAP
+                else -> if (session.alarmUsed) RasterKind.ALARM else RasterKind.NATURAL
             }
-            row.segments.forEach { segment ->
+            val startTime = java.time.Instant.ofEpochMilli(session.startTimeMillis).atZone(zone)
+            val endTime = java.time.Instant.ofEpochMilli(session.endTimeMillis).atZone(zone)
+            Text(
+                text = stringResource(
+                    R.string.raster_table_line,
+                    session.startTimeMillis.let {
+                        java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalDate().format(dateFormat)
+                    },
+                    startTime.format(timeFormat),
+                    endTime.format(timeFormat),
+                    kindLabels.getValue(kind) +
+                        if (kind == RasterKind.ALARM) {
+                            " " + stringResource(R.string.raster_kind_alarm_edge)
+                        } else {
+                            ""
+                        }
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        val predicted = rasterTablePredictedSegments(rows)
+        if (predicted.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.raster_table_predicted_heading),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            predicted.forEach { (rowDate, segment) ->
+                val windowStart = rowDate.atStartOfDay(zone)
                 val startTime = windowStart.plusMinutes(segment.startMinute.toLong())
                 val endTime = windowStart.plusMinutes(segment.endMinute.toLong())
                 Text(
                     text = stringResource(
                         R.string.raster_table_line,
-                        row.date.format(dateFormat),
+                        rowDate.format(dateFormat),
                         startTime.format(timeFormat),
                         endTime.format(timeFormat),
-                        kindLabels.getValue(segment.kind) +
-                            if (segment.kind == RasterKind.ALARM) {
-                                " " + stringResource(R.string.raster_kind_alarm_edge)
-                            } else {
-                                ""
-                            }
+                        kindLabels.getValue(segment.kind)
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

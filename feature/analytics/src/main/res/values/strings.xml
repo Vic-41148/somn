@@ -154,7 +154,11 @@
     <string name="sleep_chart_48h">48h</string>
     <string name="sleep_chart_view_table">View as table</string>
     <string name="sleep_chart_view_chart">View as chart</string>
-    <string name="sleep_chart_summary">Sleep chart with %1$d sleep blocks</string>
+    <string name="sleep_chart_summary">Sleep chart with %1$d recorded sleep sessions</string>
+    <string name="sleep_chart_48h_overlap">In 48h mode rows overlap by a day, so the same night can appear on two rows. Outlined bars are predictions, listed separately in the table.</string>
+    <string name="sleep_chart_table_window_24h">24h rows covering %1$s to %2$s. Each recorded night is listed once.</string>
+    <string name="sleep_chart_table_window_48h">48h rows covering %1$s to %2$s; each row spans two days, so nights may repeat in the chart. Each recorded night is listed once here.</string>
+    <string name="raster_table_predicted_heading">Predicted (estimates, not recorded)</string>
     <string name="raster_kind_natural">natural</string>
     <string name="raster_kind_alarm">alarm</string>
     <string name="raster_kind_alarm_edge">(wake edge)</string>
