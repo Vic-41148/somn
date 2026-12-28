@@ -472,6 +472,20 @@ fun SessionDetailScreen(
                         MetricChip(label = stringResource(R.string.coughs), value = "$coughCount", modifier = Modifier.weight(1f).fillMaxHeight())
                         MetricChip(label = stringResource(R.string.talking), value = "$talkCount", modifier = Modifier.weight(1f).fillMaxHeight())
                     }
+                    // F-13: Movement/Ambient/Other counted like the timeline
+                    // legend (all events), so tiles and legend agree on totals.
+                    Spacer(modifier = Modifier.height(8.dp))
+                    PillRow {
+                        val movementCount = audioEvents.count { it.type == AudioEventType.MOVEMENT }
+                        val ambientCount = audioEvents.count { it.type == AudioEventType.AMBIENT }
+                        val otherCount = audioEvents.count {
+                            it.type == AudioEventType.SNEEZE || it.type == AudioEventType.BREATHING ||
+                                it.type == AudioEventType.DEVICE_NOISE || it.type == AudioEventType.ANOMALY
+                        }
+                        MetricChip(label = stringResource(R.string.audio_events_movement), value = "$movementCount", modifier = Modifier.weight(1f).fillMaxHeight())
+                        MetricChip(label = stringResource(R.string.audio_events_ambient), value = "$ambientCount", modifier = Modifier.weight(1f).fillMaxHeight())
+                        MetricChip(label = stringResource(R.string.audio_events_other), value = "$otherCount", modifier = Modifier.weight(1f).fillMaxHeight())
+                    }
                 }
                 Spacer(modifier = Modifier.height(16.dp))
             }

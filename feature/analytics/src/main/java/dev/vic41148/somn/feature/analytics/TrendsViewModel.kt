@@ -118,13 +118,14 @@ class TrendsViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** Headline numbers for the selected metric + range. Change is latest vs the
-     * period average (the card reads "Now against the average"), null when fewer
-     * than 2 sessions. Coerces off Score when the kill-switch hides it. */
+     * period average (the card reads "Now against the average"), null only when
+     * the range is empty: a single night compares against itself (F-13).
+     * Coerces off Score when the kill-switch hides it. */
     val trendStats: StateFlow<TrendStats?> =
         combine(rangedSessions, _selectedMetric, showStreaksScores) { list, selected, scores ->
             val metric = if (!scores && selected == TrendMetric.SCORE) TrendMetric.DURATION_HOURS
             else selected
-            if (list.size < 2) return@combine null
+            if (list.isEmpty()) return@combine null
         val values = list.map { valueFor(it, metric) }
         val current = values.last()
         val avg = values.average().toFloat()

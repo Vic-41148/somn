@@ -172,6 +172,23 @@ class AudioClipPlayerTest {
     }
 
     @Test
+    fun recordingsPageExpandsToIncludeSelectionBeyondFirstPage() {
+        val events = (1L..120L).map { id ->
+            AudioEvent(
+                id = id, sessionId = 1L, timestampMillis = id * 1000L, durationSeconds = 1,
+                type = AudioEventType.COUGH, intensityDecibels = 60, clipPath = "clip$id"
+            )
+        }
+        // Selection inside the composed page: no change.
+        assertThat(recordingsVisibleCountForSelection(50, events, 10L)).isEqualTo(50)
+        // Selection past the page (e.g. tapped on the timeline): page grows to it.
+        assertThat(recordingsVisibleCountForSelection(50, events, 87L)).isEqualTo(87)
+        // No selection / unknown id: no change.
+        assertThat(recordingsVisibleCountForSelection(50, events, null)).isEqualTo(50)
+        assertThat(recordingsVisibleCountForSelection(50, events, 999L)).isEqualTo(50)
+    }
+
+    @Test
     fun releaseMidDecryptCancelsLoadAndCleansUpTempFile() {
         val started = CountDownLatch(1)
         val releaseGate = CountDownLatch(1)

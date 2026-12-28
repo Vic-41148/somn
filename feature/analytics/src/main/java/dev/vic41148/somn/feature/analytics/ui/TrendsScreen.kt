@@ -97,7 +97,9 @@ fun TrendsScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            if (sessions.size < 2) {
+            // F-13: a single night still summarizes (like History/Reports);
+            // only a truly empty range shows the empty state.
+            if (sessions.size < 1) {
                 Text(
                     text = stringResource(R.string.trends_need_more_nights),
                     style = MaterialTheme.typography.bodyMedium,

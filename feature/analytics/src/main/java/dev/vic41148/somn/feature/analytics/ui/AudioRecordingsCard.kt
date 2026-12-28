@@ -78,6 +78,23 @@ import kotlinx.coroutines.withContext
 private const val TAG = "AudioRecordingsCard"
 private const val RECORDINGS_PAGE_SIZE = 50
 
+/**
+ * F-13: rows past the first page are reachable without a scroll trap. The list
+ * lives in the parent screen's single vertical scroll (no nested same-axis
+ * scrollable, so gestures always reach the parent), and selecting/playing a
+ * clip beyond the composed page expands the page to include it.
+ */
+internal fun recordingsVisibleCountForSelection(
+    currentCount: Int,
+    events: List<AudioEvent>,
+    selectedEventId: Long?
+): Int {
+    if (selectedEventId == null) return currentCount
+    val index = events.indexOfFirst { it.id == selectedEventId }
+    if (index < 0 || index < currentCount) return currentCount
+    return (index + 1).coerceAtMost(events.size)
+}
+
 private val SPEEDS = listOf(1f, 1.25f, 1.5f, 2f)
 
 /** What completion should do next: stop (default, F-10) or advance the queue. */
@@ -534,6 +551,9 @@ fun AudioRecordingsCard(
     // froze the screen. Page through them instead; the count never resets mid-session
     // because events identity is stable for a loaded session.
     var visibleCount by remember(events) { mutableIntStateOf(RECORDINGS_PAGE_SIZE) }
+    LaunchedEffect(selectedEventId, events) {
+        visibleCount = recordingsVisibleCountForSelection(visibleCount, events, selectedEventId)
+    }
 
     if (playback is ClipPlayback.Active && !playback.paused) {
         LaunchedEffect(playback.eventId) {
