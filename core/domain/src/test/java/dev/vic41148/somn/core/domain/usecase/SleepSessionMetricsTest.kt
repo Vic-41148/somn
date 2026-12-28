@@ -236,6 +236,85 @@ class SleepSessionMetricsTest {
         assertEquals(20f, result.remSleepPercent, 0.1f)
     }
 
+    // E1 DST regression: epoch timestamps are instants, so a night crossing a
+    // transition must measure elapsed minutes, never naive wall-clock spans.
+    // America/New_York springs forward Sun 2026-03-08 (23h day) and
+    // Europe/Berlin falls back Sun 2026-10-25 (25h day); zones are explicit so
+    // the host timezone cannot skew the expected values.
+
+    private fun dstEpochs(
+        startMillis: Long,
+        elapsedMinutes: Long,
+        awakeEpochs: Int = 0
+    ): List<SleepEpoch> {
+        val count = (elapsedMinutes * 2).toInt()
+        return List(count) { i ->
+            SleepEpoch(
+                sessionId = 1L,
+                timestampMillis = startMillis + i * EPOCH_DURATION_MS,
+                stage = if (i < awakeEpochs) SleepStage.AWAKE else SleepStage.LIGHT,
+                movementMagnitude = 0.02f,
+                movementVariability = 0.01f
+            )
+        }
+    }
+
+    @Test
+    fun springForwardNightUsesElapsedMinutesNotWallClock() {
+        val zone = java.time.ZoneId.of("America/New_York")
+        val startMs = java.time.ZonedDateTime.of(2026, 3, 7, 23, 0, 0, 0, zone)
+            .toInstant().toEpochMilli()
+        val endMs = java.time.ZonedDateTime.of(2026, 3, 8, 7, 0, 0, 0, zone)
+            .toInstant().toEpochMilli()
+        // 23:00 EST -> 07:00 EDT spans 8 wall hours but 7 elapsed hours.
+        assertEquals(420L, (endMs - startMs) / 60_000L)
+
+        val session = SleepSession(
+            id = 1L,
+            startTimeMillis = startMs,
+            endTimeMillis = 0L,
+            isCompleted = false
+        )
+        // First 30 elapsed minutes awake, the remaining 390 minutes asleep.
+        val result = summarizeEpochsIntoSession(
+            session = session,
+            epochs = dstEpochs(startMs, 420, awakeEpochs = 60),
+            endTimeMillis = endMs
+        )
+
+        assertEquals(420, result.timeInBedMinutes)
+        assertEquals(390, result.sleepDurationMinutes)
+        assertEquals(30, result.sleepOnsetMinutes)
+        assertEquals(92.9f, result.sleepEfficiency, 0.1f)
+    }
+
+    @Test
+    fun fallBackNightUsesElapsedMinutesNotWallClock() {
+        val zone = java.time.ZoneId.of("Europe/Berlin")
+        val startMs = java.time.ZonedDateTime.of(2026, 10, 24, 23, 0, 0, 0, zone)
+            .toInstant().toEpochMilli()
+        val endMs = java.time.ZonedDateTime.of(2026, 10, 25, 7, 0, 0, 0, zone)
+            .toInstant().toEpochMilli()
+        // 23:00 CEST -> 07:00 CET spans 8 wall hours but 9 elapsed hours.
+        assertEquals(540L, (endMs - startMs) / 60_000L)
+
+        val session = SleepSession(
+            id = 1L,
+            startTimeMillis = startMs,
+            endTimeMillis = 0L,
+            isCompleted = false
+        )
+        val result = summarizeEpochsIntoSession(
+            session = session,
+            epochs = dstEpochs(startMs, 540),
+            endTimeMillis = endMs
+        )
+
+        assertEquals(540, result.timeInBedMinutes)
+        assertEquals(540, result.sleepDurationMinutes)
+        assertEquals(100f, result.sleepEfficiency, 0.1f)
+    }
+
     @Test
     fun customStartAndEndClampNegativeTimeInBedToZero() {
         val result = summarizeEpochsIntoSession(

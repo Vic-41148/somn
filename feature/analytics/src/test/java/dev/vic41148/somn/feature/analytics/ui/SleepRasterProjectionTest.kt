@@ -143,6 +143,88 @@ class SleepRasterProjectionTest {
         assertEquals(360f, mar29.endMinute, 0.01f)
     }
 
+    // E1 DST regression: both transition kinds in both zones must project by
+    // elapsed minutes with positive widths and no dropped session.
+
+    @Test
+    fun dstSpringForwardNightInNewYorkMeasuresAbsoluteMinutes() {
+        val newYork = ZoneId.of("America/New_York")
+        // Mar 8 row: midnight EST -> 07:00 EDT is 6 absolute hours (23h day).
+        val night = session(
+            LocalDateTime.of(2026, 3, 7, 23, 0),
+            LocalDateTime.of(2026, 3, 8, 7, 0),
+            zone = newYork
+        )
+
+        val rows = rasterRows(
+            sessions = listOf(night),
+            zone = newYork,
+            spanHours = 24,
+            rowCount = 2,
+            anchorDate = LocalDate.of(2026, 3, 8)
+        )
+        val mar8 = rows.first { it.date == LocalDate.of(2026, 3, 8) }.segments.single()
+
+        assertEquals(0f, mar8.startMinute, 0.01f)
+        assertEquals(360f, mar8.endMinute, 0.01f)
+        assertTrue(mar8.endMinute > mar8.startMinute)
+        assertEquals(1, distinctRecordedSessionCount(rows))
+    }
+
+    @Test
+    fun dstFallBackNightInNewYorkMeasuresAbsoluteMinutes() {
+        val newYork = ZoneId.of("America/New_York")
+        // Nov 1 row: midnight EDT -> 07:00 EST is 8 absolute hours (25h day).
+        val night = session(
+            LocalDateTime.of(2026, 10, 31, 23, 0),
+            LocalDateTime.of(2026, 11, 1, 7, 0),
+            zone = newYork
+        )
+
+        val rows = rasterRows(
+            sessions = listOf(night),
+            zone = newYork,
+            spanHours = 24,
+            rowCount = 2,
+            anchorDate = LocalDate.of(2026, 11, 1)
+        )
+        val nov1 = rows.first { it.date == LocalDate.of(2026, 11, 1) }.segments.single()
+
+        assertEquals(0f, nov1.startMinute, 0.01f)
+        assertEquals(480f, nov1.endMinute, 0.01f)
+        assertTrue(nov1.endMinute > nov1.startMinute)
+        assertEquals(1, distinctRecordedSessionCount(rows))
+    }
+
+    @Test
+    fun dstFallBackNightInBerlinMeasuresAbsoluteMinutesIn48hRows() {
+        val berlin = ZoneId.of("Europe/Berlin")
+        // 23:00 CEST -> 07:00 CET is 9 absolute hours; in the Oct 24 row the
+        // night runs to minute 23:00 + 9h = 1920 of the 48h window.
+        val night = session(
+            LocalDateTime.of(2026, 10, 24, 23, 0),
+            LocalDateTime.of(2026, 10, 25, 7, 0),
+            zone = berlin
+        )
+
+        val rows = rasterRows(
+            sessions = listOf(night),
+            zone = berlin,
+            spanHours = 48,
+            rowCount = 2,
+            anchorDate = LocalDate.of(2026, 10, 25)
+        )
+        val oct24 = rows.first { it.date == LocalDate.of(2026, 10, 24) }.segments.single()
+        val oct25 = rows.first { it.date == LocalDate.of(2026, 10, 25) }.segments.single()
+
+        assertEquals(23 * 60f, oct24.startMinute, 0.01f)
+        assertEquals(32 * 60f, oct24.endMinute, 0.01f)
+        assertEquals(0f, oct25.startMinute, 0.01f)
+        assertEquals(480f, oct25.endMinute, 0.01f)
+        assertTrue(rows.flatMap { it.segments }.all { it.endMinute > it.startMinute })
+        assertEquals(1, distinctRecordedSessionCount(rows))
+    }
+
     @Test
     fun rtlMirrorsTheAxis() {
         assertEquals(0f, rasterX(fraction = 1f, widthPx = 100f, rtl = true), 0.01f)

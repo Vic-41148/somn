@@ -153,4 +153,53 @@ class SleepDayTest {
         val s = session(1, at(10, 24, 23, 30, berlin), at(10, 25, 7, 0, berlin))
         assertThat(s.wakeDay(berlin)).isEqualTo(LocalDate.of(2026, 10, 25))
     }
+
+    // E1 DST regression: wake-day bucketing across both transition kinds in
+    // both zones must land on the local wake date, with the session kept
+    // (not dropped or split) by the wake-day projection.
+
+    @Test
+    fun `new york spring forward night keeps its wake day`() {
+        val newYork = ZoneId.of("America/New_York")
+        // 2026-03-08: clocks jump 02:00 EST -> 03:00 EDT (23h day).
+        val s = session(1, at(3, 7, 23, 30, newYork), at(3, 8, 7, 0, newYork))
+        assertThat(s.wakeDay(newYork)).isEqualTo(LocalDate.of(2026, 3, 8))
+        assertThat(mainSleepByWakeDay(listOf(s), newYork)[LocalDate.of(2026, 3, 8)]?.id)
+            .isEqualTo(1L)
+    }
+
+    @Test
+    fun `new york fall back night keeps its wake day`() {
+        val newYork = ZoneId.of("America/New_York")
+        // 2026-11-01: clocks repeat 01:00-02:00 EST after EDT (25h day).
+        val s = session(1, at(10, 31, 23, 30, newYork), at(11, 1, 7, 0, newYork))
+        assertThat(s.wakeDay(newYork)).isEqualTo(LocalDate.of(2026, 11, 1))
+        assertThat(mainSleepByWakeDay(listOf(s), newYork)[LocalDate.of(2026, 11, 1)]?.id)
+            .isEqualTo(1L)
+    }
+
+    @Test
+    fun `berlin spring forward night keeps its wake day`() {
+        val berlin = ZoneId.of("Europe/Berlin")
+        // 2026-03-29: clocks jump 02:00 CET -> 03:00 CEST (23h day).
+        val s = session(1, at(3, 28, 23, 30, berlin), at(3, 29, 7, 0, berlin))
+        assertThat(s.wakeDay(berlin)).isEqualTo(LocalDate.of(2026, 3, 29))
+        assertThat(mainSleepByWakeDay(listOf(s), berlin)[LocalDate.of(2026, 3, 29)]?.id)
+            .isEqualTo(1L)
+    }
+
+    @Test
+    fun `berlin fall back week buckets each night on its own wake day`() {
+        val berlin = ZoneId.of("Europe/Berlin")
+        val before = session(2, at(10, 23, 23, 30, berlin), at(10, 24, 7, 0, berlin))
+        val transition = session(1, at(10, 24, 23, 30, berlin), at(10, 25, 7, 0, berlin))
+        val after = session(3, at(10, 25, 23, 30, berlin), at(10, 26, 7, 0, berlin))
+        val byDay = mainSleepByWakeDay(listOf(before, transition, after), berlin)
+        assertThat(byDay.keys).containsExactly(
+            LocalDate.of(2026, 10, 24),
+            LocalDate.of(2026, 10, 25),
+            LocalDate.of(2026, 10, 26)
+        )
+        assertThat(byDay[LocalDate.of(2026, 10, 25)]?.id).isEqualTo(1L)
+    }
 }
