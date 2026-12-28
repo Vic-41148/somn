@@ -131,14 +131,17 @@ class DiarySessionUseCaseTest {
             startMillis + 24 * 60 * 60 * 1000L, 390, deepPercent = 0f, score = 78
         ).copy(lightSleepPercent = 0f, remSleepPercent = 0f)
 
-        assertEquals(false, unknownNight.countsTowardStageBaselines())
+        // Still a sensor night for score/timing, but not a stage baseline.
+        assertEquals(true, unknownNight.countsTowardStageBaselines())
+        assertEquals(false, unknownNight.hasEstimatedStages())
 
         val summary = summarizeSessions(listOf(tracked, unknownNight))!!
 
         assertEquals(2, summary.nights)
         assertEquals(480 + 390, summary.totalSleepMinutes)
+        // Deep average stays over the tracked night only; score keeps both.
         assertEquals(24, summary.avgDeepPercent)
-        assertEquals(90, summary.avgScore)
+        assertEquals(84, summary.avgScore)
     }
 
     @Test

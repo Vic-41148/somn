@@ -56,14 +56,17 @@ fun summarizeSessions(
     // duration-only sub-score and zero stage rows must not drag score/stage
     // averages - those stay over sensor-tracked nights only.
     val scored = completed.filter { it.countsTowardStageBaselines() }
+    // F-1: stage percentages average only over nights with estimated stages;
+    // score/duration averages keep every sensor night.
+    val stageScored = scored.filter { it.hasEstimatedStages() }
     val scoredByTime = scored.sortedBy { it.startTimeMillis }
     return ReportSummary(
         nights = completed.size,
         avgScore = scored.map { it.sleepScore }.average().toInt().let { if (scored.isEmpty()) 0 else it },
         avgDurationMinutes = completed.map { it.sleepDurationMinutes }.average().toInt(),
         avgEfficiencyPercent = (completed.map { it.sleepEfficiency }.average()).toInt(),
-        avgDeepPercent = if (scored.isEmpty()) 0 else scored.map { it.deepSleepPercent }.average().toInt(),
-        avgRemPercent = if (scored.isEmpty()) 0 else scored.map { it.remSleepPercent }.average().toInt(),
+        avgDeepPercent = if (stageScored.isEmpty()) 0 else stageScored.map { it.deepSleepPercent }.average().toInt(),
+        avgRemPercent = if (stageScored.isEmpty()) 0 else stageScored.map { it.remSleepPercent }.average().toInt(),
         bestScore = scored.maxOfOrNull { it.sleepScore } ?: 0,
         scoreDelta = if (scoredByTime.isEmpty()) {
             0
