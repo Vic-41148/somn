@@ -66,6 +66,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import dev.vic41148.somn.core.domain.model.DebtLevel
 import dev.vic41148.somn.core.domain.model.SleepDebt
 import dev.vic41148.somn.core.domain.model.SleepSession
+import dev.vic41148.somn.core.domain.usecase.AdaptiveStageClassifier
 import dev.vic41148.somn.core.domain.usecase.ReadinessResult
 import dev.vic41148.somn.core.domain.usecase.assessReadiness
 import dev.vic41148.somn.core.domain.usecase.buildOutlook
@@ -599,6 +600,10 @@ fun HomeScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
+                    // F-1: flat-signal nights have no estimable stages (retroactive too).
+                    val homeStagesNotEstimated = remember(lastSessionEpochs) {
+                        AdaptiveStageClassifier.stagesNotEstimated(lastSessionEpochs)
+                    }
                     PillRow {
                         MetricChip(
                             label = stringResource(R.string.efficiency),
@@ -607,7 +612,7 @@ fun HomeScreen(
                         )
                         MetricChip(
                             label = stringResource(R.string.stage_deep),
-                            value = "${session.deepSleepPercent.toInt()}%",
+                            value = if (homeStagesNotEstimated) "—" else "${session.deepSleepPercent.toInt()}%",
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         )
                         MetricChip(
@@ -633,7 +638,14 @@ fun HomeScreen(
 
                     if (lastSessionEpochs.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(12.dp))
-                        val stages = remember(lastSessionEpochs) { lastSessionEpochs.map { it.stage } }
+                        val stages = remember(lastSessionEpochs, homeStagesNotEstimated) {
+                            val source = if (homeStagesNotEstimated) {
+                                AdaptiveStageClassifier.asStagesNotEstimated(lastSessionEpochs)
+                            } else {
+                                lastSessionEpochs
+                            }
+                            source.map { it.stage }
+                        }
                         Hypnogram(
                             stages = stages,
                             height = 56.dp,
@@ -644,6 +656,14 @@ fun HomeScreen(
                             },
                             sessionEndMillis = session.endTimeMillis
                         )
+                        if (homeStagesNotEstimated) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.stages_not_estimated_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(4.dp))

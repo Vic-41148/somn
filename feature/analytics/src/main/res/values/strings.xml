@@ -138,6 +138,9 @@
     <string name="edit_times">Edit times</string>
     <string name="export_night_csv">Export night CSV</string>
     <string name="estimated_from_phone_movement">Estimated from phone movement</string>
+    <string name="stages_not_estimated_note">Stages not estimated — phone barely moved</string>
+    <string name="signal_quality_title">Signal quality</string>
+    <string name="signal_quality_breathing_not_measured">Breathing: not measured</string>
     <string name="edit_times_title">Edit Sleep Times</string>
     <string name="start_time">Start time</string>
     <string name="end_time">End time</string>
