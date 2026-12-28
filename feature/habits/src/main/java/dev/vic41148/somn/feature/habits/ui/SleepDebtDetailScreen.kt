@@ -273,6 +273,7 @@ private fun debtTrendLabelRes(trend: DebtTrend): Int = when (trend) {
     DebtTrend.IMPROVING -> R.string.debt_trend_improving
     DebtTrend.STABLE -> R.string.debt_trend_stable
     DebtTrend.WORSENING -> R.string.debt_trend_worsening
+    DebtTrend.INSUFFICIENT_DATA -> R.string.debt_trend_insufficient
 }
 
 // ---- 14-day bar chart ----

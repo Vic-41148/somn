@@ -123,6 +123,28 @@ class DiarySessionUseCaseTest {
     }
 
     @Test
+    fun unknownStageNightCountsDurationButNotStageBaselines() {
+        // F-1: a flat-signal night reports 0/0/0 stages. Its duration still
+        // counts, but its zero percentages must not drag stage baselines down.
+        val tracked = trackedNight(startMillis, 480, deepPercent = 24f, score = 90)
+        val unknownNight = trackedNight(
+            startMillis + 24 * 60 * 60 * 1000L, 390, deepPercent = 0f, score = 78
+        ).copy(lightSleepPercent = 0f, remSleepPercent = 0f)
+
+        // Still a sensor night for score/timing, but not a stage baseline.
+        assertEquals(true, unknownNight.countsTowardStageBaselines())
+        assertEquals(false, unknownNight.hasEstimatedStages())
+
+        val summary = summarizeSessions(listOf(tracked, unknownNight))!!
+
+        assertEquals(2, summary.nights)
+        assertEquals(480 + 390, summary.totalSleepMinutes)
+        // Deep average stays over the tracked night only; score keeps both.
+        assertEquals(24, summary.avgDeepPercent)
+        assertEquals(84, summary.avgScore)
+    }
+
+    @Test
     fun diaryOnlyHistoryHasZeroStageAndScoreAveragesNotZerosFromDiary() {
         val summary = summarizeSessions(listOf(build()!!))!!
 

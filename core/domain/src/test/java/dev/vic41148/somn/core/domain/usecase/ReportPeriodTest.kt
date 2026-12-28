@@ -62,6 +62,35 @@ class ReportPeriodTest {
     }
 
     @Test
+    fun `week window is seven calendar days not eight`() {
+        // F-6: today-6 is inside the week, today-7 is outside, and the label
+        // spans exactly 7 calendar days.
+        val inside = sessionDaysAgo(6).copy(id = 41L)
+        val outside = sessionDaysAgo(7).copy(id = 42L)
+        val report = buildPeriodReport(listOf(inside, outside), ReportWindow.WEEK)
+
+        assertThat(report.nightsTracked).isEqualTo(1)
+        assertThat(report.sessionIds).containsExactly(inside.id)
+
+        val today = LocalDate.now(zone)
+        val firstDay = today.minusDays(6)
+        val dayMonth = java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.US)
+        val dayMonthYear = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.US)
+        assertThat(report.windowLabel).isEqualTo(
+            "${firstDay.format(dayMonth)} – ${today.format(dayMonthYear)}"
+        )
+    }
+
+    @Test
+    fun `month window is thirty calendar days not thirty-one`() {
+        val inside = sessionDaysAgo(29).copy(id = 43L)
+        val outside = sessionDaysAgo(30).copy(id = 44L)
+        val report = buildPeriodReport(listOf(inside, outside), ReportWindow.MONTH)
+
+        assertThat(report.sessionIds).containsExactly(inside.id)
+    }
+
+    @Test
     fun `incomplete sessions never count`() {
         val sessions = listOf(sessionDaysAgo(1, completed = false))
         val report = buildPeriodReport(sessions, ReportWindow.WEEK)

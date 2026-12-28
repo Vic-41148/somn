@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import dev.vic41148.somn.core.domain.model.AudioEvent
 import dev.vic41148.somn.core.domain.model.AudioEventType
+import dev.vic41148.somn.core.domain.usecase.AdaptiveStageClassifier
 import dev.vic41148.somn.core.domain.usecase.EditSessionTimeError
 import dev.vic41148.somn.core.ui.components.AudioTimeline
 import dev.vic41148.somn.core.ui.components.ExpandablePickerCard
@@ -175,6 +176,31 @@ fun SessionDetailScreen(
     val clipPlayer = rememberAudioClipPlayer { path ->
         withContext(Dispatchers.IO) { viewModel.playableClip(path) }
     }
+    // F-1/F-12: flat-signal (or all-UNKNOWN) nights show stages as not estimated,
+    // retroactively for stored pre-F-1 sessions whose epochs are all one flat stage.
+    val stagesNotEstimated = remember(epochs) {
+        AdaptiveStageClassifier.stagesNotEstimated(epochs)
+    }
+    val displayEpochs = remember(epochs, stagesNotEstimated) {
+        if (stagesNotEstimated) AdaptiveStageClassifier.asStagesNotEstimated(epochs) else epochs
+    }
+    // F-2 retroactive: sessions stored before the fix (restored backups) can
+    // carry epoch-count durations that exceed time in bed; display the
+    // timestamp-derived duration whenever epochs are available.
+    val displaySleepMinutes = remember(epochs, session) {
+        if (epochs.isNotEmpty()) {
+            dev.vic41148.somn.core.domain.usecase.timestampDerivedSleepDurationMinutes(
+                epochs, session.startTimeMillis, session.endTimeMillis
+            )
+        } else {
+            session.sleepDurationMinutes
+        }
+    }
+    val displayEfficiencyPercent = if (session.timeInBedMinutes > 0) {
+        (displaySleepMinutes * 100 / session.timeInBedMinutes).coerceIn(0, 100)
+    } else {
+        session.sleepEfficiency.toInt()
+    }
 
     if (showDeleteConfirm) {
         AlertDialog(
@@ -262,22 +288,22 @@ fun SessionDetailScreen(
 
             // Metrics, uniform 3-column grid so every stat reads at the same weight.
             SleepCard(title = stringResource(R.string.sleep_metrics)) {
-                val hours = session.sleepDurationMinutes / 60
-                val mins = session.sleepDurationMinutes % 60
+                val hours = displaySleepMinutes / 60
+                val mins = displaySleepMinutes % 60
                 PillRow {
                     MetricChip(label = stringResource(R.string.duration), value = stringResource(R.string.duration_hm, hours, mins), modifier = Modifier.weight(1f).fillMaxHeight())
                     MetricChip(label = stringResource(R.string.in_bed), value = stringResource(R.string.duration_hm, session.timeInBedMinutes / 60, session.timeInBedMinutes % 60), modifier = Modifier.weight(1f).fillMaxHeight())
-                    MetricChip(label = stringResource(R.string.efficiency), value = "${session.sleepEfficiency.toInt()}%", modifier = Modifier.weight(1f).fillMaxHeight())
+                    MetricChip(label = stringResource(R.string.efficiency), value = "$displayEfficiencyPercent%", modifier = Modifier.weight(1f).fillMaxHeight())
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 PillRow {
                     MetricChip(label = stringResource(R.string.onset), value = stringResource(R.string.onset_minutes, session.sleepOnsetMinutes), modifier = Modifier.weight(1f).fillMaxHeight())
-                    MetricChip(label = stringResource(R.string.deep), value = "${session.deepSleepPercent.toInt()}%", modifier = Modifier.weight(1f).fillMaxHeight())
-                    MetricChip(label = stringResource(R.string.rem), value = "${session.remSleepPercent.toInt()}%", modifier = Modifier.weight(1f).fillMaxHeight())
+                    MetricChip(label = stringResource(R.string.deep), value = if (stagesNotEstimated) "—" else "${session.deepSleepPercent.toInt()}%", modifier = Modifier.weight(1f).fillMaxHeight())
+                    MetricChip(label = stringResource(R.string.rem), value = if (stagesNotEstimated) "—" else "${session.remSleepPercent.toInt()}%", modifier = Modifier.weight(1f).fillMaxHeight())
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 PillRow {
-                    MetricChip(label = stringResource(R.string.light), value = "${session.lightSleepPercent.toInt()}%", modifier = Modifier.weight(1f).fillMaxHeight())
+                    MetricChip(label = stringResource(R.string.light), value = if (stagesNotEstimated) "—" else "${session.lightSleepPercent.toInt()}%", modifier = Modifier.weight(1f).fillMaxHeight())
                     MetricChip(label = stringResource(R.string.wakes), value = "${session.wakeEvents}", modifier = Modifier.weight(1f).fillMaxHeight())
                     MetricChip(label = stringResource(R.string.sounds), value = "${audioEvents.size}", modifier = Modifier.weight(1f).fillMaxHeight())
                 }
@@ -286,20 +312,49 @@ fun SessionDetailScreen(
             if (epochs.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(16.dp))
                 SleepCard(title = stringResource(R.string.sleep_stages)) {
-                    val stages = remember(epochs) { epochs.map { it.stage } }
+                    val stages = remember(displayEpochs) { displayEpochs.map { it.stage } }
                     HypnogramWithTable(
                         stages = stages,
                         modifier = Modifier.fillMaxWidth(),
                         height = 100.dp,
                         audioEvents = audioEvents,
-                        startTimeMillis = epochs.firstOrNull()?.timestampMillis
+                        startTimeMillis = session.startTimeMillis,
+                        epochTimestampsMillis = remember(displayEpochs) { displayEpochs.map { it.timestampMillis } },
+                        sessionEndMillis = session.endTimeMillis
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = stringResource(R.string.estimated_from_phone_movement),
+                        text = stringResource(
+                            if (stagesNotEstimated) R.string.stages_not_estimated_note
+                            else R.string.estimated_from_phone_movement
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+
+                // F-12: signal-quality state is visible instead of silently absent.
+                if (stagesNotEstimated || session.avgBreathingRateBrpm == null) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    SleepCard(title = stringResource(R.string.signal_quality_title)) {
+                        Column {
+                            if (stagesNotEstimated) {
+                                Text(
+                                    text = stringResource(R.string.stages_not_estimated_note),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            if (session.avgBreathingRateBrpm == null) {
+                                if (stagesNotEstimated) Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = stringResource(R.string.signal_quality_breathing_not_measured),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -433,6 +488,20 @@ fun SessionDetailScreen(
                         MetricChip(label = stringResource(R.string.snoring), value = "$snoreCount", modifier = Modifier.weight(1f).fillMaxHeight())
                         MetricChip(label = stringResource(R.string.coughs), value = "$coughCount", modifier = Modifier.weight(1f).fillMaxHeight())
                         MetricChip(label = stringResource(R.string.talking), value = "$talkCount", modifier = Modifier.weight(1f).fillMaxHeight())
+                    }
+                    // F-13: Movement/Ambient/Other counted like the timeline
+                    // legend (all events), so tiles and legend agree on totals.
+                    Spacer(modifier = Modifier.height(8.dp))
+                    PillRow {
+                        val movementCount = audioEvents.count { it.type == AudioEventType.MOVEMENT }
+                        val ambientCount = audioEvents.count { it.type == AudioEventType.AMBIENT }
+                        val otherCount = audioEvents.count {
+                            it.type == AudioEventType.SNEEZE || it.type == AudioEventType.BREATHING ||
+                                it.type == AudioEventType.DEVICE_NOISE || it.type == AudioEventType.ANOMALY
+                        }
+                        MetricChip(label = stringResource(R.string.audio_events_movement), value = "$movementCount", modifier = Modifier.weight(1f).fillMaxHeight())
+                        MetricChip(label = stringResource(R.string.audio_events_ambient), value = "$ambientCount", modifier = Modifier.weight(1f).fillMaxHeight())
+                        MetricChip(label = stringResource(R.string.audio_events_other), value = "$otherCount", modifier = Modifier.weight(1f).fillMaxHeight())
                     }
                 }
                 Spacer(modifier = Modifier.height(16.dp))

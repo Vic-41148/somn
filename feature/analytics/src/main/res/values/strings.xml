@@ -138,6 +138,12 @@
     <string name="edit_times">Edit times</string>
     <string name="export_night_csv">Export night CSV</string>
     <string name="estimated_from_phone_movement">Estimated from phone movement</string>
+    <string name="stages_not_estimated_note">Stages not estimated — phone barely moved</string>
+    <string name="signal_quality_title">Signal quality</string>
+    <string name="signal_quality_breathing_not_measured">Breathing: not measured</string>
+    <string name="audio_events_movement">Movement</string>
+    <string name="audio_events_ambient">Ambient</string>
+    <string name="audio_events_other">Other</string>
     <string name="edit_times_title">Edit Sleep Times</string>
     <string name="start_time">Start time</string>
     <string name="end_time">End time</string>
@@ -154,7 +160,12 @@
     <string name="sleep_chart_48h">48h</string>
     <string name="sleep_chart_view_table">View as table</string>
     <string name="sleep_chart_view_chart">View as chart</string>
-    <string name="sleep_chart_summary">Sleep chart with %1$d sleep blocks</string>
+    <string name="sleep_chart_summary">Sleep chart with %1$d recorded sleep sessions</string>
+    <string name="sleep_chart_summary_one">Sleep chart with 1 recorded sleep session</string>
+    <string name="sleep_chart_48h_overlap">In 48h mode rows overlap by a day, so the same night can appear on two rows. Outlined bars are predictions, listed separately in the table.</string>
+    <string name="sleep_chart_table_window_24h">24h rows covering %1$s to %2$s. Each recorded night is listed once.</string>
+    <string name="sleep_chart_table_window_48h">48h rows covering %1$s to %2$s; each row spans two days, so nights may repeat in the chart. Each recorded night is listed once here.</string>
+    <string name="raster_table_predicted_heading">Predicted (estimates, not recorded)</string>
     <string name="raster_kind_natural">natural</string>
     <string name="raster_kind_alarm">alarm</string>
     <string name="raster_kind_alarm_edge">(wake edge)</string>

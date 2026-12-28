@@ -75,6 +75,16 @@ fun SleepSession.countsAsPrimaryNight(): Boolean =
  * D13 baseline rule: diary nights feed duration totals (debt, readiness,
  * streaks) but never stage percentages, scores, or sensor-derived baselines.
  * Zero-duration rows are excluded for the same reason as above.
+ *
  */
 fun SleepSession.countsTowardStageBaselines(): Boolean =
     sleepDurationMinutes > 0 && sessionType != SessionType.DIARY
+
+/**
+ * F-1: a low-movement night whose stages could not be estimated reports
+ * 0/0/0 stage percentages. Its timing/duration/score still count (chronotype,
+ * debt, readiness), but stage-percentage baselines (Deep/REM averages) must
+ * exclude it instead of dragging them to zero.
+ */
+fun SleepSession.hasEstimatedStages(): Boolean =
+    (deepSleepPercent + lightSleepPercent + remSleepPercent) > 0f

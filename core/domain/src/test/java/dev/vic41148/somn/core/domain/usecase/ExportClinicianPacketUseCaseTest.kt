@@ -46,11 +46,13 @@ class ExportClinicianPacketUseCaseTest {
 
     private fun epochs(sessionId: Long = 7L): List<SleepEpoch> = listOf(
         SleepEpoch(sessionId = sessionId, timestampMillis = 1_767_841_200_000L,
-            stage = SleepStage.DEEP, movementMagnitude = 0.02f, movementVariability = 0.01f),
+            stage = SleepStage.DEEP, movementMagnitude = 0.02f, movementVariability = 0.01f,
+            audioMarginDb = 1.5f),
         SleepEpoch(sessionId = sessionId, timestampMillis = 1_767_841_230_000L,
             stage = SleepStage.UNKNOWN, movementMagnitude = 0.5f, movementVariability = 0.4f),
         SleepEpoch(sessionId = sessionId, timestampMillis = 1_767_841_260_000L,
-            stage = SleepStage.LIGHT, movementMagnitude = 0.12f, movementVariability = 0.04f)
+            stage = SleepStage.LIGHT, movementMagnitude = 0.12f, movementVariability = 0.04f,
+            audioMarginDb = -0.5f)
     )
 
     private fun audioEvents(sessionId: Long = 7L): List<AudioEvent> = listOf(
@@ -80,9 +82,12 @@ class ExportClinicianPacketUseCaseTest {
             packet.sessionsCsv.lineSequence().first()
         )
         assertEquals(
-            "session_id,timestamp_iso_with_offset,stage,movement_magnitude,movement_variability",
+            "session_id,timestamp_iso_with_offset,stage,movement_magnitude,movement_variability,audio_margin_db",
             packet.epochsCsv.lineSequence().first()
         )
+        // F-12: audio margin values present, blank where unmeasured.
+        assertTrue(packet.epochsCsv, packet.epochsCsv.contains("0.010000,1.500000"))
+        assertTrue(packet.epochsCsv, packet.epochsCsv.contains("0.040000,-0.500000"))
         assertEquals(
             "session_id,timestamp_iso_with_offset,type,duration_seconds,intensity_db,has_clip",
             packet.audioEventsCsv.lineSequence().first()
@@ -129,7 +134,7 @@ class ExportClinicianPacketUseCaseTest {
 
     @Test
     fun audioRowReportsClipPresence() {
-        val packet = useCase.build(
+        val packet = ExportClinicianPacketUseCase(clipFileExists = { true }).build(
             sessions = listOf(session()),
             epochsBySessionId = emptyMap(),
             audioBySessionId = mapOf(7L to audioEvents()),
@@ -137,6 +142,33 @@ class ExportClinicianPacketUseCaseTest {
         )
 
         assertTrue(packet.audioEventsCsv, packet.audioEventsCsv.contains("SNORE,4,61,true"))
+    }
+
+    @Test
+    fun audioRowReportsMissingClipAsFalseEvenWithDonorPath() {
+        // F-11: a restored backup carries the donor install's clipPath strings;
+        // has_clip must be false when no such file exists on this device.
+        val packet = ExportClinicianPacketUseCase(clipFileExists = { false }).build(
+            sessions = listOf(session()),
+            epochsBySessionId = emptyMap(),
+            audioBySessionId = mapOf(7L to audioEvents()),
+            zone = zone
+        )
+
+        assertTrue(packet.audioEventsCsv, packet.audioEventsCsv.contains("SNORE,4,61,false"))
+    }
+
+    @Test
+    fun defaultClipCheckUsesRealFileExistence() {
+        val packet = useCase.build(
+            sessions = listOf(session()),
+            epochsBySessionId = emptyMap(),
+            audioBySessionId = mapOf(7L to audioEvents()),
+            zone = zone
+        )
+
+        // "/files/sleep_snore_7.wav" does not exist in the test environment.
+        assertTrue(packet.audioEventsCsv, packet.audioEventsCsv.contains("SNORE,4,61,false"))
     }
 
     @Test

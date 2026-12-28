@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +34,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.vic41148.somn.core.ui.R
+
+/**
+ * F-13: shrink factor for the ring-center value so large accessibility font
+ * scales cannot push text over the ring stroke (the ring itself is fixed-size).
+ * Cancels the font scale up to a floor so the value stays legible.
+ */
+internal fun statRingValueScale(fontScale: Float): Float =
+    if (fontScale <= 1f) 1f else (1f / (fontScale * fontScale)).coerceIn(0.5f, 1f)
 
 /**
  * Small generic progress ring with a center value and a caption underneath, the building block
@@ -102,21 +111,35 @@ fun StatRing(
                     style = stroke
                 )
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            // F-13: the inner text box is constrained inside the ring and the
+            // value shrinks with font scale, so "6h 40m" never overlaps the stroke.
+            val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+            val valueStyle = MaterialTheme.typography.titleMedium.copy(
+                fontSize = MaterialTheme.typography.titleMedium.fontSize * statRingValueScale(fontScale)
+            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.width(size * 0.76f)
+            ) {
                 Text(
                     text = value,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = valueStyle,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
                 if (sublabel != null) {
                     Text(
                         text = sublabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

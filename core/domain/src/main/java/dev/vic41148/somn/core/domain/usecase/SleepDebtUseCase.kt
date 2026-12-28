@@ -90,8 +90,9 @@ class SleepDebtUseCase {
         val recent7 = dailyBreakdown.takeLast(7).filter { it.hasData }
         val prior7 = dailyBreakdown.take(7).filter { it.hasData }
 
-        val trend = if (recent7.isEmpty() || prior7.isEmpty()) {
-            DebtTrend.STABLE
+        // F-7: a trend needs at least 2 nights on each side; one night asserts nothing.
+        val trend = if (recent7.size < 2 || prior7.size < 2) {
+            DebtTrend.INSUFFICIENT_DATA
         } else {
             val recentAvg = recent7.map { it.debtMinutes }.average()
             val priorAvg = prior7.map { it.debtMinutes }.average()
@@ -119,19 +120,20 @@ class SleepDebtUseCase {
     ): RecoveryPlan {
         if (totalDebtMinutes <= 0) return RecoveryPlan.NONE
 
-        // Recommend ≤90 min extra per night, but distribute smartly
-        val additionalPerNight = min(MAX_ADDITIONAL_PER_NIGHT, totalDebtMinutes)
-            .let { raw ->
-                // Round to nearest 15 min for cleaner messaging
-                ((raw + 7) / 15) * 15
-            }
-            .coerceAtLeast(15)
-
-        val recoveryDays = ceil(totalDebtMinutes.toDouble() / additionalPerNight).toInt()
+        // F-7: split the debt exactly across the fewest nights at the ≤90 min/night
+        // cap instead of rounding up (75m x 2 prescribed 150m for an 80m debt).
+        // The final night takes the remainder, so the plan never overshoots.
+        val maxAdditionalPerNight = min(MAX_ADDITIONAL_PER_NIGHT, totalDebtMinutes)
+        val recoveryDays = ceil(totalDebtMinutes.toDouble() / maxAdditionalPerNight)
+            .toInt().coerceAtLeast(1)
+        val additionalPerNight = ceil(totalDebtMinutes.toDouble() / recoveryDays).toInt()
+        val finalNightMinutes = totalDebtMinutes - additionalPerNight * (recoveryDays - 1)
 
         val bedtimeShift = additionalPerNight  // go to bed this many minutes earlier
 
-        val explanation = buildExplanation(totalDebtMinutes, additionalPerNight, recoveryDays, targetSleepMinutes)
+        val explanation = buildExplanation(
+            totalDebtMinutes, additionalPerNight, recoveryDays, targetSleepMinutes, finalNightMinutes
+        )
         val russianExplanation = buildRussianExplanation(
             totalDebtMinutes, additionalPerNight, recoveryDays, targetSleepMinutes
         )
@@ -149,7 +151,8 @@ class SleepDebtUseCase {
         debtMinutes: Int,
         additionalMinutes: Int,
         recoveryDays: Int,
-        targetMinutes: Int
+        targetMinutes: Int,
+        finalNightMinutes: Int = additionalMinutes
     ): String {
         val debtH = debtMinutes / 60
         val debtM = debtMinutes % 60
@@ -165,10 +168,16 @@ class SleepDebtUseCase {
         val newTargetH = newTargetMinutes / 60
         val newTargetM = newTargetMinutes % 60
 
+        val finalStr = durationText(finalNightMinutes / 60, finalNightMinutes % 60)
+        val finalNote = if (recoveryDays > 1 && finalNightMinutes != additionalMinutes) {
+            " The final night needs only $finalStr extra."
+        } else {
+            ""
+        }
         return "You've built up $debtStr of sleep debt over the last 14 days, weighted toward recent nights. " +
             "Try sleeping $addStr extra per night (aiming for ${newTargetH}h ${newTargetM}m instead of " +
             "${targetH}h ${targetM}m) for about $recoveryDays night${if (recoveryDays > 1) "s" else ""} " +
-            "to fully recover. Go to bed $addStr earlier than usual."
+            "to fully recover. Go to bed $addStr earlier than usual.$finalNote"
     }
 
     private fun buildRussianExplanation(

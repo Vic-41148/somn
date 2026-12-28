@@ -101,6 +101,65 @@ class HypnogramLayoutTest {
     }
 
     @Test
+    fun audioMarkerFractionUsesTrueTimestampsNotUniformIndex() {
+        // F-4: a burst of 10 epochs in the first 34s shifts every later epoch
+        // ~4 minutes earlier than its uniform index position. The marker for an
+        // event inside epoch 200 must land inside epoch 200's true-time range,
+        // not its index range (drift was up to 6.5 min on the audited night).
+        val start = 1_767_841_200_000L
+        val timestamps = mutableListOf<Long>()
+        var cursor = start
+        // Burst: 10 epochs compressed into 34s.
+        repeat(10) { timestamps += cursor; cursor += 3_400L }
+        // Regular 30s cadence afterwards.
+        while (timestamps.size < 300) {
+            timestamps += cursor
+            cursor += 30_000L
+        }
+        val spanEnd = timestamps.last() + 30_000L
+
+        val targetIndex = 200
+        val eventMillis = timestamps[targetIndex] + 10_000L
+        val range = hypnogramEpochRangeFraction(targetIndex, timestamps, start, spanEnd)!!
+        val marker = hypnogramTimeFraction(eventMillis, start, spanEnd)!!
+
+        assertTrue(
+            "marker $marker must be inside epoch range $range",
+            marker >= range.first && marker <= range.second
+        )
+        // And it must differ materially from the old uniform-index position.
+        val uniform = (targetIndex + 0.5f) / timestamps.size
+        assertTrue(
+            "true-time fraction must not equal uniform index fraction",
+            kotlin.math.abs(marker - uniform) > 0.003f
+        )
+    }
+
+    @Test
+    fun hourLabelsForSpanLandOnRealHourBoundaries() {
+        val zone = ZoneId.of("UTC")
+        val start = java.time.Instant.parse("2026-01-05T22:00:00Z").toEpochMilli()
+        // Real span is 7h58m (394min night), not 8h of assumed 30s epochs.
+        val end = start + 394L * 60_000L
+
+        val labels = hypnogramHourLabelsForSpan(start, end, zone)
+
+        assertEquals("22:00", labels.first().second)
+        assertEquals(0f, labels.first().first, 0.0001f)
+        // Last boundary inside a 394min span is 04:00, 6h into the span.
+        assertEquals("04:00", labels.last().second)
+        assertEquals(6f * 60f / 394f, labels.last().first, 0.001f)
+    }
+
+    @Test
+    fun timeFractionRejectsDegenerateSpans() {
+        assertNull(hypnogramTimeFraction(100L, 100L, 100L))
+        assertNull(hypnogramTimeFraction(50L, 100L, 200L))
+        assertNull(hypnogramTimeFraction(250L, 100L, 200L))
+        assertEquals(0.5f, hypnogramTimeFraction(150L, 100L, 200L)!!, 0.0001f)
+    }
+
+    @Test
     fun stripHeightMatchesPlan() {
         assertEquals(20f, AUDIO_STRIP_HEIGHT_DP, 0.01f)
         assertTrue(MIN_EPOCH_WIDTH_DP >= 4f)

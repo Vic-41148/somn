@@ -34,6 +34,12 @@ class AudioEventClassifier(
         private const val MIN_SILENT_ROOM_DB = 36.0
         private const val MAX_ROOM_FLOOR_DB = 70.0
         private const val MIN_FALLBACK_EMIT_DB = 50
+
+        /**
+         * F-3: below this YAMNet confidence the top class is a guess (the audited
+         * night's bogus coughs averaged 0.17), so it must not label the event.
+         */
+        const val MIN_YAMNET_CONFIDENCE = 0.30f
         const val MIN_SENSITIVITY_OFFSET_DB = -12f
         const val MAX_SENSITIVITY_OFFSET_DB = 12f
     }
@@ -161,9 +167,17 @@ class AudioEventClassifier(
 
         val yamnetResult = yamnetClassifyDetailed?.invoke(outBuffer)
         val yamnetType = yamnetResult?.type ?: yamnetClassify?.invoke(outBuffer)
+        // F-3: when YAMNet actually ran, an unmapped top class (e.g. "Silence")
+        // or a below-floor confidence is an AMBIENT observation excluded from
+        // stats - never a relabeling opportunity for the ZCR heuristic, which
+        // turned room tone into hundreds of fake COUGH/SNORE rows. The heuristic
+        // still runs untouched when YAMNet is unavailable (no detailed result).
+        val yamnetGatedToAmbient = yamnetResult != null &&
+            (yamnetResult.type == null || yamnetResult.confidence < MIN_YAMNET_CONFIDENCE)
         val type = when {
             // F02: DEVICE_NOISE from YAMNet never falls back to ZCR SNORE.
             yamnetType == AudioEventType.DEVICE_NOISE -> AudioEventType.DEVICE_NOISE
+            yamnetGatedToAmbient -> AudioEventType.AMBIENT
             yamnetType != null -> yamnetType
             activeDurationSec in 0.05..0.8 && maxZcr < 1500 -> AudioEventType.COUGH
             maxZcr > 2000 || avgZcr > 1000 -> AudioEventType.TALK
@@ -178,7 +192,8 @@ class AudioEventClassifier(
             intensityDecibels = maxIntensity,
             confidence = yamnetResult?.confidence,
             snoreProbability = yamnetResult?.snoreProbability,
-            rawLabel = yamnetResult?.rawLabel
+            rawLabel = yamnetResult?.rawLabel,
+            excludedFromStats = type == AudioEventType.AMBIENT || type == AudioEventType.DEVICE_NOISE
         )
 
         val peakOverFloor = maxDbOverFloor

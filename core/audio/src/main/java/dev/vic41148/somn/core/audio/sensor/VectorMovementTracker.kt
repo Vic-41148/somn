@@ -94,7 +94,13 @@ class VectorMovementTracker {
         }
     }
 
-    /** Returns epoch features and resets per-epoch accumulators while keeping the gravity baseline. */
+    /**
+     * Returns epoch features and resets per-epoch accumulators while keeping the gravity baseline.
+     *
+     * F-8: until the gravity EMA settles ([WARMUP_MS] after the first sample) the residual
+     * reflects put-down decay (11.85 -> 4.38 in the audited night), not movement, so warmup
+     * epochs report null instead of polluting the shadow research data.
+     */
     fun consumeEpochFeatures(): VectorEpochFeatures? {
         if (sampleCount == 0) return null
         val vecRms = sqrt(sumSqResidual / sampleCount).toFloat()
@@ -102,6 +108,8 @@ class VectorMovementTracker {
         sumSqResidual = 0.0
         sampleCount = 0
         maxDeltaThetaDeg = 0.0
+        val elapsedMs = if (initialized) (lastTimestampNanos - firstTimestampNanos) / 1_000_000L else 0L
+        if (elapsedMs < WARMUP_MS) return null
         return VectorEpochFeatures(
             vecRms = vecRms,
             deltaThetaMaxDeg = deltaTheta,
@@ -127,6 +135,10 @@ class VectorMovementTracker {
 
     companion object {
         const val FEATURE_VERSION_SHADOW_V1 = 1
+
+        /** Gravity EMA warmup: shadow features stay null until the baseline settles (F-8). */
+        const val WARMUP_MS = 180_000L
+
         private const val EPS = 1e-9
     }
 }

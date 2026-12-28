@@ -74,7 +74,8 @@ class TrendsAndChartsF47Test {
 
         val trendsScreen = File(root, "feature/analytics/src/main/java/dev/vic41148/somn/feature/analytics/ui/TrendsScreen.kt").readText()
         val rangeIdx = trendsScreen.indexOf("TrendRangeRow(")
-        val emptyCheckIdx = trendsScreen.indexOf("if (sessions.size < 2)")
+        // F-13: a single night summarizes cleanly; only an empty range is empty.
+        val emptyCheckIdx = trendsScreen.indexOf("if (sessions.size < 1)")
         assertThat(rangeIdx).isGreaterThan(0)
         assertThat(emptyCheckIdx).isGreaterThan(rangeIdx)
 

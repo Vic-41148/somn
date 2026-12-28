@@ -7,6 +7,7 @@ import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.data.repository.UserProfileRepository
 import dev.vic41148.somn.core.domain.model.MenstrualCyclePhase
 import dev.vic41148.somn.core.domain.model.SleepSession
+import dev.vic41148.somn.core.domain.usecase.cappedDurationMinutes
 import dev.vic41148.somn.core.domain.usecase.formatDurationShort
 import dev.vic41148.somn.core.domain.usecase.lifeStageBanner
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -118,13 +119,14 @@ class TrendsViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** Headline numbers for the selected metric + range. Change is latest vs the
-     * period average (the card reads "Now against the average"), null when fewer
-     * than 2 sessions. Coerces off Score when the kill-switch hides it. */
+     * period average (the card reads "Now against the average"), null only when
+     * the range is empty: a single night compares against itself (F-13).
+     * Coerces off Score when the kill-switch hides it. */
     val trendStats: StateFlow<TrendStats?> =
         combine(rangedSessions, _selectedMetric, showStreaksScores) { list, selected, scores ->
             val metric = if (!scores && selected == TrendMetric.SCORE) TrendMetric.DURATION_HOURS
             else selected
-            if (list.size < 2) return@combine null
+            if (list.isEmpty()) return@combine null
         val values = list.map { valueFor(it, metric) }
         val current = values.last()
         val avg = values.average().toFloat()
@@ -165,7 +167,7 @@ class TrendsViewModel @Inject constructor(
 
     fun valueFor(session: SleepSession, metric: TrendMetric): Float = when (metric) {
         TrendMetric.SCORE -> session.sleepScore.toFloat()
-        TrendMetric.DURATION_HOURS -> session.sleepDurationMinutes / 60f
+        TrendMetric.DURATION_HOURS -> session.cappedDurationMinutes() / 60f
         TrendMetric.EFFICIENCY -> session.sleepEfficiency
         TrendMetric.DEEP_PERCENT -> session.deepSleepPercent
         TrendMetric.REM_PERCENT -> session.remSleepPercent

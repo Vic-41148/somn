@@ -66,6 +66,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import dev.vic41148.somn.core.domain.model.DebtLevel
 import dev.vic41148.somn.core.domain.model.SleepDebt
 import dev.vic41148.somn.core.domain.model.SleepSession
+import dev.vic41148.somn.core.domain.usecase.AdaptiveStageClassifier
+import dev.vic41148.somn.core.domain.usecase.cappedDurationMinutes
 import dev.vic41148.somn.core.domain.usecase.ReadinessResult
 import dev.vic41148.somn.core.domain.usecase.assessReadiness
 import dev.vic41148.somn.core.domain.usecase.buildOutlook
@@ -575,8 +577,18 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            val hours = session.sleepDurationMinutes / 60
-                            val mins = session.sleepDurationMinutes % 60
+                            // F-2 retroactive display, same as Session Detail.
+                            val displayMinutes = remember(lastSessionEpochs, session) {
+                                if (lastSessionEpochs.isNotEmpty()) {
+                                    dev.vic41148.somn.core.domain.usecase.timestampDerivedSleepDurationMinutes(
+                                        lastSessionEpochs, session.startTimeMillis, session.endTimeMillis
+                                    )
+                                } else {
+                                    session.sleepDurationMinutes
+                                }
+                            }
+                            val hours = displayMinutes / 60
+                            val mins = displayMinutes % 60
                             Text(
                                 text = trackingDuration(hours * 60 + mins),
                                 style = MaterialTheme.typography.headlineSmall,
@@ -599,6 +611,10 @@ fun HomeScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
+                    // F-1: flat-signal nights have no estimable stages (retroactive too).
+                    val homeStagesNotEstimated = remember(lastSessionEpochs) {
+                        AdaptiveStageClassifier.stagesNotEstimated(lastSessionEpochs)
+                    }
                     PillRow {
                         MetricChip(
                             label = stringResource(R.string.efficiency),
@@ -607,7 +623,7 @@ fun HomeScreen(
                         )
                         MetricChip(
                             label = stringResource(R.string.stage_deep),
-                            value = "${session.deepSleepPercent.toInt()}%",
+                            value = if (homeStagesNotEstimated) "—" else "${session.deepSleepPercent.toInt()}%",
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         )
                         MetricChip(
@@ -633,12 +649,32 @@ fun HomeScreen(
 
                     if (lastSessionEpochs.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(12.dp))
-                        val stages = remember(lastSessionEpochs) { lastSessionEpochs.map { it.stage } }
+                        val stages = remember(lastSessionEpochs, homeStagesNotEstimated) {
+                            val source = if (homeStagesNotEstimated) {
+                                AdaptiveStageClassifier.asStagesNotEstimated(lastSessionEpochs)
+                            } else {
+                                lastSessionEpochs
+                            }
+                            source.map { it.stage }
+                        }
                         Hypnogram(
                             stages = stages,
                             height = 56.dp,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
+                            startTimeMillis = session.startTimeMillis,
+                            epochTimestampsMillis = remember(lastSessionEpochs) {
+                                lastSessionEpochs.map { it.timestampMillis }
+                            },
+                            sessionEndMillis = session.endTimeMillis
                         )
+                        if (homeStagesNotEstimated) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.stages_not_estimated_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(4.dp))
@@ -1153,7 +1189,7 @@ private fun WeeklyRhythmCard(
                             modifier = Modifier.height(72.dp)
                         ) {
                             val fraction = session
-                                ?.let { (it.sleepDurationMinutes / 480f).coerceIn(0f, 1f) }
+                                ?.let { (it.cappedDurationMinutes() / 480f).coerceIn(0f, 1f) }
                                 ?: 0f
                             Box(
                                 modifier = Modifier
@@ -1421,6 +1457,7 @@ private fun debtTrendLabelRes(trend: dev.vic41148.somn.core.domain.model.DebtTre
     dev.vic41148.somn.core.domain.model.DebtTrend.IMPROVING -> R.string.tracking_home_trend_improving
     dev.vic41148.somn.core.domain.model.DebtTrend.STABLE -> R.string.tracking_home_trend_stable
     dev.vic41148.somn.core.domain.model.DebtTrend.WORSENING -> R.string.tracking_home_trend_worsening
+    dev.vic41148.somn.core.domain.model.DebtTrend.INSUFFICIENT_DATA -> R.string.tracking_home_trend_insufficient
 }
 
 private fun sessionTypeLabelRes(type: dev.vic41148.somn.core.domain.model.SessionType): Int = when (type) {

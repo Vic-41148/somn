@@ -61,6 +61,8 @@ fun buildOutlook(
                 DebtTrend.IMPROVING -> "снижается"
                 DebtTrend.STABLE -> "стабилен"
                 DebtTrend.WORSENING -> "растёт"
+                // Existing RU phrase for insufficient data (seasonal_insufficient).
+                DebtTrend.INSUFFICIENT_DATA -> "недостаточно данных"
             }
             "дефицит сна $duration ($trend)"
         }

@@ -29,7 +29,7 @@ class SleepDebtUseCaseTest {
         val (debt, plan) = useCase.calculate(emptyList(), targetSleepMinutes = 480)
         assertThat(debt.totalDebtMinutes).isEqualTo(0)
         assertThat(debt.level).isEqualTo(DebtLevel.NONE)
-        assertThat(debt.trend).isEqualTo(DebtTrend.STABLE)
+        assertThat(debt.trend).isEqualTo(DebtTrend.INSUFFICIENT_DATA)
         assertThat(plan).isEqualTo(RecoveryPlan.NONE)
     }
 
@@ -44,10 +44,11 @@ class SleepDebtUseCaseTest {
         assertThat(debt.level).isEqualTo(DebtLevel.SEVERE)
         assertThat(debt.trend).isEqualTo(DebtTrend.STABLE)
 
-        // additionalPerNight = min(90, 344) rounded to nearest 15 = 90, recoveryDays = ceil(344/90) = 4
-        assertThat(plan.additionalMinutesPerNight).isEqualTo(90)
+        // F-7: debt split exactly - ceil(344/90) = 4 nights at 86m = 344m, no overshoot.
+        assertThat(plan.additionalMinutesPerNight).isEqualTo(86)
         assertThat(plan.estimatedRecoveryDays).isEqualTo(4)
-        assertThat(plan.suggestedBedtimeShiftMinutes).isEqualTo(90)
+        assertThat(plan.suggestedBedtimeShiftMinutes).isEqualTo(86)
+        assertThat(plan.additionalMinutesPerNight * plan.estimatedRecoveryDays).isEqualTo(344)
     }
 
     @Test
@@ -149,6 +150,33 @@ class SleepDebtUseCaseTest {
         val (debt, _) = useCase.calculate(sessions, targetSleepMinutes = 480)
 
         assertThat(debt.totalDebtMinutes).isEqualTo(78)
+    }
+
+    @Test
+    fun calculate_eightyMinuteDebtPlanDoesNotOvershoot() {
+        // F-7 regression: an 80m debt prescribed 75m x 2 = 150m. The plan must
+        // total exactly the debt, and one night asserts no trend.
+        val (debt, plan) = useCase.calculate(
+            listOf(sessionOnDate(today, durationMinutes = 400)), targetSleepMinutes = 480
+        )
+
+        assertThat(debt.totalDebtMinutes).isEqualTo(80)
+        assertThat(debt.trend).isEqualTo(DebtTrend.INSUFFICIENT_DATA)
+        assertThat(plan.additionalMinutesPerNight * plan.estimatedRecoveryDays).isEqualTo(80)
+        assertThat(plan.explanation).doesNotContain("150")
+    }
+
+    @Test
+    fun calculate_finalNightTakesOnlyTheRemainder() {
+        // 91m debt at the 90m cap: 46m + 45m, explained honestly.
+        val (debt, plan) = useCase.calculate(
+            listOf(sessionOnDate(today, durationMinutes = 389)), targetSleepMinutes = 480
+        )
+
+        assertThat(debt.totalDebtMinutes).isEqualTo(91)
+        assertThat(plan.estimatedRecoveryDays).isEqualTo(2)
+        assertThat(plan.additionalMinutesPerNight).isEqualTo(46)
+        assertThat(plan.explanation).contains("final night needs only 45m")
     }
 
     @Test

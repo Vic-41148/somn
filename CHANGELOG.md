@@ -5,6 +5,15 @@ Release for every `v*` tag using the section of this file whose header contains
 the tag — keep section headers unique and tag-containing (for example
 `## Somn v0.2.3 — ...`).
 
+## Somn v0.2.7 — Real-night audit fixes — 2026-12-29
+
+- **A barely-moving phone no longer reports fake 100% Light sleep.** When the night's movement is flat at the sensor floor, stages are now shown as not estimated (duration, debt and readiness still count the night as sleep) instead of a confident all-Light result, and such nights leave the Deep/REM averages. Session Detail and Home say so plainly, with a Signal Quality note when breathing could not be measured either.
+- **Duration can no longer exceed time in bed.** Sleep duration is derived from real epoch timestamps instead of counting epochs, so burst or duplicate epochs from phone lifts cannot inflate a 6h 34m night to 6h 40m at a coerced 100% efficiency. Lift bursts at placement are debounced, epochs stay on a clean 30-second grid, and shadow movement features stay empty until the gravity baseline settles.
+- **Room tone is no longer relabeled as coughs and snores.** When YAMNet runs and reports Silence or another unmapped class, or anything below the confidence floor, the event is ambient and excluded from stats instead of falling through to the heuristic that invented most coughs on the audited night.
+- **Charts place audio at its real time.** The hypnogram positions stage runs, hour ticks and audio markers by actual epoch timestamps, and the audio timeline buckets by real canvas width, so dense nights render as a readable strip instead of a solid block with markers drifting minutes from their sounds.
+- **The 48h Sleep Chart counts honestly.** Its summary counts distinct recorded nights, a caption explains the 48h row overlap, and the table lists each night once beside a separate predictions section; report windows are exactly 7/30/365 calendar days, and the sleep-debt plan now splits the debt exactly instead of prescribing 150 minutes for an 80-minute debt unless there are enough nights to call a trend.
+- **Exports and playback tell the truth.** The clinician packet reports clips that actually exist on this phone and includes per-epoch audio margins; audio clips stop at the tapped recording instead of auto-advancing under your finger, and ring values, Patterns copy, audio-event tiles and single-night Trends are aligned.
+
 ## Somn v0.2.6 — Sleep Chart hotfix — 2026-12-27
 
 - **Fixed blank Sleep Chart on phones.** The 24h/48h Sleep Chart canvas was missing a width constraint (`fillMaxWidth`), causing chart view to collapse to zero width while table view worked. Chart view now spans the full card width with top hour-axis labels (`00`–`00`) and anchors rows on the latest wake date so 24h mode also displays today's siesta and bedtime estimates.

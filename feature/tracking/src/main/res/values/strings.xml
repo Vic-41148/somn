@@ -101,5 +101,6 @@
     <string name="tracking_stop_cd">Stop tracking</string>
     <string name="tracking_wake_up">Wake Up</string>
     <string name="low_movement_signal_title">Low movement signal</string>
-    <string name="low_movement_signal_body">Very little motion was detected all night, so stages are shown conservatively as light sleep instead of deep sleep. Check that the phone rested on the mattress rather than a nightstand.</string>
+    <string name="stages_not_estimated_note">Stages not estimated — phone barely moved</string>
+    <string name="low_movement_signal_body">Very little motion was detected all night, so sleep stages could not be estimated. Duration and timing still count. Check that the phone rested on the mattress rather than a nightstand.</string>
 </resources>

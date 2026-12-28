@@ -225,7 +225,9 @@ fun TrackingScreen(
                 HypnogramWithTable(
                     stages = liveStages,
                     modifier = Modifier.fillMaxWidth(),
-                    height = 80.dp
+                    height = 80.dp,
+                    startTimeMillis = epochs.takeLast(60).firstOrNull()?.timestampMillis,
+                    epochTimestampsMillis = remember(epochs) { epochs.takeLast(60).map { it.timestampMillis } }
                 )
             }
         }

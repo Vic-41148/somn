@@ -2,7 +2,7 @@
 <resources>
     <string name="habit_correlation_insights_back">Back</string>
     <string name="habit_correlation_insights_subtitle">How your habits connect to your sleep</string>
-    <string name="habit_correlation_insights_intro">These patterns are personal to you, not population averages. Minimum %1$d sleep sessions needed per correlation. Findings from fewer nights are a tentative early read. They firm up as you log more.</string>
+    <string name="habit_correlation_insights_intro">These patterns are personal to you, not population averages. Minimum %1$d sleep sessions needed per correlation, so findings appear once you have logged at least that many nights.</string>
     <string name="habit_correlation_insights_caffeine">Caffeine → Sleep Onset</string>
     <string name="habit_correlation_insights_alcohol">Alcohol → Efficiency</string>
     <string name="habit_correlation_insights_stress">Stress → Wake Events</string>

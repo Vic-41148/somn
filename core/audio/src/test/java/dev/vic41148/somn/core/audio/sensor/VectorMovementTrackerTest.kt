@@ -25,6 +25,12 @@ class VectorMovementTrackerTest {
             vector.sample(0f, 0f, g, t)
             t += 100_000_000L
         }
+        // F-8: warmup epochs report null until the gravity EMA settles.
+        assertNull(vector.consumeEpochFeatures())
+        // Jump past the warmup window, still at rest.
+        vector.sample(0f, 0f, g, t)
+        t += (VectorMovementTracker.WARMUP_MS + 1_000L) * 1_000_000L
+        vector.sample(0f, 0f, g, t)
         val settled = vector.consumeEpochFeatures()!!
         assertEquals(0f, settled.vecRms, 0.001f)
         assertEquals(0f, settled.deltaThetaMaxDeg, 0.001f)
@@ -55,6 +61,12 @@ class VectorMovementTrackerTest {
             vector.sample(0f, 0f, 9.81f, t)
             t += 100_000_000L
         }
+        // F-8: inside the warmup window features are suppressed, not reported.
+        assertNull(vector.consumeEpochFeatures())
+
+        // Past warmup, steady rest reports near-zero features.
+        t += VectorMovementTracker.WARMUP_MS * 1_000_000L
+        vector.sample(0f, 0f, 9.81f, t)
         val first = vector.consumeEpochFeatures()!!
         assertEquals(0f, first.vecRms, 0.001f)
         assertEquals(0f, first.deltaThetaMaxDeg, 0.001f)
@@ -64,5 +76,25 @@ class VectorMovementTrackerTest {
         vector.sample(0f, 9.81f, 0f, t)
         val after = vector.consumeEpochFeatures()!!
         assertEquals(90f, after.deltaThetaMaxDeg, 0.5f)
+    }
+
+    @Test
+    fun `warmup decay does not leak into the first reported epoch`() {
+        val vector = VectorMovementTracker()
+        var t = 0L
+        // Phone put down tilted, then settles upright: early residuals are decay.
+        repeat(10) {
+            vector.sample(9.81f, 0f, 0f, t)
+            t += 100_000_000L
+        }
+        val warmupFeatures = vector.consumeEpochFeatures()
+        assertNull(warmupFeatures)
+
+        // After warmup at rest along the settled axis: near zero, not decay.
+        t += VectorMovementTracker.WARMUP_MS * 1_000_000L
+        vector.sample(9.81f, 0f, 0f, t)
+        val settled = vector.consumeEpochFeatures()!!
+        assertEquals(0f, settled.vecRms, 0.001f)
+        assertEquals(0f, settled.deltaThetaMaxDeg, 0.001f)
     }
 }

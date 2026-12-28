@@ -71,6 +71,7 @@
     <string name="tracking_home_hide_details">Hide details</string>
     <string name="tracking_home_why_verdict">Why this verdict</string>
     <string name="tracking_home_sleep_debt">Sleep Debt</string>
+    <string name="tracking_home_trend_insufficient">Not enough data</string>
     <string name="tracking_home_trend_improving">Improving</string>
     <string name="tracking_home_trend_stable">Stable</string>
     <string name="tracking_home_trend_worsening">Worsening</string>
