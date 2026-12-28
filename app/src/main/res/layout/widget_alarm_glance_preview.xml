@@ -48,7 +48,7 @@
         android:text="@string/widget_preview_alarm"
         android:textSize="12sp"
         android:textColor="@color/widget_insight"
-        android:maxLines="2"
+        android:maxLines="1"
         android:ellipsize="end" />
 
 </LinearLayout>
