@@ -32,35 +32,47 @@ data class Alarm(
      * smart-alarm card, and the alarm widget - each used to re-derive "next" from
      * time-of-day only, which watched the wrong day for weekday-only alarms.
      */
-    fun nextTriggerMillis(nowMillis: Long = System.currentTimeMillis()): Long {
-        val calendar = java.util.Calendar.getInstance().apply {
-            timeInMillis = nowMillis
-            set(java.util.Calendar.HOUR_OF_DAY, hour)
-            set(java.util.Calendar.MINUTE, minute)
-            set(java.util.Calendar.SECOND, 0)
-            set(java.util.Calendar.MILLISECOND, 0)
+    fun nextTriggerMillis(
+        nowMillis: Long = System.currentTimeMillis(),
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault()
+    ): Long {
+        // Built directly in [zone] via java.time, one candidate per calendar
+        // date. The previous Calendar field-set + add(DAY_OF_YEAR) path fired
+        // a 02:30 alarm an hour early (01:30) when the next occurrence fell
+        // in the spring-forward gap. ZonedDateTime.of resolves a gap time
+        // forward out of the gap (02:30 -> 03:30) and an overlap time to its
+        // earlier occurrence, which nextTriggerAfterFire then steps past.
+        val localTime = java.time.LocalTime.of(hour, minute)
+        val today = java.time.Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        fun triggerOn(date: java.time.LocalDate): Long =
+            java.time.ZonedDateTime.of(date, localTime, zone).toInstant().toEpochMilli()
+        fun nextOneTime(): Long {
+            val todayTrigger = triggerOn(today)
+            return if (todayTrigger > nowMillis) todayTrigger else triggerOn(today.plusDays(1))
         }
-        if (repeatDays.isEmpty()) {
-            if (calendar.timeInMillis <= nowMillis) {
-                calendar.add(java.util.Calendar.DAY_OF_YEAR, 1)
-            }
-            return calendar.timeInMillis
-        }
+        if (repeatDays.isEmpty()) return nextOneTime()
+        val repeatDayOfWeek = repeatDays.mapNotNull { calendarDayToDayOfWeek(it) }.toSet()
         for (daysToAdd in 0..7) {
-            val candidate = calendar.clone() as java.util.Calendar
-            candidate.add(java.util.Calendar.DAY_OF_YEAR, daysToAdd)
-            if (candidate.timeInMillis > nowMillis &&
-                candidate.get(java.util.Calendar.DAY_OF_WEEK) in repeatDays
-            ) {
-                return candidate.timeInMillis
+            val date = today.plusDays(daysToAdd.toLong())
+            if (date.dayOfWeek in repeatDayOfWeek) {
+                val candidate = triggerOn(date)
+                if (candidate > nowMillis) return candidate
             }
         }
-        // repeatDays held no valid day-of-week; fall back to the next one-time occurrence
-        // rather than looping forever.
-        if (calendar.timeInMillis <= nowMillis) {
-            calendar.add(java.util.Calendar.DAY_OF_YEAR, 1)
-        }
-        return calendar.timeInMillis
+        // repeatDays held no valid day-of-week; fall back to the next one-time
+        // occurrence rather than looping forever.
+        return nextOneTime()
+    }
+
+    private fun calendarDayToDayOfWeek(day: Int): java.time.DayOfWeek? = when (day) {
+        java.util.Calendar.SUNDAY -> java.time.DayOfWeek.SUNDAY
+        java.util.Calendar.MONDAY -> java.time.DayOfWeek.MONDAY
+        java.util.Calendar.TUESDAY -> java.time.DayOfWeek.TUESDAY
+        java.util.Calendar.WEDNESDAY -> java.time.DayOfWeek.WEDNESDAY
+        java.util.Calendar.THURSDAY -> java.time.DayOfWeek.THURSDAY
+        java.util.Calendar.FRIDAY -> java.time.DayOfWeek.FRIDAY
+        java.util.Calendar.SATURDAY -> java.time.DayOfWeek.SATURDAY
+        else -> null
     }
 
     /**
@@ -71,10 +83,11 @@ data class Alarm(
      */
     fun nextTriggerAfterFire(
         firedAtMillis: Long = System.currentTimeMillis(),
-        scheduledTriggerMillis: Long = -1L
+        scheduledTriggerMillis: Long = -1L,
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault()
     ): Long {
         val referenceMillis = maxOf(firedAtMillis, scheduledTriggerMillis) + 60_000L
-        return nextTriggerMillis(referenceMillis)
+        return nextTriggerMillis(referenceMillis, zone)
     }
 }
 
