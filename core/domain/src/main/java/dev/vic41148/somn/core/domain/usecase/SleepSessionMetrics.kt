@@ -9,6 +9,40 @@ import dev.vic41148.somn.core.domain.model.SleepStage
 const val EPOCH_DURATION_MS = 30_000L
 
 /**
+ * F-2 duration shared by finalization and display: sleep minutes summed from
+ * real epoch timestamp spans (each non-awake epoch contributes until the next
+ * epoch or session end, capped at one epoch length), capped at the session
+ * span rounded up to whole minutes. Burst/duplicate timestamps contribute ~0,
+ * so the result can never exceed time in bed. Display callers use this to show
+ * honest durations for sessions stored before the fix (e.g. restored backups).
+ */
+fun timestampDerivedSleepDurationMinutes(
+    epochs: List<SleepEpoch>,
+    startTimeMillis: Long,
+    endTimeMillis: Long
+): Int {
+    val sortedEpochs = epochs.sortedBy { it.timestampMillis }
+    var sleepMillis = 0L
+    for (i in sortedEpochs.indices) {
+        val epoch = sortedEpochs[i]
+        if (epoch.stage == SleepStage.AWAKE) continue
+        val epochStart = epoch.timestampMillis
+        val nominalEnd = epochStart + EPOCH_DURATION_MS
+        val boundary = when {
+            i + 1 < sortedEpochs.size -> sortedEpochs[i + 1].timestampMillis
+            endTimeMillis > epochStart -> endTimeMillis
+            else -> nominalEnd
+        }
+        val contribution = (minOf(nominalEnd, boundary) - epochStart)
+            .coerceIn(0L, EPOCH_DURATION_MS)
+        sleepMillis += contribution
+    }
+    val spanMillis = (endTimeMillis - startTimeMillis).coerceAtLeast(0)
+    val durationCapMinutes = ((spanMillis + 59_999L) / 60_000L).toInt()
+    return ((sleepMillis / 60_000).toInt()).coerceIn(0, durationCapMinutes)
+}
+
+/**
  * Derives completed-session metrics from [epochs] over [[startTimeMillis], [endTimeMillis]).
  * Shared across live tracking completion, incomplete-night recovery, and session time editing (#144)
  * so reported metrics stay identical regardless of which path produced them.
@@ -33,31 +67,7 @@ fun summarizeEpochsIntoSession(
     val remEpochs = sortedEpochs.filter { it.stage == SleepStage.REM }
 
     val timeInBed = ((endTimeMillis - startTimeMillis) / 60_000).toInt().coerceAtLeast(0)
-    // F-2: duration comes from real timestamp spans, not epochCount * 30s. Each
-    // sleep epoch contributes the span until the next epoch (or session end),
-    // capped at one epoch length: burst/duplicate timestamps contribute ~0 and
-    // gaps contribute at most 30s, so the total can never exceed time in bed.
-    var sleepMillis = 0L
-    for (i in sortedEpochs.indices) {
-        val epoch = sortedEpochs[i]
-        if (epoch.stage == SleepStage.AWAKE) continue
-        val epochStart = epoch.timestampMillis
-        val nominalEnd = epochStart + EPOCH_DURATION_MS
-        val boundary = when {
-            i + 1 < sortedEpochs.size -> sortedEpochs[i + 1].timestampMillis
-            endTimeMillis > epochStart -> endTimeMillis
-            else -> nominalEnd
-        }
-        val contribution = (minOf(nominalEnd, boundary) - epochStart)
-            .coerceIn(0L, EPOCH_DURATION_MS)
-        sleepMillis += contribution
-    }
-    // Cap at the real span rounded up to whole minutes: the span-based sum can
-    // never exceed the span itself, and a sub-minute in-bed window must not
-    // truncate a legitimately kept 1-minute session to zero.
-    val spanMillis = (endTimeMillis - startTimeMillis).coerceAtLeast(0)
-    val durationCapMinutes = ((spanMillis + 59_999L) / 60_000L).toInt()
-    val sleepDuration = ((sleepMillis / 60_000).toInt()).coerceIn(0, durationCapMinutes)
+    val sleepDuration = timestampDerivedSleepDurationMinutes(sortedEpochs, startTimeMillis, endTimeMillis)
     val efficiency = if (timeInBed > 0) {
         (sleepDuration.toFloat() / timeInBed * 100).coerceIn(0f, 100f)
     } else 0f

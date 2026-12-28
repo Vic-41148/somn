@@ -186,6 +186,29 @@ class SleepSessionMetricsTest {
     }
 
     @Test
+    fun timestampDerivedDurationForRestoredPreFixNightStaysWithinSpan() {
+        // Display-path helper: a restored night stored with epoch-count math
+        // (800 epochs, 400m claimed) recomputes inside its 394m span.
+        val stepMs = 394L * 60_000L / 800
+        val epochs = List(800) { i ->
+            SleepEpoch(
+                sessionId = 1L,
+                timestampMillis = startMs + i * stepMs,
+                stage = SleepStage.LIGHT,
+                movementMagnitude = 0.0018f,
+                movementVariability = 0.0013f
+            )
+        }
+
+        val minutes = timestampDerivedSleepDurationMinutes(
+            epochs, startMs, startMs + 394 * 60_000L
+        )
+
+        assertTrue(minutes <= 394)
+        assertTrue(minutes >= 390)
+    }
+
+    @Test
     fun stagePercentsAreComputedOverKnownEpochsOnly() {
         // 10 UNKNOWN + 6 LIGHT + 2 DEEP + 2 REM: known-only denominator (10)
         // gives 60/20/20, not the old sleep-denominator 30/10/10.

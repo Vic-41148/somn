@@ -119,7 +119,7 @@ fun StatRing(
             )
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.width(size * 0.68f)
+                modifier = Modifier.width(size * 0.76f)
             ) {
                 Text(
                     text = value,

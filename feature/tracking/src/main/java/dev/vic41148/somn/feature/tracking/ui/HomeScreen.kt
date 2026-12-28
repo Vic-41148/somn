@@ -576,8 +576,18 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            val hours = session.sleepDurationMinutes / 60
-                            val mins = session.sleepDurationMinutes % 60
+                            // F-2 retroactive display, same as Session Detail.
+                            val displayMinutes = remember(lastSessionEpochs, session) {
+                                if (lastSessionEpochs.isNotEmpty()) {
+                                    dev.vic41148.somn.core.domain.usecase.timestampDerivedSleepDurationMinutes(
+                                        lastSessionEpochs, session.startTimeMillis, session.endTimeMillis
+                                    )
+                                } else {
+                                    session.sleepDurationMinutes
+                                }
+                            }
+                            val hours = displayMinutes / 60
+                            val mins = displayMinutes % 60
                             Text(
                                 text = trackingDuration(hours * 60 + mins),
                                 style = MaterialTheme.typography.headlineSmall,

@@ -184,6 +184,23 @@ fun SessionDetailScreen(
     val displayEpochs = remember(epochs, stagesNotEstimated) {
         if (stagesNotEstimated) AdaptiveStageClassifier.asStagesNotEstimated(epochs) else epochs
     }
+    // F-2 retroactive: sessions stored before the fix (restored backups) can
+    // carry epoch-count durations that exceed time in bed; display the
+    // timestamp-derived duration whenever epochs are available.
+    val displaySleepMinutes = remember(epochs, session) {
+        if (epochs.isNotEmpty()) {
+            dev.vic41148.somn.core.domain.usecase.timestampDerivedSleepDurationMinutes(
+                epochs, session.startTimeMillis, session.endTimeMillis
+            )
+        } else {
+            session.sleepDurationMinutes
+        }
+    }
+    val displayEfficiencyPercent = if (session.timeInBedMinutes > 0) {
+        (displaySleepMinutes * 100 / session.timeInBedMinutes).coerceIn(0, 100)
+    } else {
+        session.sleepEfficiency.toInt()
+    }
 
     if (showDeleteConfirm) {
         AlertDialog(
@@ -271,12 +288,12 @@ fun SessionDetailScreen(
 
             // Metrics, uniform 3-column grid so every stat reads at the same weight.
             SleepCard(title = stringResource(R.string.sleep_metrics)) {
-                val hours = session.sleepDurationMinutes / 60
-                val mins = session.sleepDurationMinutes % 60
+                val hours = displaySleepMinutes / 60
+                val mins = displaySleepMinutes % 60
                 PillRow {
                     MetricChip(label = stringResource(R.string.duration), value = stringResource(R.string.duration_hm, hours, mins), modifier = Modifier.weight(1f).fillMaxHeight())
                     MetricChip(label = stringResource(R.string.in_bed), value = stringResource(R.string.duration_hm, session.timeInBedMinutes / 60, session.timeInBedMinutes % 60), modifier = Modifier.weight(1f).fillMaxHeight())
-                    MetricChip(label = stringResource(R.string.efficiency), value = "${session.sleepEfficiency.toInt()}%", modifier = Modifier.weight(1f).fillMaxHeight())
+                    MetricChip(label = stringResource(R.string.efficiency), value = "$displayEfficiencyPercent%", modifier = Modifier.weight(1f).fillMaxHeight())
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 PillRow {
