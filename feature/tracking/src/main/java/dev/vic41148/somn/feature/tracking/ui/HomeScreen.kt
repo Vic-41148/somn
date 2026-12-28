@@ -1426,6 +1426,7 @@ private fun debtTrendLabelRes(trend: dev.vic41148.somn.core.domain.model.DebtTre
     dev.vic41148.somn.core.domain.model.DebtTrend.IMPROVING -> R.string.tracking_home_trend_improving
     dev.vic41148.somn.core.domain.model.DebtTrend.STABLE -> R.string.tracking_home_trend_stable
     dev.vic41148.somn.core.domain.model.DebtTrend.WORSENING -> R.string.tracking_home_trend_worsening
+    dev.vic41148.somn.core.domain.model.DebtTrend.INSUFFICIENT_DATA -> R.string.tracking_home_trend_insufficient
 }
 
 private fun sessionTypeLabelRes(type: dev.vic41148.somn.core.domain.model.SessionType): Int = when (type) {

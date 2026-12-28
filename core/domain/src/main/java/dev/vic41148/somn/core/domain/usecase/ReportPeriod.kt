@@ -46,7 +46,12 @@ fun buildPeriodReport(
     // the UI passes the active app locale explicitly.
     locale: Locale = Locale.US
 ): PeriodReport {
-    val cutoff = nowMillis - window.days * 24 * 60 * 60 * 1000L
+    // F-6: the window is [window.days] calendar days ending today, inclusive:
+    // Week = today-6..today (7 days), not an 8-day inclusive ms range.
+    val zone = ZoneId.systemDefault()
+    val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+    val firstDay = today.minusDays(window.days - 1L)
+    val cutoff = firstDay.atStartOfDay(zone).toInstant().toEpochMilli()
     val inWindow = sessions.filter { it.isCompleted && it.startTimeMillis >= cutoff }
     val summary = summarizeSessions(inWindow, excludeSinceMillis)
     val nights = summary?.nights ?: 0
