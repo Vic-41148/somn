@@ -1,0 +1,8 @@
+What's new in v0.2.7:
+
+- Flat-signal nights now show "stages not estimated" instead of fake 100% Light
+- Duration derived from real timestamps; can no longer exceed time in bed
+- YAMNet Silence/low-confidence no longer becomes fake coughs or snores
+- Hypnogram and audio timeline place events at their true times
+- 48h Sleep Chart counts distinct nights; debt plan math fixed
+- Clinician packet: honest clip presence, audio margins included
