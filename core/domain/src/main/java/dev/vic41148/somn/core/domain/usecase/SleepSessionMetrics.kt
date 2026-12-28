@@ -52,7 +52,12 @@ fun summarizeEpochsIntoSession(
             .coerceIn(0L, EPOCH_DURATION_MS)
         sleepMillis += contribution
     }
-    val sleepDuration = ((sleepMillis / 60_000).toInt()).coerceIn(0, timeInBed)
+    // Cap at the real span rounded up to whole minutes: the span-based sum can
+    // never exceed the span itself, and a sub-minute in-bed window must not
+    // truncate a legitimately kept 1-minute session to zero.
+    val spanMillis = (endTimeMillis - startTimeMillis).coerceAtLeast(0)
+    val durationCapMinutes = ((spanMillis + 59_999L) / 60_000L).toInt()
+    val sleepDuration = ((sleepMillis / 60_000).toInt()).coerceIn(0, durationCapMinutes)
     val efficiency = if (timeInBed > 0) {
         (sleepDuration.toFloat() / timeInBed * 100).coerceIn(0f, 100f)
     } else 0f
