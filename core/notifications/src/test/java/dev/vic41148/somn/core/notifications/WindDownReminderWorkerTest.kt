@@ -1,5 +1,6 @@
 package dev.vic41148.somn.core.notifications
 
+import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Looper
@@ -117,8 +118,15 @@ class WindDownReminderWorkerTest {
 
         val nm = context.getSystemService(NotificationManager::class.java)
         val posted = Shadows.shadowOf(nm).allNotifications
-        assertThat(posted.any { Shadows.shadowOf(nm).getNotification(2003) != null || it.`when` >= 0 }).isTrue()
-        assertThat(Shadows.shadowOf(nm).getNotification(2003)).isNotNull()
+        assertThat(posted).hasSize(1)
+        val notification = Shadows.shadowOf(nm).getNotification(2003)
+        assertThat(notification).isNotNull()
+        assertThat(notification!!.channelId).isEqualTo(NotificationEngine.CHANNEL_REMINDERS)
+        assertThat(notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+            .isEqualTo(context.getString(R.string.notification_wind_down_title))
+        assertThat(notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+            .isEqualTo(context.getString(R.string.notification_wind_down))
+        assertThat(notification.flags and Notification.FLAG_AUTO_CANCEL).isNotEqualTo(0)
 
         val chain = wm.getWorkInfosForUniqueWork(WindDownReminderScheduler.UNIQUE_WORK).get()
         assertThat(chain.any { it.id != request.id && it.state == WorkInfo.State.ENQUEUED }).isTrue()

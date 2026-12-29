@@ -1,6 +1,5 @@
 package dev.vic41148.somn.feature.tracking.service
 
-import dev.vic41148.somn.core.domain.model.SONAR_FEATURE_ENABLED
 import dev.vic41148.somn.core.domain.model.TrackingMode
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -21,11 +20,11 @@ class EffectiveTrackingModeTest {
     }
 
     @Test
-    fun `sonar with microphone permission stays sonar only while feature enabled`() {
-        // F-30: while SONAR_FEATURE_ENABLED is false the effective mode is forced
-        // to accelerometer at every entry point; no secret sonar runs.
+    fun `sonar with microphone permission stays on accelerometer while sonar is disabled`() {
+        // F-30: sonar is disabled on main, so even with RECORD_AUDIO granted every entry
+        // point must resolve concretely to ACCELEROMETER rather than mirroring the flag.
         assertEquals(
-            if (SONAR_FEATURE_ENABLED) TrackingMode.SONAR else TrackingMode.ACCELEROMETER,
+            TrackingMode.ACCELEROMETER,
             effectiveTrackingMode(TrackingMode.SONAR, recordAudioGranted = true)
         )
     }

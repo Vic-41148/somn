@@ -221,8 +221,8 @@ cd somn
 
 The APK lands at `app/build/outputs/apk/standalone/debug/app-standalone-debug.apk`.
 Build flavors, the JDK-path override, tests, lint and demo-data seeding are all covered
-in [CONTRIBUTING.md](CONTRIBUTING.md). The full suite (# 1065 unit tests) must stay green —
-CI enforces the count quoted here and there.
+in [CONTRIBUTING.md](CONTRIBUTING.md). The full unit test suite must stay green --
+run `./gradlew testStandaloneDebugUnitTest testDebugUnitTest`.
 
 ---
 
