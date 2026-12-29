@@ -29,9 +29,12 @@
     <string name="tracking_home_debt_severe">Severe deficit</string>
     <string name="tracking_home_duration_hr">%1$dh %2$dm</string>
     <string name="tracking_home_duration_min">%1$dm</string>
-    <string name="tracking_home_audio_clips">Audio recordings (%1$d) →</string>
+    <string name="tracking_home_audio_clips">Sounds heard (%1$d) →</string>
     <string name="tracking_home_night_details">Sleep stages &amp; audio →</string>
     <string name="tracking_home_brand">Somn</string>
+    <string name="tracking_home_greeting_morning">Good morning</string>
+    <string name="tracking_home_greeting_afternoon">Good afternoon</string>
+    <string name="tracking_home_greeting_evening">Good evening</string>
     <string name="tracking_home_subtitle">Good night, sleep tight</string>
     <string name="tracking_home_battery_title">Battery optimization is on</string>
     <string name="tracking_home_battery_body">Overnight tracking may stop.</string>
