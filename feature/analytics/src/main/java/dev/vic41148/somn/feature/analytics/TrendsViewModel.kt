@@ -9,6 +9,8 @@ import dev.vic41148.somn.core.domain.model.MenstrualCyclePhase
 import dev.vic41148.somn.core.domain.model.SleepSession
 import dev.vic41148.somn.core.domain.usecase.cappedDurationMinutes
 import dev.vic41148.somn.core.domain.usecase.formatDurationShort
+import dev.vic41148.somn.core.domain.usecase.hasEstimatedStages
+import dev.vic41148.somn.core.domain.usecase.hasUnestimatedEfficiency
 import dev.vic41148.somn.core.domain.usecase.lifeStageBanner
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -62,6 +64,10 @@ class TrendsViewModel @Inject constructor(
     /** DATA-03: one metric at a time, since the metrics do not share a scale. */
     val sessions: StateFlow<List<SleepSession>> = sleepRepository.observeMainSleepSessions()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Session IDs that have at least one recorded epoch row (distinguishes flat tracked vs manual/diary). */
+    val sessionIdsWithEpochs: StateFlow<Set<Long>> = sleepRepository.observeSessionIdsWithEpochs()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
     /** Profile-derived deep-sleep target percent (age-adjusted). It is null until onboarding completes. */
     val deepSleepTargetPercent: StateFlow<Float?> = userProfileRepository.observeProfile()
@@ -118,29 +124,50 @@ class TrendsViewModel @Inject constructor(
         filtered.sortedBy { it.startTimeMillis }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** Filters [sessions] down to nights with an honest value for [metric]. */
+    fun sessionsForMetric(
+        sessions: List<SleepSession>,
+        metric: TrendMetric,
+        sessionIdsWithEpochs: Set<Long>
+    ): List<SleepSession> = when (metric) {
+        TrendMetric.SCORE,
+        TrendMetric.DURATION_HOURS -> sessions
+        TrendMetric.EFFICIENCY -> sessions.filter { !it.hasUnestimatedEfficiency(it.id in sessionIdsWithEpochs) }
+        TrendMetric.DEEP_PERCENT,
+        TrendMetric.REM_PERCENT -> sessions.filter { it.hasEstimatedStages() }
+    }
+
+    /** Sessions inside the selected range that carry an honest value for the active metric. */
+    val metricSessions: StateFlow<List<SleepSession>> =
+        combine(rangedSessions, _selectedMetric, showStreaksScores, sessionIdsWithEpochs) { list, selected, scores, epochIds ->
+            val metric = if (!scores && selected == TrendMetric.SCORE) TrendMetric.DURATION_HOURS
+            else selected
+            sessionsForMetric(list, metric, epochIds)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     /** Headline numbers for the selected metric + range. Change is latest vs the
      * period average (the card reads "Now against the average"), null only when
-     * the range is empty: a single night compares against itself (F-13).
+     * the range has no estimated nights for the metric: a single night compares against itself (F-13).
      * Coerces off Score when the kill-switch hides it. */
     val trendStats: StateFlow<TrendStats?> =
-        combine(rangedSessions, _selectedMetric, showStreaksScores) { list, selected, scores ->
+        combine(metricSessions, _selectedMetric, showStreaksScores) { list, selected, scores ->
             val metric = if (!scores && selected == TrendMetric.SCORE) TrendMetric.DURATION_HOURS
             else selected
             if (list.isEmpty()) return@combine null
-        val values = list.map { valueFor(it, metric) }
-        val current = values.last()
-        val avg = values.average().toFloat()
-        val best = values.max()
-        val delta = current - avg
-        TrendStats(
-            current = formatTrendValue(current, metric),
-            average = formatTrendValue(avg, metric),
-            best = formatTrendValue(best, metric),
-            delta = formatTrendValue(delta, metric, signed = true),
-            deltaPositive = delta >= 0,
-            nights = list.size
-        )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+            val values = list.map { valueFor(it, metric) }
+            val current = values.last()
+            val avg = values.average().toFloat()
+            val best = values.max()
+            val delta = current - avg
+            TrendStats(
+                current = formatTrendValue(current, metric),
+                average = formatTrendValue(avg, metric),
+                best = formatTrendValue(best, metric),
+                delta = formatTrendValue(delta, metric, signed = true),
+                deltaPositive = delta >= 0,
+                nights = list.size
+            )
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     internal fun formatTrendValue(value: Float, metric: TrendMetric, signed: Boolean = false): String =
         when (metric) {

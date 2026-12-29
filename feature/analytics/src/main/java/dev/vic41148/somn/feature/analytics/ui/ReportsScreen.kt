@@ -63,6 +63,7 @@ fun ReportsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val sessions by viewModel.sessions.collectAsState()
+    val sessionIdsWithEpochs by viewModel.sessionIdsWithEpochs.collectAsState()
     val restModeSince by viewModel.restModeSince.collectAsState()
     /** Spec §6.6: off hides every score-derived chip and PDF row, raw sleep numbers stay. */
     val showScores by viewModel.showStreaksScores.collectAsState()
@@ -74,12 +75,13 @@ fun ReportsScreen(
     val appLocale = LocalConfiguration.current.locales[0]
     val shareChooserTitle = stringResource(R.string.share_sleep_report)
 
-    val report = remember(sessions, window, restModeSince) {
+    val report = remember(sessions, window, restModeSince, sessionIdsWithEpochs) {
         buildPeriodReport(
             sessions,
             window,
             restModeSince,
-            locale = appLocale
+            locale = appLocale,
+            sessionIdsWithEpochs = sessionIdsWithEpochs
         )
     }
 
@@ -161,7 +163,7 @@ fun ReportsScreen(
                     )
                     MetricChip(
                         label = stringResource(R.string.efficiency),
-                        value = "${summary.avgEfficiencyPercent}%",
+                        value = if (summary.hasEstimatedEfficiency) "${summary.avgEfficiencyPercent}%" else "—",
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -203,7 +205,8 @@ fun ReportsScreen(
                                 toClinicianPdfModel(
                                     sessions,
                                     includeScores = showScores,
-                                    locale = appLocale
+                                    locale = appLocale,
+                                    sessionIdsWithEpochs = sessionIdsWithEpochs
                                 )
                             } else {
                                 toReportPdfModel(

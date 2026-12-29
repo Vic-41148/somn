@@ -23,6 +23,8 @@ import dev.vic41148.somn.core.domain.usecase.DiarySessionUseCase
 import dev.vic41148.somn.core.domain.usecase.LUTEAL_EXTRA_MINUTES
 import dev.vic41148.somn.core.domain.usecase.PostpartumFragmentationUseCase
 import dev.vic41148.somn.core.domain.usecase.VitalsDeviation
+import dev.vic41148.somn.core.domain.usecase.efficiencyNotEstimated
+import dev.vic41148.somn.core.domain.usecase.hasEstimatedStages
 import dev.vic41148.somn.core.domain.usecase.vitalsDeviation
 import dev.vic41148.somn.core.domain.usecase.lutealCoaching
 import dev.vic41148.somn.core.domain.usecase.refinePhase
@@ -112,6 +114,10 @@ class SleepTrackingViewModel @Inject constructor(
     /** Completed sessions for the Home "This week" rings, the same source History summarizes. */
     val recentSessions: StateFlow<List<SleepSession>> = sleepRepository.observeCompletedSessions()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Session IDs that have at least one recorded epoch row (distinguishes tracked vs manual/diary). */
+    val sessionIdsWithEpochs: StateFlow<Set<Long>> = sleepRepository.observeSessionIdsWithEpochs()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
     /**
      * 4.12 Coach v2: data-driven chronotype midpoint (minutes-of-day) for the
@@ -373,7 +379,12 @@ class SleepTrackingViewModel @Inject constructor(
 
         val profile = userProfileRepository.getProfile()
         val cyclePhase = userProfileRepository.getCurrentCyclePhase()
-        val score = calculateScore.scoreDetailsForSession(partialSession, profile, cyclePhase)
+        val score = calculateScore.scoreDetailsForSession(
+            session = partialSession,
+            profile = profile,
+            efficiencyAndStagesEstimated = !efficiencyNotEstimated(epochs),
+            cyclePhase = cyclePhase
+        )
         sleepRepository.completeSession(partialSession.copy(sleepScore = score.totalScore))
         // PR 2: stale-recovered nights take the same single sync path as every other
         // completion (this path previously never reached Health Connect at all).
@@ -390,7 +401,11 @@ class SleepTrackingViewModel @Inject constructor(
                 // Do not overwrite detail state once MorningReviewScreen explicitly loaded a session.
                 if (!detailLoaded) {
                     if (session.sleepScore > 0) {
-                        _lastScore.value = calculateScore(session)
+                        val sessionEpochs = sleepRepository.getEpochs(session.id)
+                        _lastScore.value = calculateScore(
+                            session = session,
+                            efficiencyAndStagesEstimated = !efficiencyNotEstimated(sessionEpochs)
+                        )
                     }
                     _audioEvents.value = sleepRepository.getAudioEvents(session.id)
                 }
@@ -554,7 +569,12 @@ class SleepTrackingViewModel @Inject constructor(
 
         val profile = userProfileRepository.getProfile()
         val cyclePhase = userProfileRepository.getCurrentCyclePhase()
-        val score = calculateScore.scoreDetailsForSession(completedSession, profile, cyclePhase)
+        val score = calculateScore.scoreDetailsForSession(
+            session = completedSession,
+            profile = profile,
+            efficiencyAndStagesEstimated = !efficiencyNotEstimated(finalizedEpochs),
+            cyclePhase = cyclePhase
+        )
         val scoredSession = completedSession.copy(sleepScore = score.totalScore)
 
         sleepRepository.completeSession(scoredSession)
@@ -593,7 +613,9 @@ class SleepTrackingViewModel @Inject constructor(
 
     /** Fires the health-context notifications that depend on this morning's completed session. */
     private suspend fun notifyMorningAlerts(session: SleepSession) {
-        deepSleepAlertNotifier.checkAndNotify(session.deepSleepPercent.toDouble())
+        if (session.hasEstimatedStages()) {
+            deepSleepAlertNotifier.checkAndNotify(session.deepSleepPercent.toDouble())
+        }
 
         val profile = userProfileRepository.getProfile() ?: return
 
@@ -643,8 +665,14 @@ class SleepTrackingViewModel @Inject constructor(
         detailLoaded = true
         viewModelScope.launch {
             val session = sleepRepository.getSession(sessionId) ?: return@launch
-            _lastScore.value = if (session.sleepScore > 0) calculateScore(session) else null
-            _epochs.value = sleepRepository.getEpochs(sessionId)
+            val sessionEpochs = sleepRepository.getEpochs(sessionId)
+            _epochs.value = sessionEpochs
+            _lastScore.value = if (session.sleepScore > 0) {
+                calculateScore(
+                    session = session,
+                    efficiencyAndStagesEstimated = !efficiencyNotEstimated(sessionEpochs)
+                )
+            } else null
             _audioEvents.value = sleepRepository.getAudioEvents(sessionId)
         }
     }

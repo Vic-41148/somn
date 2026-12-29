@@ -59,7 +59,12 @@ class ManualSessionViewModel @Inject constructor(
             } else {
                 val profile = runCatching { userProfileRepository.getProfile() }.getOrNull()
                 val cyclePhase = runCatching { userProfileRepository.getCurrentCyclePhase() }.getOrNull()
-                val score = calculateSleepScoreUseCase.scoreForSession(session, profile, cyclePhase)
+                val score = calculateSleepScoreUseCase.scoreForSession(
+                    session = session,
+                    profile = profile,
+                    efficiencyAndStagesEstimated = true,
+                    cyclePhase = cyclePhase
+                )
                 sleepRepository.insertManualSession(session.copy(sleepScore = score))
                 _saved.value = true
             }

@@ -68,6 +68,7 @@ import dev.vic41148.somn.core.domain.model.SleepDebt
 import dev.vic41148.somn.core.domain.model.SleepSession
 import dev.vic41148.somn.core.domain.usecase.AdaptiveStageClassifier
 import dev.vic41148.somn.core.domain.usecase.cappedDurationMinutes
+import dev.vic41148.somn.core.domain.usecase.sessionDisplayMetrics
 import dev.vic41148.somn.core.domain.usecase.ReadinessResult
 import dev.vic41148.somn.core.domain.usecase.assessReadiness
 import dev.vic41148.somn.core.domain.usecase.buildOutlook
@@ -238,9 +239,13 @@ fun HomeScreen(
     }
 
     // 7-day rollup for the rings, the same math the History header uses, so the numbers agree.
-    val weekSummary = remember(recentSessions) {
+    val sessionIdsWithEpochs by viewModel.sessionIdsWithEpochs.collectAsState()
+    val weekSummary = remember(recentSessions, sessionIdsWithEpochs) {
         val cutoff = System.currentTimeMillis() - 7 * 24 * 60 * 60 * 1000L
-        summarizeSessions(recentSessions.filter { it.startTimeMillis >= cutoff })
+        summarizeSessions(
+            sessions = recentSessions.filter { it.startTimeMillis >= cutoff },
+            sessionIdsWithEpochs = sessionIdsWithEpochs
+        )
     }
 
     Column(
@@ -611,19 +616,20 @@ fun HomeScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // F-1: flat-signal nights have no estimable stages (retroactive too).
-                    val homeStagesNotEstimated = remember(lastSessionEpochs) {
-                        AdaptiveStageClassifier.stagesNotEstimated(lastSessionEpochs)
+                    // F-1/v0.2.8: flat-signal nights have no estimable stages or efficiency (retroactive too).
+                    val metrics = remember(session, lastSessionEpochs) {
+                        sessionDisplayMetrics(session, lastSessionEpochs)
                     }
+                    val homeStagesNotEstimated = metrics.stagesNotEstimated
                     PillRow {
                         MetricChip(
                             label = stringResource(R.string.efficiency),
-                            value = "${session.sleepEfficiency.toInt()}%",
+                            value = metrics.efficiencyText,
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         )
                         MetricChip(
                             label = stringResource(R.string.stage_deep),
-                            value = if (homeStagesNotEstimated) "—" else "${session.deepSleepPercent.toInt()}%",
+                            value = metrics.deepText,
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         )
                         MetricChip(
@@ -790,8 +796,8 @@ fun HomeScreen(
                     )
                     StatRing(
                         label = stringResource(R.string.efficiency),
-                        value = "${summary.avgEfficiencyPercent}%",
-                        fraction = summary.avgEfficiencyPercent / 100f,
+                        value = if (summary.hasEstimatedEfficiency) "${summary.avgEfficiencyPercent}%" else "—",
+                        fraction = if (summary.hasEstimatedEfficiency) summary.avgEfficiencyPercent / 100f else 0f,
                         color = MaterialTheme.colorScheme.tertiary,
                         size = 72.dp,
                         strokeWidth = 8.dp,

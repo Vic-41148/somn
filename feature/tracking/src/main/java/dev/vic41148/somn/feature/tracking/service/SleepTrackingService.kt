@@ -1149,7 +1149,12 @@ class SleepTrackingService : Service() {
         }
 
         val score = dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase()
-            .scoreForSession(completedSession, profile, cyclePhase)
+            .scoreForSession(
+                session = completedSession,
+                profile = profile,
+                efficiencyAndStagesEstimated = !dev.vic41148.somn.core.domain.usecase.efficiencyNotEstimated(epochs),
+                cyclePhase = cyclePhase
+            )
         sleepRepository.completeSession(completedSession.copy(sleepScore = score))
 
         // PR 2: notification-stop nights take the same single sync path as the ViewModel

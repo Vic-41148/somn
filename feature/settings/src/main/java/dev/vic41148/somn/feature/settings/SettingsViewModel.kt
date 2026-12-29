@@ -1230,7 +1230,8 @@ class SettingsViewModel @Inject constructor(
             try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     val sessions = sleepRepository.getAllCompletedSessions()
-                    val csv = exportCsv(sessions)
+                    val epochIds = sleepRepository.getSessionIdsWithEpochs()
+                    val csv = exportCsv(sessions, sessionIdsWithEpochs = epochIds)
                     context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
                         out.write(csv.toByteArray(Charsets.UTF_8))
                     } ?: error("Could not open the destination")
@@ -1262,8 +1263,9 @@ class SettingsViewModel @Inject constructor(
             try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     val sessions = sleepRepository.getAllCompletedSessions()
-                    val csv = exportCsv(sessions)
-                    val json = exportJson(sessions)
+                    val epochIds = sleepRepository.getSessionIdsWithEpochs()
+                    val csv = exportCsv(sessions, sessionIdsWithEpochs = epochIds)
+                    val json = exportJson(sessions, sessionIdsWithEpochs = epochIds)
 
                     context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
                         java.util.zip.ZipOutputStream(out).use { zip ->
@@ -1342,7 +1344,14 @@ class SettingsViewModel @Inject constructor(
                     val profile = userProfileRepository.getProfile()
                     val cyclePhase = userProfileRepository.getCurrentCyclePhase()
                     val scored = result.sessions.map { session ->
-                        session.copy(sleepScore = calculateScore.scoreForSession(session, profile, cyclePhase))
+                        session.copy(
+                            sleepScore = calculateScore.scoreForSession(
+                                session = session,
+                                profile = profile,
+                                efficiencyAndStagesEstimated = true,
+                                cyclePhase = cyclePhase
+                            )
+                        )
                     }
                     var importedCount = 0
                     var duplicateCount = 0

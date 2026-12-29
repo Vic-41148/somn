@@ -388,6 +388,18 @@ class SleepRepository @Inject constructor(
         return epochDao.getLatestEpoch(sessionId)?.toDomain()
     }
 
+    fun observeSessionIdsWithEpochs(): Flow<Set<Long>> {
+        return epochDao.observeSessionIdsWithEpochs().map { it.toSet() }
+    }
+
+    suspend fun getSessionIdsWithEpochs(): Set<Long> {
+        return epochDao.getSessionIdsWithEpochs().toSet()
+    }
+
+    suspend fun hasEpochs(sessionId: Long): Boolean {
+        return epochDao.hasEpochs(sessionId)
+    }
+
     // --- Audio Events ---
 
     suspend fun insertAudioEvent(event: AudioEvent) {

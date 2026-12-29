@@ -57,6 +57,8 @@ import dev.vic41148.somn.core.ui.theme.StageDeep
 import dev.vic41148.somn.core.ui.theme.StageLight
 import dev.vic41148.somn.core.ui.theme.StageRem
 import dev.vic41148.somn.core.domain.model.AudioEventType
+import dev.vic41148.somn.core.domain.usecase.AdaptiveStageClassifier
+import dev.vic41148.somn.core.domain.usecase.sessionDisplayMetrics
 import dev.vic41148.somn.feature.tracking.SleepTrackingViewModel
 
 @Composable
@@ -83,6 +85,12 @@ fun MorningReviewScreen(
     }
 
     val session = sessionFlow ?: return
+    val metrics = remember(session, epochs) {
+        sessionDisplayMetrics(session, epochs)
+    }
+    val displayEpochs = remember(epochs, metrics.stagesNotEstimated) {
+        if (metrics.stagesNotEstimated) AdaptiveStageClassifier.asStagesNotEstimated(epochs) else epochs
+    }
     LaunchedEffect(session.id) {
         if (selectedMood == 0 && session.moodRating > 0) {
             selectedMood = session.moodRating
@@ -198,27 +206,32 @@ fun MorningReviewScreen(
         // Hypnogram
         if (epochs.isNotEmpty()) {
             SleepCard(title = stringResource(R.string.sleep_stages)) {
-                val hypnogramStages = remember(epochs) { epochs.map { it.stage } }
+                val hypnogramStages = remember(displayEpochs) { displayEpochs.map { it.stage } }
                 HypnogramWithTable(
                     stages = hypnogramStages,
                     modifier = Modifier.fillMaxWidth(),
                     height = 100.dp,
-                    startTimeMillis = epochs.firstOrNull()?.timestampMillis,
-                    epochTimestampsMillis = remember(epochs) { epochs.map { it.timestampMillis } }
+                    startTimeMillis = displayEpochs.firstOrNull()?.timestampMillis,
+                    epochTimestampsMillis = remember(displayEpochs) { displayEpochs.map { it.timestampMillis } }
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    ColorLegendItem(color = StageAwake, label = stringResource(R.string.stage_awake))
-                    ColorLegendItem(color = StageRem, label = stringResource(R.string.stage_rem))
-                    ColorLegendItem(color = StageLight, label = stringResource(R.string.stage_light))
-                    ColorLegendItem(color = StageDeep, label = stringResource(R.string.stage_deep))
+                if (!metrics.stagesNotEstimated) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        ColorLegendItem(color = StageAwake, label = stringResource(R.string.stage_awake))
+                        ColorLegendItem(color = StageRem, label = stringResource(R.string.stage_rem))
+                        ColorLegendItem(color = StageLight, label = stringResource(R.string.stage_light))
+                        ColorLegendItem(color = StageDeep, label = stringResource(R.string.stage_deep))
+                    }
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = stringResource(R.string.estimated_from_phone_movement),
+                    text = stringResource(
+                        if (metrics.stagesNotEstimated) R.string.stages_not_estimated_note
+                        else R.string.estimated_from_phone_movement
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -268,11 +281,11 @@ fun MorningReviewScreen(
                 val hours = session.sleepDurationMinutes / 60
                 val mins = session.sleepDurationMinutes % 60
                 MetricChip(label = stringResource(R.string.duration), value = stringResource(R.string.tracking_home_duration_hr, hours, mins), modifier = Modifier.weight(1f).fillMaxHeight())
-                MetricChip(label = stringResource(R.string.efficiency), value = "${session.sleepEfficiency.toInt()}%", modifier = Modifier.weight(1f).fillMaxHeight())
+                MetricChip(label = stringResource(R.string.efficiency), value = metrics.efficiencyText, modifier = Modifier.weight(1f).fillMaxHeight())
             }
             Spacer(modifier = Modifier.height(8.dp))
             PillRow {
-                MetricChip(label = stringResource(R.string.deep_sleep), value = "${session.deepSleepPercent.toInt()}%", modifier = Modifier.weight(1f).fillMaxHeight())
+                MetricChip(label = stringResource(R.string.deep_sleep), value = metrics.deepText, modifier = Modifier.weight(1f).fillMaxHeight())
                 MetricChip(label = stringResource(R.string.wake_events), value = "${session.wakeEvents}", modifier = Modifier.weight(1f).fillMaxHeight())
             }
         }

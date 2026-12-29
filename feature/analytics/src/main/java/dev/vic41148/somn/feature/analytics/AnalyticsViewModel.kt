@@ -15,6 +15,7 @@ import dev.vic41148.somn.core.domain.usecase.ManualSessionUseCase
 import dev.vic41148.somn.core.domain.usecase.ReportSummary
 import dev.vic41148.somn.core.domain.usecase.WeeklyConsistency
 import dev.vic41148.somn.core.domain.usecase.computeConsistency
+import dev.vic41148.somn.core.domain.usecase.efficiencyNotEstimated
 import dev.vic41148.somn.core.domain.usecase.mainSleepByWakeDay
 import dev.vic41148.somn.core.domain.usecase.spentDatesForMonth
 import dev.vic41148.somn.core.domain.usecase.spentDatesToCsv
@@ -52,6 +53,10 @@ class AnalyticsViewModel @Inject constructor(
 
     val sessions = sleepRepository.observeCompletedSessions()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Session IDs that have at least one recorded epoch row (distinguishes tracked vs manual/diary). */
+    val sessionIdsWithEpochs: StateFlow<Set<Long>> = sleepRepository.observeSessionIdsWithEpochs()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
     /** R2 Rest Mode boundary, null when off, sick nights leave the summary math. */
     val restModeSince: StateFlow<Long?> = preferencesRepository.restModeSince
@@ -110,12 +115,13 @@ class AnalyticsViewModel @Inject constructor(
 
     /** Aggregate stats for the selected range. A null value means an empty range, and the caller shows the empty state. */
     val summary: StateFlow<ReportSummary?> =
-        combine(rangedSessions, restModeSince, graceMonth, graceDatesCsv) { list, since, month, csv ->
+        combine(rangedSessions, restModeSince, graceMonth, graceDatesCsv, sessionIdsWithEpochs) { list, since, month, csv, epochIds ->
             summarizeSessions(
-                list,
-                since,
-                java.time.LocalDate.now(),
-                spentDatesForMonth(month, csv, java.time.YearMonth.now())
+                sessions = list,
+                excludeSinceMillis = since,
+                today = java.time.LocalDate.now(),
+                spentDates = spentDatesForMonth(month, csv, java.time.YearMonth.now()),
+                sessionIdsWithEpochs = epochIds
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
@@ -335,7 +341,12 @@ class AnalyticsViewModel @Inject constructor(
                 oversleepThresholdMinutes = oversleepThresholdMinutes
             ) ?: return@withContext EditSessionTimeError.END_NOT_AFTER_START
 
-            val updatedScore = calculateSleepScoreUseCase.scoreForSession(edited.session, profile, cyclePhase)
+            val updatedScore = calculateSleepScoreUseCase.scoreForSession(
+                session = edited.session,
+                profile = profile,
+                efficiencyAndStagesEstimated = !efficiencyNotEstimated(edited.keptEpochs),
+                cyclePhase = cyclePhase
+            )
             val finalSession = edited.session.copy(sleepScore = updatedScore)
             val previousHcId = sleepRepository.updateEditedSession(finalSession)
             if (previousHcId != null) {
@@ -475,7 +486,8 @@ class AnalyticsViewModel @Inject constructor(
     fun exportAllSessions() {
         viewModelScope.launch {
             val allSessions = sessions.value
-            val csv = exportCsv(allSessions)
+            val epochIds = sleepRepository.getSessionIdsWithEpochs()
+            val csv = exportCsv(allSessions, sessionIdsWithEpochs = epochIds)
             _csvExport.value = csv
         }
     }

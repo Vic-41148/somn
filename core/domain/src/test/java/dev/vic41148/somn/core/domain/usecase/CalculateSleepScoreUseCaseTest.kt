@@ -50,7 +50,7 @@ class CalculateSleepScoreUseCaseTest {
     fun invoke_perfectNight_scoresNinetyNine() {
         // duration=100, efficiency=100, deepSleep=100, wakeEvents=100, consistency=96 (10min variance)
         // 100*.25 + 100*.20 + 100*.20 + 96*.20 + 100*.15 = 99.2 -> truncated to 99
-        val score = useCase(session(), averageBedtimeVarianceMinutes = 10f)
+        val score = useCase(session(), efficiencyAndStagesEstimated = true, averageBedtimeVarianceMinutes = 10f)
         assertThat(score.totalScore).isEqualTo(99)
         assertThat(score.explanation).isEqualTo("Great night! All your sleep metrics look healthy.")
     }
@@ -63,7 +63,7 @@ class CalculateSleepScoreUseCaseTest {
             deepSleepPercent = 5f,
             wakeEvents = 6
         )
-        val score = useCase(poorSession, averageBedtimeVarianceMinutes = 90f)
+        val score = useCase(poorSession, efficiencyAndStagesEstimated = true, averageBedtimeVarianceMinutes = 90f)
         assertThat(score.totalScore).isEqualTo(25)
     }
 
@@ -75,7 +75,7 @@ class CalculateSleepScoreUseCaseTest {
             deepSleepPercent = 0f,
             wakeEvents = 50
         )
-        val score = useCase(extremeSession, averageBedtimeVarianceMinutes = 500f)
+        val score = useCase(extremeSession, efficiencyAndStagesEstimated = true, averageBedtimeVarianceMinutes = 500f)
         assertThat(score.totalScore).isAtLeast(0)
         assertThat(score.totalScore).isAtMost(100)
     }
@@ -86,7 +86,7 @@ class CalculateSleepScoreUseCaseTest {
         // near-target sleep and get coerced to a perfect 100, the oversleep branch was
         // unreachable. It must now score no higher than the oversleep floor of 60.
         val oversleptSession = session(sleepDurationMinutes = 960)
-        val score = useCase(oversleptSession, averageBedtimeVarianceMinutes = 10f)
+        val score = useCase(oversleptSession, efficiencyAndStagesEstimated = true, averageBedtimeVarianceMinutes = 10f)
         assertThat(score.durationScore).isEqualTo(60)
     }
 
@@ -108,7 +108,7 @@ class CalculateSleepScoreUseCaseTest {
     @Test
     fun calculateWithProfile_noTriggeredAdjustments_adjustedEqualsRaw() {
         val neutralProfile = profile(dateOfBirth = LocalDate.now().minusYears(25))
-        val result = useCase.calculateWithProfile(session(), neutralProfile)
+        val result = useCase.calculateWithProfile(session(), neutralProfile, efficiencyAndStagesEstimated = true)
         assertThat(result.adjustmentReasons).isEmpty()
         assertThat(result.adjustedScore).isEqualTo(result.rawScore)
     }
@@ -118,7 +118,7 @@ class CalculateSleepScoreUseCaseTest {
         val olderProfile = profile(dateOfBirth = LocalDate.now().minusYears(60))
         // deepSleepTargetPercent for age 56-75 is 12.5, band is target*0.7..target*1.3 = 8.75..16.25
         val matchingSession = session(deepSleepPercent = 12f)
-        val result = useCase.calculateWithProfile(matchingSession, olderProfile)
+        val result = useCase.calculateWithProfile(matchingSession, olderProfile, efficiencyAndStagesEstimated = true)
         assertThat(result.adjustmentReasons).hasSize(1)
         assertThat(result.adjustmentReasons.single().adjustment).isEqualTo(3)
         assertThat(result.adjustedScore - result.rawScore).isEqualTo(3)
@@ -127,7 +127,7 @@ class CalculateSleepScoreUseCaseTest {
     @Test
     fun calculateWithProfile_pregnancyThirdTrimester_addsTenPoints() {
         val pregnantProfile = profile(lifeStage = LifeStage.PREGNANT, pregnancyTrimester = 3)
-        val result = useCase.calculateWithProfile(moderateSession(), pregnantProfile)
+        val result = useCase.calculateWithProfile(moderateSession(), pregnantProfile, efficiencyAndStagesEstimated = true)
         assertThat(result.adjustmentReasons).hasSize(1)
         assertThat(result.adjustmentReasons.single().adjustment).isEqualTo(10)
         assertThat(result.adjustedScore - result.rawScore).isEqualTo(10)
@@ -136,7 +136,7 @@ class CalculateSleepScoreUseCaseTest {
     @Test
     fun calculateWithProfile_postpartum_addsEightPointsUnconditionally() {
         val postpartumProfile = profile(lifeStage = LifeStage.POSTPARTUM)
-        val result = useCase.calculateWithProfile(moderateSession(), postpartumProfile)
+        val result = useCase.calculateWithProfile(moderateSession(), postpartumProfile, efficiencyAndStagesEstimated = true)
         assertThat(result.adjustmentReasons).hasSize(1)
         assertThat(result.adjustedScore - result.rawScore).isEqualTo(8)
     }
@@ -145,7 +145,7 @@ class CalculateSleepScoreUseCaseTest {
     fun calculateWithProfile_menopauseWithFrequentWaking_addsSixPoints() {
         val menopauseProfile = profile(lifeStage = LifeStage.MENOPAUSE)
         val result = useCase.calculateWithProfile(
-            moderateSession().copy(wakeEvents = 4), menopauseProfile
+            moderateSession().copy(wakeEvents = 4), menopauseProfile, efficiencyAndStagesEstimated = true
         )
         assertThat(result.adjustmentReasons).hasSize(1)
         assertThat(result.adjustedScore - result.rawScore).isEqualTo(6)
@@ -155,7 +155,7 @@ class CalculateSleepScoreUseCaseTest {
     fun calculateWithProfile_menopauseWithFewWakes_noBonusApplied() {
         val menopauseProfile = profile(lifeStage = LifeStage.MENOPAUSE)
         val result = useCase.calculateWithProfile(
-            moderateSession().copy(wakeEvents = 2), menopauseProfile
+            moderateSession().copy(wakeEvents = 2), menopauseProfile, efficiencyAndStagesEstimated = true
         )
         assertThat(result.adjustmentReasons).isEmpty()
         assertThat(result.adjustedScore).isEqualTo(result.rawScore)
@@ -181,6 +181,7 @@ class CalculateSleepScoreUseCaseTest {
         val result = useCase.calculateWithProfile(
             lowSession,
             stackedProfile,
+            efficiencyAndStagesEstimated = true,
             cyclePhase = MenstrualCyclePhase.MENSTRUAL
         )
         assertThat(result.adjustmentReasons).hasSize(3)
@@ -194,10 +195,10 @@ class CalculateSleepScoreUseCaseTest {
         // non-ADHD does not, isolates the leniency branch since every other sub-score is identical.
         val baseSession = session()
         val adhdResult = useCase.calculateWithProfile(
-            baseSession, profile(adhdMode = true), averageBedtimeVarianceMinutes = 20f
+            baseSession, profile(adhdMode = true), efficiencyAndStagesEstimated = true, averageBedtimeVarianceMinutes = 20f
         )
         val nonAdhdResult = useCase.calculateWithProfile(
-            baseSession, profile(adhdMode = false), averageBedtimeVarianceMinutes = 20f
+            baseSession, profile(adhdMode = false), efficiencyAndStagesEstimated = true, averageBedtimeVarianceMinutes = 20f
         )
         assertThat(adhdResult.rawScore - nonAdhdResult.rawScore).isEqualTo(1)
     }
@@ -206,17 +207,107 @@ class CalculateSleepScoreUseCaseTest {
     fun scoreForSession_usesProfileTargetsWhenProfilePresent() {
         val shortTargetProfile = UserProfile(targetSleepHours = 6.0f)
         val sixHourSession = session(sleepDurationMinutes = 360)
-        val withProfile = useCase.scoreForSession(sixHourSession, shortTargetProfile)
-        val withoutProfile = useCase.scoreForSession(sixHourSession, profile = null)
+        val withProfile = useCase.scoreForSession(sixHourSession, shortTargetProfile, efficiencyAndStagesEstimated = true)
+        val withoutProfile = useCase.scoreForSession(sixHourSession, profile = null, efficiencyAndStagesEstimated = true)
         assertThat(withProfile).isGreaterThan(withoutProfile)
     }
 
     @Test
     fun scoreDetailsForSession_reflectsProfileAdjustmentsInTotalScoreAndExplanation() {
         val pregnant = profile(lifeStage = LifeStage.PREGNANT, pregnancyTrimester = 3)
-        val details = useCase.scoreDetailsForSession(moderateSession(), pregnant)
-        val baseline = useCase.invoke(moderateSession())
-        assertThat(details.totalScore).isEqualTo(useCase.calculateWithProfile(moderateSession(), pregnant).adjustedScore)
+        val details = useCase.scoreDetailsForSession(moderateSession(), pregnant, efficiencyAndStagesEstimated = true)
+        val baseline = useCase.invoke(moderateSession(), efficiencyAndStagesEstimated = true)
+        assertThat(details.totalScore).isEqualTo(useCase.calculateWithProfile(moderateSession(), pregnant, efficiencyAndStagesEstimated = true).adjustedScore)
         assertThat(details.totalScore).isGreaterThan(baseline.totalScore)
+    }
+
+    // ---- Honest scoring when efficiency and stages are not estimated ----
+
+    @Test
+    fun invoke_unestimated_renormalizesRemainingWeightsOverSixtyAndIgnoresEfficiencyAndDeep() {
+        // Perfect remaining factors: dur=100, cons=100 (variance 0), wake=100 -> (2500+2000+1500)/60 = 100
+        val perfectFlat = session(sleepDurationMinutes = 480, sleepEfficiency = 0f, deepSleepPercent = 0f, wakeEvents = 0)
+        val perfectFlatAlt = session(sleepDurationMinutes = 480, sleepEfficiency = 100f, deepSleepPercent = 20f, wakeEvents = 0)
+
+        val scoreA = useCase(perfectFlat, efficiencyAndStagesEstimated = false, averageBedtimeVarianceMinutes = 0f)
+        val scoreB = useCase(perfectFlatAlt, efficiencyAndStagesEstimated = false, averageBedtimeVarianceMinutes = 0f)
+        assertThat(scoreA.totalScore).isEqualTo(100)
+        assertThat(scoreB.totalScore).isEqualTo(100)
+        assertThat(scoreA.efficiencyScore).isEqualTo(0)
+        assertThat(scoreA.deepSleepScore).isEqualTo(0)
+
+        // Moderate: dur=100, cons=79 (30m variance hits the <45 bucket: (60 + 15*1.33).toInt()), wake=75 (2 wakes) -> (2500+1580+1125)/60 = 86
+        val modFlat = session(sleepDurationMinutes = 480, sleepEfficiency = 100f, deepSleepPercent = 0f, wakeEvents = 2)
+        val modScore = useCase(modFlat, efficiencyAndStagesEstimated = false, averageBedtimeVarianceMinutes = 30f)
+        assertThat(modScore.consistencyScore).isEqualTo(79)
+        assertThat(modScore.totalScore).isEqualTo((100 * 25 + 79 * 20 + 75 * 15) / 60)
+
+        // Poor: dur=24 (180m), cons=10 (90m var), wake=20 (6 wakes) -> (600+200+300)/60 = 18
+        val poorFlat = session(sleepDurationMinutes = 180, sleepEfficiency = 100f, deepSleepPercent = 0f, wakeEvents = 6)
+        val poorScore = useCase(poorFlat, efficiencyAndStagesEstimated = false, averageBedtimeVarianceMinutes = 90f)
+        val expectedPoor = (poorScore.durationScore * 25 + poorScore.consistencyScore * 20 + poorScore.wakeEventsScore * 15) / 60
+        assertThat(poorScore.totalScore).isEqualTo(expectedPoor)
+    }
+
+    @Test
+    fun invoke_unestimated_explanationsNeverNameDroppedComponentsInEnOrRu() {
+        val tiers = listOf(
+            session(sleepDurationMinutes = 480, sleepEfficiency = 0f, deepSleepPercent = 0f, wakeEvents = 0) to 10f,
+            session(sleepDurationMinutes = 360, sleepEfficiency = 0f, deepSleepPercent = 0f, wakeEvents = 2) to 30f,
+            session(sleepDurationMinutes = 240, sleepEfficiency = 0f, deepSleepPercent = 0f, wakeEvents = 4) to 50f,
+            session(sleepDurationMinutes = 120, sleepEfficiency = 0f, deepSleepPercent = 0f, wakeEvents = 8) to 90f
+        )
+        for ((s, variance) in tiers) {
+            val score = useCase(s, efficiencyAndStagesEstimated = false, averageBedtimeVarianceMinutes = variance)
+            val en = score.explanation.lowercase()
+            val ru = score.russianExplanation.lowercase()
+            assertThat(en).doesNotContain("efficiency")
+            assertThat(en).doesNotContain("deep sleep")
+            assertThat(ru).doesNotContain("эффективность")
+            assertThat(ru).doesNotContain("глубокий сон")
+        }
+    }
+
+    @Test
+    fun calculateWithProfile_unestimated_renormalizesAndSkipsAgeDeepSleepAdjustment() {
+        val olderProfile = profile(dateOfBirth = LocalDate.now().minusYears(60))
+        // deep=12% would trigger +3 age-calibrated deep sleep if estimated, must NOT when unestimated
+        val flat = session(sleepDurationMinutes = 480, sleepEfficiency = 100f, deepSleepPercent = 12f, wakeEvents = 0)
+        val result = useCase.calculateWithProfile(
+            flat, olderProfile, efficiencyAndStagesEstimated = false, averageBedtimeVarianceMinutes = 0f
+        )
+        assertThat(result.rawScore).isEqualTo(100)
+        assertThat(result.adjustmentReasons).isEmpty()
+        assertThat(result.explanation.lowercase()).doesNotContain("deep sleep")
+        assertThat(result.explanation.lowercase()).doesNotContain("efficiency")
+        assertThat(result.russianExplanation.lowercase()).doesNotContain("глубокий сон")
+        assertThat(result.russianExplanation.lowercase()).doesNotContain("эффективность")
+
+        val pregnantProfile = profile(lifeStage = LifeStage.PREGNANT, pregnancyTrimester = 3)
+        // dur=100, cons=80 (30m var), wake=100 -> (2500+1600+1500)/60 = 93 -> +10 capped at 100; try shorter duration
+        val modFlat = session(sleepDurationMinutes = 360, sleepEfficiency = 100f, deepSleepPercent = 0f, wakeEvents = 2)
+        val details = useCase.scoreDetailsForSession(
+            modFlat, pregnantProfile, efficiencyAndStagesEstimated = false, averageBedtimeVarianceMinutes = 30f
+        )
+        val expectedAdj = useCase.calculateWithProfile(
+            modFlat, pregnantProfile, efficiencyAndStagesEstimated = false, averageBedtimeVarianceMinutes = 30f
+        )
+        assertThat(details.totalScore).isEqualTo(expectedAdj.adjustedScore)
+        assertThat(details.efficiencyScore).isEqualTo(0)
+        assertThat(details.deepSleepScore).isEqualTo(0)
+        assertThat(details.explanation.lowercase()).doesNotContain("deep sleep")
+        assertThat(details.explanation.lowercase()).doesNotContain("efficiency")
+        assertThat(details.russianExplanation.lowercase()).doesNotContain("глубокий сон")
+        assertThat(details.russianExplanation.lowercase()).doesNotContain("эффективность")
+    }
+
+    @Test
+    fun manualEntry_deepZero_keepsExistingFiveComponentScoreUnchanged() {
+        val manual = session(sleepDurationMinutes = 480, sleepEfficiency = 90f, deepSleepPercent = 0f, wakeEvents = 0)
+        val score = useCase(manual, efficiencyAndStagesEstimated = true, averageBedtimeVarianceMinutes = 30f)
+        // dur=100*0.25 + eff=100*0.20 + deep=0*0.20 + cons=79*0.20 + wake=100*0.15 = 25+20+0+15.8+15 = 75.8 -> 75
+        assertThat(score.totalScore).isEqualTo(75)
+        assertThat(score.deepSleepScore).isEqualTo(0)
+        assertThat(score.efficiencyScore).isEqualTo(100)
     }
 }

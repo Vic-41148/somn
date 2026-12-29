@@ -44,7 +44,8 @@ fun buildPeriodReport(
     nowMillis: Long = System.currentTimeMillis(),
     // Defaults stay English so the pure-domain tests and PDF copy are deterministic;
     // the UI passes the active app locale explicitly.
-    locale: Locale = Locale.US
+    locale: Locale = Locale.US,
+    sessionIdsWithEpochs: Set<Long> = emptySet()
 ): PeriodReport {
     // F-6: the window is [window.days] calendar days ending today, inclusive:
     // Week = today-6..today (7 days), not an 8-day inclusive ms range.
@@ -53,7 +54,11 @@ fun buildPeriodReport(
     val firstDay = today.minusDays(window.days - 1L)
     val cutoff = firstDay.atStartOfDay(zone).toInstant().toEpochMilli()
     val inWindow = sessions.filter { it.isCompleted && it.startTimeMillis >= cutoff }
-    val summary = summarizeSessions(inWindow, excludeSinceMillis)
+    val summary = summarizeSessions(
+        sessions = inWindow,
+        excludeSinceMillis = excludeSinceMillis,
+        sessionIdsWithEpochs = sessionIdsWithEpochs
+    )
     val nights = summary?.nights ?: 0
     val activeInWindow = inWindow
         .filter { excludeSinceMillis == null || it.startTimeMillis < excludeSinceMillis }
@@ -128,7 +133,10 @@ fun toReportPdfModel(
             add(t("Nights tracked", "Ночей с отслеживанием") to "${s.nights}")
             if (includeScores) add(t("Average score", "Средняя оценка") to "${s.avgScore}")
             add(t("Average sleep", "Средняя длительность сна") to formatDurationShort(s.avgDurationMinutes))
-            add(t("Average efficiency", "Средняя эффективность") to "${s.avgEfficiencyPercent}%")
+            add(
+                t("Average efficiency", "Средняя эффективность") to
+                    if (s.hasEstimatedEfficiency) "${s.avgEfficiencyPercent}%" else t("Not estimated", "—")
+            )
             add(t("Total sleep", "Всего сна") to formatDurationShort(s.totalSleepMinutes))
             if (includeScores) {
                 add(t("Best night", "Лучшая ночь") to "${s.bestScore}")
@@ -204,7 +212,8 @@ const val REPORT_PDF_DISCLAIMER_RU =
 fun toClinicianPdfModel(
     sessions: List<SleepSession>,
     includeScores: Boolean = true,
-    locale: Locale = Locale.US
+    locale: Locale = Locale.US,
+    sessionIdsWithEpochs: Set<Long> = emptySet()
 ): ReportPdfModel {
     val ru = locale.language == "ru"
     fun t(en: String, ruText: String) = if (ru) ruText else en
@@ -213,7 +222,7 @@ fun toClinicianPdfModel(
         .filter { it.isCompleted }
         .sortedBy { it.startTimeMillis }
         .takeLast(30)
-    val summary = summarizeSessions(last30)
+    val summary = summarizeSessions(last30, sessionIdsWithEpochs = sessionIdsWithEpochs)
     val dateFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US)
 
     val averageRows = if (summary == null) {
@@ -227,7 +236,7 @@ fun toClinicianPdfModel(
             )
             add(
                 t("Average efficiency", "Средняя эффективность") to
-                    "${summary.avgEfficiencyPercent}%"
+                    if (summary.hasEstimatedEfficiency) "${summary.avgEfficiencyPercent}%" else t("Not estimated", "—")
             )
             if (includeScores) {
                 add(t("Average score", "Средняя оценка") to "${summary.avgScore}")
@@ -238,12 +247,16 @@ fun toClinicianPdfModel(
     val nightlyRows = last30.map { session ->
         val date = Instant.ofEpochMilli(session.startTimeMillis).atZone(zone)
             .toLocalDate().format(dateFormat)
+        val effText = if (session.hasUnestimatedEfficiency(session.id in sessionIdsWithEpochs)) {
+            t("Not estimated", "—")
+        } else {
+            "${session.sleepEfficiency.toInt()}%"
+        }
         val value = if (includeScores) {
             "${formatDurationShort(session.sleepDurationMinutes)} · " +
-                "${session.sleepEfficiency.toInt()}% · ${t("score", "оценка")} ${session.sleepScore}"
+                "$effText · ${t("score", "оценка")} ${session.sleepScore}"
         } else {
-            "${formatDurationShort(session.sleepDurationMinutes)} · " +
-                "${session.sleepEfficiency.toInt()}%"
+            "${formatDurationShort(session.sleepDurationMinutes)} · $effText"
         }
         date to value
     }
