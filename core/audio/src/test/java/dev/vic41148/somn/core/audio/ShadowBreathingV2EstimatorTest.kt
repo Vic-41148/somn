@@ -1,0 +1,70 @@
+package dev.vic41148.somn.core.audio
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlin.random.Random
+
+class ShadowBreathingV2EstimatorTest {
+
+    private fun synthBreathingPcm(
+        seconds: Int,
+        brpm: Double,
+        sampleRate: Int = AudioCollector.SAMPLE_RATE
+    ): ShortArray {
+        val rng = Random(42)
+        val n = seconds * sampleRate
+        val fBreath = brpm / 60.0
+        return ShortArray(n) { i ->
+            val t = i.toDouble() / sampleRate
+            // Amplitude-modulated broadband breath proxy spanning 200-3200 Hz.
+            val env = 0.1 + 0.9 * (0.5 + 0.5 * sin(2.0 * PI * fBreath * t)).let { it * it }
+            val carrier = sin(2.0 * PI * 300.0 * t) * 0.25 +
+                sin(2.0 * PI * 600.0 * t) * 0.25 +
+                sin(2.0 * PI * 1200.0 * t) * 0.25 +
+                sin(2.0 * PI * 2200.0 * t) * 0.25 +
+                (rng.nextDouble() - 0.5) * 0.1
+            (env * carrier * 12000.0).toInt().coerceIn(-32768, 32767).toShort()
+        }
+    }
+
+    @Test
+    fun `detects periodic 15 bpm multi-band breathing after 3 agreeing consecutive windows`() {
+        val estimator = ShadowBreathingV2Estimator()
+        val pcm = synthBreathingPcm(seconds = 150, brpm = 15.0)
+        var lastEmitted: Double? = null
+        val chunk = AudioCollector.SAMPLE_RATE
+        for (offset in 0 until pcm.size step chunk) {
+            val end = minOf(offset + chunk, pcm.size)
+            val res = estimator.processBuffer(pcm.copyOfRange(offset, end))
+            if (res?.brpm != null) lastEmitted = res.brpm
+        }
+        assertNotNull("Expected 15 bpm emission after 3 consecutive windows", lastEmitted)
+        assertEquals(15.0, lastEmitted!!, 1.5)
+        val summary = estimator.sessionSummary()
+        assertTrue(summary.acceptedWindows >= 1)
+        assertFalse(summary.hasReliableNightSummary) // < 20 windows
+    }
+
+    @Test
+    fun `abstains on silence and heavily masked windows`() {
+        val estimator = ShadowBreathingV2Estimator()
+        val silence = ShortArray(AudioCollector.SAMPLE_RATE)
+        repeat(150) {
+            assertNull(estimator.processBuffer(silence)?.brpm)
+        }
+        estimator.reset()
+        val pcm = synthBreathingPcm(seconds = 150, brpm = 14.0)
+        val chunk = AudioCollector.SAMPLE_RATE
+        for (offset in 0 until pcm.size step chunk) {
+            val end = minOf(offset + chunk, pcm.size)
+            assertNull(estimator.processBuffer(pcm.copyOfRange(offset, end), masked = true)?.brpm)
+        }
+        assertEquals(0, estimator.sessionSummary().acceptedWindows)
+    }
+}
