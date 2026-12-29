@@ -28,7 +28,10 @@ import dev.vic41148.somn.core.notifications.DeepSleepAlertNotifier
 import dev.vic41148.somn.core.notifications.HormonalPhaseNotifier
 import dev.vic41148.somn.core.notifications.NotificationEngine
 import dev.vic41148.somn.core.notifications.PPDRiskNotifier
+import dev.vic41148.somn.feature.tracking.service.SleepTrackingService
 import kotlinx.coroutines.runBlocking
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -75,6 +78,7 @@ class SleepTrackingViewModelStopAndDetailTest {
     @After
     fun tearDown() {
         Shadows.shadowOf(Looper.getMainLooper()).idle()
+        SleepTrackingService.resetStaticStateForTest()
         database.close()
     }
 
@@ -220,5 +224,36 @@ class SleepTrackingViewModelStopAndDetailTest {
 
         // Must never show yesterday's 90 score for todayIncompleteId.
         assertThat(vm.lastScore.value).isNull()
+    }
+
+    @Test
+    fun `stopTracking discards zero epoch accidental tap session from database`() = runBlocking {
+        val base = 1_750_000_000_000L
+        val sessionId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = base,
+                endTimeMillis = 0L,
+                isCompleted = false,
+                sessionType = SessionType.MAIN_SLEEP.name,
+                timezoneId = "UTC"
+            )
+        )
+
+        val discardedLatch = CountDownLatch(1)
+        val stoppedLatch = CountDownLatch(1)
+        val vm = newViewModel()
+        vm.stopTracking(
+            context = context,
+            onStopped = { stoppedLatch.countDown() },
+            onDiscarded = { discardedLatch.countDown() }
+        )
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (!discardedLatch.await(10, TimeUnit.MILLISECONDS) && System.nanoTime() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+        }
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertThat(discardedLatch.count).isEqualTo(0)
+        assertThat(stoppedLatch.count).isEqualTo(1)
+        assertThat(sleepRepository.getSession(sessionId)).isNull()
     }
 }

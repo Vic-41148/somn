@@ -283,6 +283,21 @@ class SleepTrackingService : Service() {
             _droppedBumpAudioEvents.value = 0
         }
 
+        internal fun resetStaticStateForTest() {
+            _trackingState.value = TrackingState.IDLE
+            _currentSessionId.value = null
+            _finalEpoch.value = null
+            _currentAvgBrpm.value = null
+            _lowBreathRateSummary.value = null
+            _lowMovementSignalSessionId.value = null
+            _activeTrackingMode.value = TrackingMode.ACCELEROMETER
+            _sessionUsedSonar.value = false
+            _audioRecordingFailed.value = false
+            _droppedBumpAudioEvents.value = 0
+            lowBreathMinutesCounter.reset()
+            epochCorroborationBySession.clear()
+        }
+
         fun startTracking(
             context: Context,
             sessionId: Long,
@@ -754,7 +769,7 @@ class SleepTrackingService : Service() {
 
     // ─── Shared epoch handler ──────────────────────────────────────────────────
 
-    private suspend fun handleEpoch(epochData: AccelerometerCollector.EpochData, sessionId: Long) {
+    internal suspend fun handleEpoch(epochData: AccelerometerCollector.EpochData, sessionId: Long) {
         val stage = classifyStage(epochData.movementMagnitude, epochData.movementVariability)
         val breathingSnapshot = synchronized(epochBreathLock) {
             val sig = if (epochBrpmCount > 0 || epochCvCount > 0) {
