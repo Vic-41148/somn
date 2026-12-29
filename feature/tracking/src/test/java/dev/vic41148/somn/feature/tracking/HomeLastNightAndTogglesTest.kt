@@ -161,17 +161,114 @@ class HomeLastNightAndTogglesTest {
     }
 
     @Test
+    fun `deleting latest main sleep immediately updates lastSession, epochs, audioCount, and score`() = runBlocking {
+        val now = System.currentTimeMillis()
+        val olderId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = now - 32 * 3600_000L,
+                endTimeMillis = now - 24 * 3600_000L,
+                sleepDurationMinutes = 450,
+                timeInBedMinutes = 480,
+                sleepEfficiency = 93.75f,
+                deepSleepPercent = 20f,
+                remSleepPercent = 22f,
+                sleepScore = 80,
+                isCompleted = true,
+                sessionType = SessionType.MAIN_SLEEP.name,
+                timezoneId = "UTC"
+            )
+        )
+        database.sleepEpochDao().insert(
+            SleepEpochEntity(
+                sessionId = olderId,
+                timestampMillis = now - 31 * 3600_000L,
+                stage = SleepStage.DEEP.name,
+                movementMagnitude = 0.005f
+            )
+        )
+        val latestId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = now - 8 * 3600_000L,
+                endTimeMillis = now - 3600_000L,
+                sleepDurationMinutes = 420,
+                timeInBedMinutes = 420,
+                sleepEfficiency = 100f,
+                deepSleepPercent = 18f,
+                remSleepPercent = 20f,
+                sleepScore = 85,
+                isCompleted = true,
+                sessionType = SessionType.MAIN_SLEEP.name,
+                timezoneId = "UTC"
+            )
+        )
+        database.sleepEpochDao().insert(
+            SleepEpochEntity(
+                sessionId = latestId,
+                timestampMillis = now - 7 * 3600_000L,
+                stage = SleepStage.LIGHT.name,
+                movementMagnitude = 0.02f
+            )
+        )
+        database.audioEventDao().insert(
+            AudioEventEntity(
+                sessionId = latestId,
+                timestampMillis = now - 5 * 3600_000L,
+                durationSeconds = 3,
+                type = "SNORE",
+                intensityDecibels = 58
+            )
+        )
+
+        val vm = newViewModel()
+        val epochsSub = launch { vm.lastSessionEpochs.collect {} }
+        val audioSub = launch { vm.lastSessionAudioCount.collect {} }
+        repeat(20) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            delay(20)
+        }
+        assertThat(vm.lastSession.value?.id).isEqualTo(latestId)
+        assertThat(vm.lastSessionAudioCount.value).isEqualTo(1)
+        assertThat(vm.lastScore.value).isNotNull()
+
+        val latestDomain = sleepRepository.getSession(latestId)!!
+        sleepRepository.deleteSession(latestDomain)
+        repeat(25) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            delay(20)
+        }
+        assertThat(vm.lastSession.value?.id).isEqualTo(olderId)
+        assertThat(vm.lastSessionEpochs.value.map { it.stage }).containsExactly(SleepStage.DEEP)
+        assertThat(vm.lastSessionAudioCount.value).isEqualTo(0)
+        assertThat(vm.lastScore.value).isNotNull()
+
+        val olderDomain = sleepRepository.getSession(olderId)!!
+        sleepRepository.deleteSession(olderDomain)
+        repeat(25) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            delay(20)
+        }
+        assertThat(vm.lastSession.value).isNull()
+        assertThat(vm.lastSessionEpochs.value).isEmpty()
+        assertThat(vm.lastSessionAudioCount.value).isEqualTo(0)
+        assertThat(vm.lastScore.value).isNull()
+        epochsSub.cancel()
+        audioSub.cancel()
+    }
+
+    @Test
     fun `home card visibility flows mirror preference updates`() = runBlocking {
         val vm = newViewModel()
         val jobs = listOf(
             launch { vm.showHomeWeeklyRhythm.collect {} },
             launch { vm.showHomeSleepDebt.collect {} },
             launch { vm.showHomeWindDown.collect {} },
-            launch { vm.showHomeSmartAlarm.collect {} }
+            launch { vm.showHomeSmartAlarm.collect {} },
+            launch { vm.showHomeDiary.collect {} }
         )
 
         preferences.updateShowHomeWeeklyRhythm(false)
         preferences.updateShowHomeSmartAlarm(false)
+        preferences.updateShowHomeDiary(false)
         repeat(15) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             delay(20)
@@ -181,6 +278,7 @@ class HomeLastNightAndTogglesTest {
         assertThat(vm.showHomeSleepDebt.first()).isTrue()
         assertThat(vm.showHomeWindDown.first()).isTrue()
         assertThat(vm.showHomeSmartAlarm.first()).isFalse()
+        assertThat(vm.showHomeDiary.first()).isFalse()
         jobs.forEach { it.cancel() }
     }
 }

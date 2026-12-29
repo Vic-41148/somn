@@ -337,7 +337,9 @@ fun SleepNavGraph(
                             navController.navigate("morning_review/$sessionId")
                         },
                         onNavigateToSessionDetail = { sessionId ->
-                            navController.navigate("session_detail/$sessionId")
+                            navController.navigate("session_detail/$sessionId") {
+                                launchSingleTop = true
+                            }
                         },
                         onNavigateToDebt = { navController.navigate("sleep_debt") },
                         onNavigateToTrends = { navController.navigate("trends") },
@@ -361,7 +363,9 @@ fun SleepNavGraph(
             composable(Screen.History.route) {
                 HistoryScreen(
                     onSessionClick = { sessionId ->
-                        navController.navigate("session_detail/$sessionId")
+                        navController.navigate("session_detail/$sessionId") {
+                            launchSingleTop = true
+                        }
                     },
                     onNavigateToCircadian = {
                         navController.navigate("circadian_insights")
@@ -451,7 +455,16 @@ fun SleepNavGraph(
                 val sessionId = backStackEntry.arguments?.getLong("sessionId") ?: return@composable
                 SessionDetailScreen(
                     sessionId = sessionId,
-                    onBack = { navController.popBackStack() }
+                    onBack = {
+                        if (!navController.popBackStack()) {
+                            navController.navigate(Screen.Home.route) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    inclusive = false
+                                }
+                                launchSingleTop = true
+                            }
+                        }
+                    }
                 )
             }
 

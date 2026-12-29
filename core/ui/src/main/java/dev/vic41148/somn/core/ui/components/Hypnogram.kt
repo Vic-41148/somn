@@ -3,15 +3,24 @@ package dev.vic41148.somn.core.ui.components
 import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,8 +40,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import dev.vic41148.somn.core.domain.model.AudioEvent
+import dev.vic41148.somn.core.domain.model.AudioEventType
 import dev.vic41148.somn.core.domain.model.SleepStage
 import dev.vic41148.somn.core.ui.R
+import dev.vic41148.somn.core.ui.theme.AudioEventCough
+import dev.vic41148.somn.core.ui.theme.AudioEventSnore
+import dev.vic41148.somn.core.ui.theme.AudioEventTalk
 import dev.vic41148.somn.core.ui.theme.StageAwake
 import dev.vic41148.somn.core.ui.theme.StageDeep
 import dev.vic41148.somn.core.ui.theme.StageLight
@@ -180,6 +194,26 @@ internal fun hypnogramRunXPx(
     return if (rtl) widthPx - (runEnd + 1) * barWidth else runStart * barWidth
 }
 
+/** Legend groups shown below the hypnogram's audio-event strip (#210). */
+internal enum class HypnogramAudioCategory { SNORE, TALK, COUGH, OTHER }
+
+internal fun hypnogramAudioLegendCategories(events: List<AudioEvent>): List<HypnogramAudioCategory> {
+    if (events.isEmpty()) return emptyList()
+    val present = events.mapTo(mutableSetOf()) { event ->
+        when (event.type) {
+            AudioEventType.SNORE -> HypnogramAudioCategory.SNORE
+            AudioEventType.TALK -> HypnogramAudioCategory.TALK
+            AudioEventType.COUGH, AudioEventType.SNEEZE -> HypnogramAudioCategory.COUGH
+            AudioEventType.BREATHING,
+            AudioEventType.MOVEMENT,
+            AudioEventType.AMBIENT,
+            AudioEventType.DEVICE_NOISE,
+            AudioEventType.ANOMALY -> HypnogramAudioCategory.OTHER
+        }
+    }
+    return HypnogramAudioCategory.entries.filter { it in present }
+}
+
 /**
  * Visual timeline of sleep stages across the night (hypnogram).
  * Renders as stacked colored bars showing the progression of stages.
@@ -191,6 +225,7 @@ internal fun hypnogramRunXPx(
  * hour gridlines/labels when [startTimeMillis] is known, and a 20dp audio-event
  * marker strip below the chart.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Hypnogram(
     stages: List<SleepStage>,
@@ -235,12 +270,15 @@ fun Hypnogram(
     val stripTrackColor = MaterialTheme.colorScheme.surfaceVariant
     val markerColors = remember {
         mapOf(
-            dev.vic41148.somn.core.domain.model.AudioEventType.SNORE to Color(0xFF2E7D32),
-            dev.vic41148.somn.core.domain.model.AudioEventType.TALK to Color(0xFF6A1B9A),
-            dev.vic41148.somn.core.domain.model.AudioEventType.COUGH to Color(0xFFEF6C00)
+            AudioEventType.SNORE to AudioEventSnore,
+            AudioEventType.TALK to AudioEventTalk,
+            AudioEventType.COUGH to AudioEventCough,
+            AudioEventType.SNEEZE to AudioEventCough
         )
     }
     val fallbackMarkerColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val legendCategories = remember(audioEvents) { hypnogramAudioLegendCategories(audioEvents) }
+    val showAudioStrip = audioEvents.isNotEmpty() && spanStartMillis != null
     val hourLabels = remember(startTimeMillis, stages.size, zone, use24h, epochTimestampsMillis, spanEndMillis) {
         when {
             useTimestamps && spanStartMillis != null && spanEndMillis != null ->
@@ -251,114 +289,169 @@ fun Hypnogram(
         }
     }
 
-    Row(modifier = modifier.fillMaxWidth()) {
-        // Pinned stage labels: one quarter-height row per stage level.
-        Column(modifier = Modifier.width(40.dp).height(height)) {
-            listOf(SleepStage.AWAKE, SleepStage.REM, SleepStage.LIGHT, SleepStage.DEEP)
-                .forEach { stage ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = stringResource(stage.labelRes()),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
-                    }
-                }
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            // BoxWithConstraints must sit OUTSIDE horizontalScroll: inside it,
-            // maxWidth is infinite, which collapsed the chart canvas to ~0 width.
-            androidx.compose.foundation.layout.BoxWithConstraints(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                val viewportWidthDp = maxWidth.value
-                val contentWidthDp = hypnogramContentWidthDp(stages.size, viewportWidthDp)
-                Column(modifier = Modifier.horizontalScroll(scrollState)) {
-                Column(modifier = Modifier.width(contentWidthDp.dp)) {
-                    Canvas(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(height)
-                    ) {
-                        // Hour gridlines under the runs.
-                        hourLabels.forEach { (fraction, _) ->
-                            val x = if (rtl) size.width * (1f - fraction) else size.width * fraction
-                            drawLine(
-                                color = gridColor,
-                                start = Offset(x, 0f),
-                                end = Offset(x, size.height)
-                            )
-                        }
-                        drawStageRuns(stages, rtl, epochTimestampsMillis, spanStartMillis, spanEndMillis)
-                    }
-                    if (hourLabels.isNotEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(18.dp)
-                        ) {
-                            val maxOffset = (contentWidthDp - 34f).coerceAtLeast(0f)
-                            hourLabels.forEach { (fraction, label) ->
-                                val xDp = if (rtl) {
-                                    contentWidthDp * (1f - fraction)
-                                } else {
-                                    contentWidthDp * fraction
-                                }
-                                val clampedX = (xDp - 14f).coerceIn(0f, maxOffset)
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            // Pinned stage labels: size to the widest single-word label so "Awake" never clips (#230).
+            Column(modifier = Modifier.width(IntrinsicSize.Max).widthIn(min = 48.dp)) {
+                Column(modifier = Modifier.fillMaxWidth().height(height)) {
+                    listOf(SleepStage.AWAKE, SleepStage.REM, SleepStage.LIGHT, SleepStage.DEEP)
+                        .forEach { stage ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                                    .padding(end = 6.dp),
+                                contentAlignment = Alignment.CenterEnd
+                            ) {
                                 Text(
-                                    text = label,
+                                    text = stringResource(stage.shortLabelRes()),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
-                                    modifier = Modifier.offset(x = clampedX.dp)
+                                    softWrap = false
                                 )
                             }
                         }
+                }
+                if (hourLabels.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(18.dp))
+                }
+                if (showAudioStrip) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(AUDIO_STRIP_HEIGHT_DP.dp)
+                            .padding(end = 6.dp),
+                        contentAlignment = Alignment.CenterEnd
+                    ) {
+                        Text(
+                            text = stringResource(R.string.hypnogram_audio_strip_label),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
-                    if (audioEvents.isNotEmpty() && spanStartMillis != null) {
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                // BoxWithConstraints must sit OUTSIDE horizontalScroll: inside it,
+                // maxWidth is infinite, which collapsed the chart canvas to ~0 width.
+                androidx.compose.foundation.layout.BoxWithConstraints(
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    val viewportWidthDp = maxWidth.value
+                    val contentWidthDp = hypnogramContentWidthDp(stages.size, viewportWidthDp)
+                    Column(modifier = Modifier.horizontalScroll(scrollState)) {
+                    Column(modifier = Modifier.width(contentWidthDp.dp)) {
                         Canvas(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(AUDIO_STRIP_HEIGHT_DP.dp)
+                                .height(height)
                         ) {
-                            drawRect(color = stripTrackColor, size = size)
-                            val barWidth = size.width / stages.size
-                            audioEvents.forEach { event ->
-                                // F-4: position by true elapsed-time fraction over the
-                                // real span when timestamps are available; the uniform
-                                // 30s index grid drifts minutes on non-uniform nights.
-                                val centerFraction = if (useTimestamps && spanEndMillis != null) {
-                                    hypnogramTimeFraction(event.timestampMillis, spanStartMillis, spanEndMillis)
-                                        ?: return@forEach
-                                } else {
-                                    val index = audioEventEpochIndex(
-                                        event.timestampMillis, spanStartMillis, stages.size, epochSeconds
-                                    ) ?: return@forEach
-                                    (index + 0.5f) / stages.size
-                                }
-                                val centerX = if (rtl) {
-                                    size.width * (1f - centerFraction)
-                                } else {
-                                    size.width * centerFraction
-                                }
-                                drawRect(
-                                    color = markerColors[event.type] ?: fallbackMarkerColor,
-                                    topLeft = Offset(centerX - barWidth / 2f, 2f),
-                                    size = Size(
-                                        width = barWidth.coerceAtLeast(3f),
-                                        height = size.height - 4f
-                                    )
+                            // Hour gridlines under the runs.
+                            hourLabels.forEach { (fraction, _) ->
+                                val x = if (rtl) size.width * (1f - fraction) else size.width * fraction
+                                drawLine(
+                                    color = gridColor,
+                                    start = Offset(x, 0f),
+                                    end = Offset(x, size.height)
                                 )
+                            }
+                            drawStageRuns(stages, rtl, epochTimestampsMillis, spanStartMillis, spanEndMillis)
+                        }
+                        if (hourLabels.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(18.dp)
+                            ) {
+                                val maxOffset = (contentWidthDp - 34f).coerceAtLeast(0f)
+                                hourLabels.forEach { (fraction, label) ->
+                                    val xDp = if (rtl) {
+                                        contentWidthDp * (1f - fraction)
+                                    } else {
+                                        contentWidthDp * fraction
+                                    }
+                                    val clampedX = (xDp - 14f).coerceIn(0f, maxOffset)
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        modifier = Modifier.offset(x = clampedX.dp)
+                                    )
+                                }
+                            }
+                        }
+                        if (showAudioStrip && spanStartMillis != null) {
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(AUDIO_STRIP_HEIGHT_DP.dp)
+                            ) {
+                                drawRect(color = stripTrackColor, size = size)
+                                val barWidth = size.width / stages.size
+                                audioEvents.forEach { event ->
+                                    // F-4: position by true elapsed-time fraction over the
+                                    // real span when timestamps are available; the uniform
+                                    // 30s index grid drifts minutes on non-uniform nights.
+                                    val centerFraction = if (useTimestamps && spanEndMillis != null) {
+                                        hypnogramTimeFraction(event.timestampMillis, spanStartMillis, spanEndMillis)
+                                            ?: return@forEach
+                                    } else {
+                                        val index = audioEventEpochIndex(
+                                            event.timestampMillis, spanStartMillis, stages.size, epochSeconds
+                                        ) ?: return@forEach
+                                        (index + 0.5f) / stages.size
+                                    }
+                                    val centerX = if (rtl) {
+                                        size.width * (1f - centerFraction)
+                                    } else {
+                                        size.width * centerFraction
+                                    }
+                                    drawRect(
+                                        color = markerColors[event.type] ?: fallbackMarkerColor,
+                                        topLeft = Offset(centerX - barWidth / 2f, 2f),
+                                        size = Size(
+                                            width = barWidth.coerceAtLeast(3f),
+                                            height = size.height - 4f
+                                        )
+                                    )
+                                }
                             }
                         }
                     }
+                    }
                 }
+            }
+        }
+        if (showAudioStrip && legendCategories.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                legendCategories.forEach { category ->
+                    val (color, labelRes) = when (category) {
+                        HypnogramAudioCategory.SNORE -> AudioEventSnore to R.string.audio_event_snore
+                        HypnogramAudioCategory.TALK -> AudioEventTalk to R.string.audio_event_talk
+                        HypnogramAudioCategory.COUGH -> AudioEventCough to R.string.audio_event_cough
+                        HypnogramAudioCategory.OTHER -> fallbackMarkerColor to R.string.audio_event_other
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            modifier = Modifier.size(8.dp),
+                            shape = CircleShape,
+                            color = color
+                        ) {}
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(labelRes),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }

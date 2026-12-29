@@ -39,7 +39,11 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Nightlight
 import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
+import androidx.compose.material.icons.automirrored.filled.TrendingFlat
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -168,6 +172,7 @@ fun HomeScreen(
     val showHomeSleepDebt by viewModel.showHomeSleepDebt.collectAsState()
     val showHomeWindDown by viewModel.showHomeWindDown.collectAsState()
     val showHomeSmartAlarm by viewModel.showHomeSmartAlarm.collectAsState()
+    val showHomeDiary by viewModel.showHomeDiary.collectAsState()
     /** Spec §5 Smart Alarm card. */
     val alarms by viewModel.alarms.collectAsState()
     // Morning verdict, the same inputs as the History header plus vitals, so numbers agree.
@@ -265,7 +270,7 @@ fun HomeScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = stringResource(R.string.tracking_home_subtitle),
+            text = stringResource(homeGreetingRes(currentHour)),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -715,10 +720,11 @@ fun HomeScreen(
         }
 
         // Diary mode (4.8): tapped block + morning form, no sensors. Shown only
-        // while sensor tracking is idle so a night is never logged twice.
-        if (trackingState == TrackingState.IDLE) {
-            val diaryStart by viewModel.diaryStartMillis.collectAsState()
-            val diaryPendingStop by viewModel.diaryPendingStopMillis.collectAsState()
+        // while sensor tracking is idle so a night is never logged twice. Stay visible
+        // while an entry is open or waiting for save even if the card toggle is off.
+        val diaryStart by viewModel.diaryStartMillis.collectAsState()
+        val diaryPendingStop by viewModel.diaryPendingStopMillis.collectAsState()
+        if (trackingState == TrackingState.IDLE && (showHomeDiary || diaryStart != null || diaryPendingStop != null)) {
             Spacer(modifier = Modifier.height(16.dp))
             SleepCard(title = stringResource(R.string.diary_title)) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -1433,7 +1439,7 @@ private fun SleepDebtHomeCard(debt: SleepDebt, tip: String?, onClick: () -> Unit
             }
             Spacer(modifier = Modifier.width(12.dp))
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.TrendingDown,
+                imageVector = debtTrendIcon(debt.trend),
                 contentDescription = stringResource(R.string.tracking_home_debt_more),
                 tint = levelColor,
                 modifier = Modifier.size(24.dp)
@@ -1458,6 +1464,20 @@ private fun debtLevelLabel(level: DebtLevel): String = stringResource(
         DebtLevel.SEVERE -> R.string.tracking_home_debt_severe
     }
 )
+
+internal fun homeGreetingRes(hour: Int): Int = when (hour) {
+    in 5..11 -> R.string.tracking_home_greeting_morning
+    in 12..16 -> R.string.tracking_home_greeting_afternoon
+    in 17..20 -> R.string.tracking_home_greeting_evening
+    else -> R.string.tracking_home_subtitle
+}
+
+internal fun debtTrendIcon(trend: dev.vic41148.somn.core.domain.model.DebtTrend): ImageVector = when (trend) {
+    dev.vic41148.somn.core.domain.model.DebtTrend.IMPROVING -> Icons.AutoMirrored.Filled.TrendingUp
+    dev.vic41148.somn.core.domain.model.DebtTrend.STABLE -> Icons.AutoMirrored.Filled.TrendingFlat
+    dev.vic41148.somn.core.domain.model.DebtTrend.WORSENING -> Icons.AutoMirrored.Filled.TrendingDown
+    dev.vic41148.somn.core.domain.model.DebtTrend.INSUFFICIENT_DATA -> Icons.AutoMirrored.Filled.KeyboardArrowRight
+}
 
 private fun debtTrendLabelRes(trend: dev.vic41148.somn.core.domain.model.DebtTrend): Int = when (trend) {
     dev.vic41148.somn.core.domain.model.DebtTrend.IMPROVING -> R.string.tracking_home_trend_improving

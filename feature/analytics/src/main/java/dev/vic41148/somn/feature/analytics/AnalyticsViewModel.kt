@@ -23,6 +23,7 @@ import dev.vic41148.somn.core.domain.usecase.summarizeSessions
 import dev.vic41148.somn.core.domain.usecase.toGraceMonthKey
 import dev.vic41148.somn.core.domain.usecase.weeklyConsistency
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -53,6 +54,9 @@ class AnalyticsViewModel @Inject constructor(
 
     val sessions = sleepRepository.observeCompletedSessions()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun observeSession(sessionId: Long): Flow<SleepSession?> =
+        sleepRepository.observeSession(sessionId)
 
     /** Session IDs that have at least one recorded epoch row (distinguishes tracked vs manual/diary). */
     val sessionIdsWithEpochs: StateFlow<Set<Long>> = sleepRepository.observeSessionIdsWithEpochs()
