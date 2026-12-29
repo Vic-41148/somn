@@ -56,3 +56,25 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
 }
+
+kover {
+    reports {
+        filters {
+            excludes {
+                classes("*_Factory*", "*_MembersInjector*", "*Hilt_*", "*.BuildConfig")
+            }
+        }
+        verify {
+            rule("core:audio coverage floor") {
+                bound {
+                    minValue.set(67)
+                    coverageUnits.set(kotlinx.kover.gradle.plugin.dsl.CoverageUnit.LINE)
+                }
+                bound {
+                    minValue.set(57)
+                    coverageUnits.set(kotlinx.kover.gradle.plugin.dsl.CoverageUnit.BRANCH)
+                }
+            }
+        }
+    }
+}

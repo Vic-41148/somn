@@ -8,6 +8,7 @@ the tag — keep section headers unique and tag-containing (for example
 ## Unreleased
 
 - **Internal only:** Hardened the unit test suite across `core/domain`, `core/audio`, `core/data`, `feature/alarm`, `feature/tracking`, and `feature/analytics` (closing 11 audit-identified mutation gaps, adding `NasSyncWorker`, corrupt-key, WAL-checkpoint, and seeded v2-to-v16 migration tests, consolidating repetitive table tests, cleaning dead/tautological tests), and removed the exact hardcoded unit test count CI gate (no user-facing change).
+- **Internal only:** Replaced brittle source-grep tests with behavioral checks (and hardened `StoreZeroNetworkGuardTest` to verify flavor/DI/source-set wiring), eliminated all `Thread.sleep` waits across unit tests, pinned flaky UTC clocks in domain/data tests, converted 7 Robolectric suites to pure JVM, backfilled behavioral tests for `feature/habits`, `core/notifications`, and `feature/winddown`, and enforced conservative Kover line/branch coverage floors for `core/domain`, `core/audio`, and `core/data` (`backup`/`database`) in CI (no user-facing change).
 
 ## Somn v0.2.9 — Shadow diagnostics & audio hardening — 2027-01-01
 
