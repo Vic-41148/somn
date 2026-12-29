@@ -1,14 +1,10 @@
 package dev.vic41148.somn.core.data.backup
 
 import com.google.common.truth.Truth.assertThat
-import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.domain.model.NasConfig
 import dev.vic41148.somn.core.domain.model.NasProtocol
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import androidx.test.core.app.ApplicationProvider
 import java.io.BufferedReader
 import java.io.File
 import java.io.IOException
@@ -34,7 +30,6 @@ import kotlin.concurrent.thread
  * percent-encoding against query/fragment injection, scheme pinning, and bounded
  * PROPFIND listing handling against hostile or malformed server responses.
  */
-@RunWith(RobolectricTestRunner::class)
 class NasSecurityEdgeCasesTest {
 
     private val tempFiles = mutableListOf<File>()
@@ -136,11 +131,7 @@ class NasSecurityEdgeCasesTest {
             }
         }
 
-        val prefs = SomnPreferencesRepository(
-            ApplicationProvider.getApplicationContext(),
-            EncryptionUtils()
-        )
-        val client = NasClientImpl(prefs)
+        val client = NasClientImpl(password = null)
         val cfg = NasConfig(
             host = "127.0.0.1",
             path = "",
@@ -162,11 +153,9 @@ class NasSecurityEdgeCasesTest {
 
     @Test
     fun cleartextPolicyErrorFailsClosedAndBlocksWebDavRequest() = runTest {
-        val prefs = SomnPreferencesRepository(
-            ApplicationProvider.getApplicationContext(),
-            EncryptionUtils()
-        )
-        val client = NasClientImpl(prefs)
+        val client = NasClientImpl(password = null)
+        // Default platform policy lookup fails closed on JVM (returns null -> false).
+        assertThat(client.isCleartextAllowed(URL("http://nas.example.test/dav"))).isFalse()
         client.cleartextPolicyCheck = { throw SecurityException("policy unavailable") }
 
         assertThat(client.isCleartextAllowed(URL("http://nas.example.test/dav"))).isFalse()
@@ -256,11 +245,7 @@ class NasSecurityEdgeCasesTest {
         }
 
         try {
-            val prefs = SomnPreferencesRepository(
-                ApplicationProvider.getApplicationContext(),
-                EncryptionUtils()
-            )
-            val client = NasClientImpl(prefs)
+            val client = NasClientImpl(password = null)
             client.sslSocketFactoryProvider = { clientSslContext.socketFactory }
             val httpsCfg = NasConfig(
                 host = "127.0.0.1",

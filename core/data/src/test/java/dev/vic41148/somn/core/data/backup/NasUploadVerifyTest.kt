@@ -1,17 +1,12 @@
 package dev.vic41148.somn.core.data.backup
 
-import android.content.Context
-import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.sun.net.httpserver.HttpServer
-import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.domain.model.NasConfig
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import java.io.ByteArrayInputStream
 import java.net.InetSocketAddress
 import java.util.concurrent.Executors
@@ -21,7 +16,6 @@ import java.util.concurrent.Executors
  * HEAD with a Content-Length, an explicit size mismatch fails the upload as
  * VERIFY; servers without HEAD (405) are accepted as unverifiable, not failed.
  */
-@RunWith(RobolectricTestRunner::class)
 class NasUploadVerifyTest {
 
     private lateinit var server: HttpServer
@@ -71,8 +65,7 @@ class NasUploadVerifyTest {
         }
         server.start()
 
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        client = NasClientImpl(SomnPreferencesRepository(context, EncryptionUtils()))
+        client = NasClientImpl(password = null)
     }
 
     @After

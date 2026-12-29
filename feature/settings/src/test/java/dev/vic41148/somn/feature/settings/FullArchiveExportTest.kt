@@ -129,11 +129,11 @@ class FullArchiveExportTest {
 
         val csvFile = File(context.cacheDir, "full_export_test.csv").apply { delete() }
         viewModel.exportCsvTo(context, csvFile.toUri())
-        val csvDeadline = System.currentTimeMillis() + 5_000L
-        while (System.currentTimeMillis() < csvDeadline) {
+        val csvDeadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
+        while (System.nanoTime() < csvDeadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             if (viewModel.exportStatus.value == "Export saved.") break
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
         assertThat(viewModel.exportStatus.value).isEqualTo("Export saved.")
         val dataRows = csvFile.readLines().filter { it.isNotBlank() }.drop(1)
@@ -142,11 +142,11 @@ class FullArchiveExportTest {
         viewModel.clearExportStatus()
         val zipFile = File(context.cacheDir, "full_export_test.zip").apply { delete() }
         viewModel.exportAllDataZipTo(context, zipFile.toUri())
-        val zipDeadline = System.currentTimeMillis() + 5_000L
-        while (System.currentTimeMillis() < zipDeadline) {
+        val zipDeadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
+        while (System.nanoTime() < zipDeadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             if (viewModel.exportStatus.value == "Export saved.") break
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
         assertThat(viewModel.exportStatus.value).isEqualTo("Export saved.")
 

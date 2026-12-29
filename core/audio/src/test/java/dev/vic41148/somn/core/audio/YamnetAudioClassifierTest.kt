@@ -97,17 +97,21 @@ class YamnetAudioClassifierTest {
     fun `YamnetActor executes all work on a single thread and calls onClose`() {
         val threadIds = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
         val closed = AtomicBoolean(false)
+        val closedLatch = CountDownLatch(1)
         val actor = YamnetActor(
             work = {
                 threadIds.add(Thread.currentThread().id)
                 it.size
             },
-            onClose = { closed.set(true) }
+            onClose = {
+                closed.set(true)
+                closedLatch.countDown()
+            }
         )
         val futures = (0 until 5).map { actor.submit(FloatArray(4)) }
         futures.forEach { assertEquals(4, it.get(5, TimeUnit.SECONDS)) }
         actor.close()
-        Thread.sleep(100)
+        assertTrue(closedLatch.await(5, TimeUnit.SECONDS))
         assertEquals(1, threadIds.size)
         assertTrue(closed.get())
     }

@@ -195,11 +195,11 @@ class HomeCardTogglesTest {
     }
 
     private fun pumpUntil(timeoutMs: Long, condition: () -> Boolean): Boolean {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        while (System.nanoTime() < deadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(100, java.util.concurrent.TimeUnit.MILLISECONDS)
             if (condition()) return true
-            Thread.sleep(25)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(100, java.util.concurrent.TimeUnit.MILLISECONDS)
         return condition()

@@ -136,10 +136,10 @@ class HonestDisplayAndAlertTest {
         val vm = newViewModel()
         var stopped = false
         vm.stopTracking(context, onStopped = { stopped = true })
-        val deadline = System.currentTimeMillis() + 3_000L
-        while (System.currentTimeMillis() < deadline && !stopped) {
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3)
+        while (System.nanoTime() < deadline && !stopped) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
         Shadows.shadowOf(Looper.getMainLooper()).idle()
 
@@ -178,10 +178,10 @@ class HonestDisplayAndAlertTest {
         val vm = newViewModel()
         var stopped = false
         vm.stopTracking(context, onStopped = { stopped = true })
-        val deadline = System.currentTimeMillis() + 3_000L
-        while (System.currentTimeMillis() < deadline && !stopped) {
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3)
+        while (System.nanoTime() < deadline && !stopped) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
         Shadows.shadowOf(Looper.getMainLooper()).idle()
 
@@ -231,7 +231,7 @@ class HonestDisplayAndAlertTest {
         while (System.currentTimeMillis() < deadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             if (vm.lastScore.value != null) break
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
 
         val score = vm.lastScore.value!!

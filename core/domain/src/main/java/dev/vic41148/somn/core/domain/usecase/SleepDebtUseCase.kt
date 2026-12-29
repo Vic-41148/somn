@@ -46,10 +46,10 @@ class SleepDebtUseCase {
      */
     fun calculate(
         sessions: List<SleepSession>,
-        targetSleepMinutes: Int
+        targetSleepMinutes: Int,
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+        today: LocalDate = LocalDate.now(zone)
     ): Pair<SleepDebt, RecoveryPlan> {
-        val zone = java.time.ZoneId.systemDefault()
-        val today = LocalDate.now(zone)
         val window = (0 until WINDOW_DAYS).map { daysAgo ->
             today.minusDays(daysAgo.toLong())
         }.reversed()  // oldest → newest

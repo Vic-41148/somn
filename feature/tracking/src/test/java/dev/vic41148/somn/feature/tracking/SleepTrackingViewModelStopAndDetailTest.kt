@@ -162,7 +162,7 @@ class SleepTrackingViewModelStopAndDetailTest {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             val row = sleepRepository.getSession(sessionId)
             if (row?.isCompleted == true) break
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
 
         val completed = sleepRepository.getSession(sessionId)
@@ -178,7 +178,7 @@ class SleepTrackingViewModelStopAndDetailTest {
         while (System.currentTimeMillis() < noteDeadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             if (sleepRepository.getSession(sessionId)?.notes == "Slept soundly") break
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
         assertThat(sleepRepository.getSession(sessionId)?.notes).isEqualTo("Slept soundly")
         Shadows.shadowOf(Looper.getMainLooper()).idle()
@@ -216,10 +216,10 @@ class SleepTrackingViewModelStopAndDetailTest {
 
         val vm = newViewModel()
         vm.loadSessionDetail(todayIncompleteId)
-        val deadline = System.currentTimeMillis() + 2_000L
-        while (System.currentTimeMillis() < deadline) {
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2)
+        while (System.nanoTime() < deadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
 
         // Must never show yesterday's 90 score for todayIncompleteId.

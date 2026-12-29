@@ -105,12 +105,12 @@ class WindDownReminderWorkerTest {
             request
         ).result.get()
 
-        val deadline = System.currentTimeMillis() + 3_000L
-        while (System.currentTimeMillis() < deadline) {
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3)
+        while (System.nanoTime() < deadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             val info = wm.getWorkInfoById(request.id).get()
             if (info != null && info.state.isFinished) break
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
 
         val firstInfo = wm.getWorkInfoById(request.id).get()!!

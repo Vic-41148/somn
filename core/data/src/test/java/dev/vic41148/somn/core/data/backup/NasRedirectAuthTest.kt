@@ -1,17 +1,12 @@
 package dev.vic41148.somn.core.data.backup
 
-import android.content.Context
-import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.sun.net.httpserver.HttpServer
-import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.domain.model.NasConfig
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import java.io.ByteArrayInputStream
 import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
@@ -22,7 +17,6 @@ import java.util.concurrent.Executors
  * origin. Cross-host/cross-port redirects are refused before any request is sent
  * there; same-origin redirects (trailing-slash shapes) keep working with auth.
  */
-@RunWith(RobolectricTestRunner::class)
 class NasRedirectAuthTest {
 
     private lateinit var serverA: HttpServer
@@ -89,12 +83,7 @@ class NasRedirectAuthTest {
         }
         serverA.start()
 
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val prefs = SomnPreferencesRepository(context, EncryptionUtils())
-        // No stored password: the AndroidKeyStore is unavailable under Robolectric,
-        // and a blank username-side password still yields a Basic header ("user:"),
-        // which is all the redirect assertions need.
-        client = NasClientImpl(prefs)
+        client = NasClientImpl(password = null)
     }
 
     @After

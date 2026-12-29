@@ -30,7 +30,7 @@ class ClipRetentionDatabaseTest {
     private lateinit var repository: SleepRepository
     private lateinit var clipDir: File
 
-    private val now = System.currentTimeMillis()
+    private val now = java.time.Instant.parse("2026-03-15T12:00:00Z").toEpochMilli()
 
     @Before
     fun setUp() {

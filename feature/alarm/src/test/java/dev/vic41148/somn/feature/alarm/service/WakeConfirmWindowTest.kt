@@ -130,11 +130,11 @@ class WakeConfirmWindowTest {
             0,
             2
         )
-        val deadlineWait = System.currentTimeMillis() + 2_000L
-        while (System.currentTimeMillis() < deadlineWait) {
+        val deadlineWait = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2)
+        while (System.nanoTime() < deadlineWait) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             if (AlarmService.phase.value == AlarmService.AlarmPhase.AWAITING_WAKE_CONFIRMATION) break
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
 
         assertThat(AlarmService.phase.value).isEqualTo(AlarmService.AlarmPhase.AWAITING_WAKE_CONFIRMATION)
