@@ -222,7 +222,7 @@ fun SettingsScreen(
     val showRecovery = settingMatches("Recovery", "rest mode", "sick", "injured", "streak", "baseline")
     val showCycle = settingMatches("Cycle & hormones", "cycle", "hormone", "menopause", "period", "check-in", "symptom")
     val showHaptics = settingMatches("Haptics", "haptic", "vibration", "vibrate", "feedback", "intensity", "tap")
-    val showAbout = settingMatches("About", "about", "app lock", "lock", "biometric", "PIN", "license", "open source", "version")
+    val showAbout = settingMatches("About", "about", "app lock", "lock", "biometric", "PIN", "license", "open source", "version", "diagnostic", "diagnostics", "shadow", "log")
     val showAppearance = settingMatches("Appearance", "appearance", "theme", "dark", "light", "wallpaper", "dynamic color", "morning ready", "weekly rhythm", "sleep debt", "wind down", "smart alarm", "diary", "diary mode", "ритм недели", "дефицит сна", "подготовка ко сну", "умный будильник", "language", "english", "russian", "русский", "dock", "bubble", "navigation", "nav bar", "glide", "док", "пузырь", "навигация", "time format", "time", "clock", "format", "12-hour", "24-hour", "12h", "24h", "время", "формат")
     val showWakeVerify = settingMatches("Wake-Up Verification", "wake", "verification", "awake", "confirm", "alarm")
     val showSmartWake = settingMatches("Smart Wake Sensitivity", "smart wake", "sensitivity", "shake", "movement", "early wake", "gently", "умный будильник", "чувствительность")
@@ -1747,6 +1747,10 @@ fun SettingsScreen(
                     HorizontalDivider()
                     Spacer(modifier = Modifier.height(8.dp))
                     CrashLogRow(context = context)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    HorizontalDivider()
+                    Spacer(modifier = Modifier.height(8.dp))
+                    DiagnosticLogRow(context = context)
                 }
 
 

@@ -158,6 +158,14 @@
     <string name="placement_under_pillow">Under pillow</string>
     <string name="placement_nightstand">Nightstand</string>
     <string name="placement_nightstand_hint">A phone on a nightstand receives almost no bed motion. Use Sensor test to check room audio levels instead.</string>
+    <string name="placement_mattress_note">Motion transmission varies by bed: spring &gt; latex &gt; firm foam &gt; soft/memory foam.</string>
+    <string name="placement_pillow_charge_warning">Do not charge your phone under a pillow.</string>
+    <string name="diagnostic_log_title">Sensing diagnostic log</string>
+    <string name="diagnostic_log_body">Device, sensor, and shadow-staging diagnostics only — no audio, clips, personal notes, or recovery keys.</string>
+    <string name="diagnostic_log_export">Export diagnostic log</string>
+    <string name="diagnostic_log_empty">No diagnostic logs stored yet.</string>
+    <string name="diagnostic_log_exported">Diagnostic log exported.</string>
+    <string name="diagnostic_log_export_failed">Export failed: %1$s</string>
     <string name="mic_sensitivity_title">Microphone sensitivity</string>
     <string name="mic_sensitivity_body">Higher values catch quieter sounds; lower values ignore more room noise. Applies to new nights.</string>
     <string name="mic_sensitivity_value">%1$s dB</string>
