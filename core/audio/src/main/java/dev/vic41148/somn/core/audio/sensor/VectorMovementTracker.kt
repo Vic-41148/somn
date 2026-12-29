@@ -8,16 +8,19 @@ import kotlin.math.sqrt
 data class VectorEpochFeatures(
     val vecRms: Float,
     val deltaThetaMaxDeg: Float,
-    val featureVersion: Int = VectorMovementTracker.FEATURE_VERSION_SHADOW_V1
+    val featureVersion: Int = VectorMovementTracker.FEATURE_VERSION_SHADOW_V2
 )
 
 /**
  * Shadow-mode 3-axis vector movement tracker (4.5 / PILLOW_CALIBRATION_RESEARCH §3, §6.2).
  *
- * Tracks a slow EMA gravity vector `(gx, gy, gz)` to measure residual vector RMS and
- * maximum gravity-vector tilt angle delta per epoch — capturing pure rotations/tilts
- * that scalar `|sqrt(x^2+y^2+z^2) - g|` misses. Runs in shadow mode only; scalar
- * classification stays untouched until field nights are analyzed.
+ * Tracks a fast EMA gravity vector `(gx, gy, gz)` ([VECTOR_TAU_MS] = 2.0 s) to measure
+ * residual vector RMS and maximum gravity-vector tilt angle delta per epoch — capturing
+ * pure rotations/tilts that scalar `|sqrt(x^2+y^2+z^2) - g|` misses. Uses its own 2 s
+ * time constant instead of `GravityBaseline.TAU_MS` (120 s) so a permanent mattress tilt
+ * settles promptly instead of smearing an exponential tail across 6+ minutes of still
+ * epochs (`featureVersion = 2`). Runs in shadow mode only; scalar classification stays
+ * untouched until field nights are analyzed.
  */
 class VectorMovementTracker {
 
@@ -85,7 +88,7 @@ class VectorMovementTracker {
             } else {
                 val dtMs = ((timestampNanos - lastTimestampNanos) / 1_000_000L)
                     .coerceIn(1L, GravityBaseline.MAX_DT_MS)
-                val alpha = (1.0 - exp(-dtMs.toDouble() / GravityBaseline.TAU_MS)).toFloat()
+                val alpha = (1.0 - exp(-dtMs.toDouble() / VECTOR_TAU_MS)).toFloat()
                 gx += alpha * (x - gx)
                 gy += alpha * (y - gy)
                 gz += alpha * (z - gz)
@@ -113,7 +116,7 @@ class VectorMovementTracker {
         return VectorEpochFeatures(
             vecRms = vecRms,
             deltaThetaMaxDeg = deltaTheta,
-            featureVersion = FEATURE_VERSION_SHADOW_V1
+            featureVersion = FEATURE_VERSION_SHADOW_V2
         )
     }
 
@@ -135,9 +138,13 @@ class VectorMovementTracker {
 
     companion object {
         const val FEATURE_VERSION_SHADOW_V1 = 1
+        const val FEATURE_VERSION_SHADOW_V2 = 2
 
-        /** Gravity EMA warmup: shadow features stay null until the baseline settles (F-8). */
-        const val WARMUP_MS = 180_000L
+        /** Fast 2s gravity-vector EMA (~0.08 Hz HPF) avoids multi-minute post-tilt smear. */
+        const val VECTOR_TAU_MS = 2_000.0
+
+        /** Gravity EMA warmup (15 * tau): shadow features stay null until initial settle (F-8). */
+        const val WARMUP_MS = 30_000L
 
         private const val EPS = 1e-9
     }
