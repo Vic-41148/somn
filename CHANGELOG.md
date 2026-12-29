@@ -5,6 +5,15 @@ Release for every `v*` tag using the section of this file whose header contains
 the tag — keep section headers unique and tag-containing (for example
 `## Somn v0.2.3 — ...`).
 
+## Unreleased
+
+- **An alarm set for the skipped spring-forward hour now rings after the jump.** A 02:30 alarm used to fire at 01:30 on the spring-forward Sunday; it now fires shifted forward out of the gap, and fall-back alarms fire at the first time the wall clock shows the set time without re-ringing in the repeated hour. Next-trigger computation now takes an explicit time zone.
+- **NAS connection fields can no longer smuggle a different address.** Hosts with a scheme, userinfo, query/fragment or path separators, whitespace or control characters, a port packed into the host field, malformed names or IPv4 octets past 255, ports outside 1–65535, and base or remote paths with traversal segments are now refused before any URL is built. IPv6 literals, LAN addresses, and plain hostnames keep working.
+- **CSV and clip export confirmations are localized.** The "CSV saved" / "Clip saved" toasts now come from string resources instead of hardcoded English.
+- **The app-lock credential screen cannot be captured while locked.** The locked screen that launches the biometric/device-credential prompt is now marked secure, so screenshots and the app-switcher thumbnail stay blank until unlock; the protection clears again for normal content afterwards.
+- **The retired demo seeder fails fast instead of wiping the app first.** `seed-somn-demo.sh` can no longer edit the SQLCipher-encrypted database from the host, so it now exits immediately with a pointer to `scripts/seed-debug.sh` (the in-app seeder) instead of uninstalling the app and failing mid-run. Its fabricated profile variants have no equivalent in the in-app seeder yet.
+- **Internal only:** DST transition regression tests cover overnight metrics on 23h and 25h nights, wake-day bucketing, and sleep-chart projection across both transitions in America/New_York and Europe/Berlin (no user-facing change).
+
 ## Somn v0.2.7 — Real-night audit fixes — 2026-12-29
 
 - **A barely-moving phone no longer reports fake 100% Light sleep.** When the night's movement is flat at the sensor floor, stages are now shown as not estimated (duration, debt and readiness still count the night as sleep) instead of a confident all-Light result, and such nights leave the Deep/REM averages. Session Detail and Home say so plainly, with a Signal Quality note when breathing could not be measured either.

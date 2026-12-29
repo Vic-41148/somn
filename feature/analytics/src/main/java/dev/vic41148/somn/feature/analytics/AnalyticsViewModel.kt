@@ -374,7 +374,7 @@ class AnalyticsViewModel @Inject constructor(
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                 android.widget.Toast.makeText(
                     context,
-                    if (ok) "CSV saved" else "Could not save CSV",
+                    context.getString(if (ok) R.string.csv_saved else R.string.csv_save_failed),
                     android.widget.Toast.LENGTH_SHORT
                 ).show()
             }
@@ -407,7 +407,7 @@ class AnalyticsViewModel @Inject constructor(
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                 android.widget.Toast.makeText(
                     context,
-                    if (ok) "Clip saved" else "Could not save clip",
+                    context.getString(if (ok) R.string.clip_saved else R.string.clip_save_failed),
                     android.widget.Toast.LENGTH_SHORT
                 ).show()
             }

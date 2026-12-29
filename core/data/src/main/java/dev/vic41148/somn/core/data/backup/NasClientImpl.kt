@@ -52,6 +52,7 @@ class NasClientImpl @Inject constructor(
          * plain HTTP and sent its Basic-auth header in the clear.
          */
         internal fun buildBaseUrl(config: NasConfig): String {
+            validateConfig(config)
             val scheme = if (config.useHttps) "https" else "http"
             val defaultPort = if (config.useHttps) 443 else 80
             val portSuffix = if (config.port == defaultPort) "" else ":${config.port}"
@@ -66,9 +67,101 @@ class NasClientImpl @Inject constructor(
         }
 
         internal fun buildTargetUrl(config: NasConfig, remotePath: String): String {
+            validatePath(remotePath, "Remote path")
             val base = buildBaseUrl(config).trimEnd('/')
             val encodedRemote = pathSegments(remotePath).joinToString("/", transform = ::encodePathSegment)
             return if (encodedRemote.isEmpty()) base else "$base/$encodedRemote"
+        }
+
+        /**
+         * Rejects a [NasConfig] whose host, port, or base path could change the
+         * meaning of the built URL: blank/whitespace/control hosts, an embedded
+         * scheme, userinfo (`@`), query/fragment (`?`/`#`), path (`/`/`\`)
+         * injection in the host field, a `host:port` smuggled into the host, or
+         * a port outside 1..65535. IPv6 literals (bracketed or not), LAN IPv4,
+         * and plain hostnames keep working. Messages never echo the host or
+         * path back, matching [logWebDavFailure]'s no-URL-in-logs rule.
+         */
+        internal fun validateConfig(config: NasConfig) {
+            require(config.port in 1..65535) { "NAS port must be in 1..65535" }
+            validateHost(config.host)
+            validatePath(config.path, "NAS path")
+        }
+
+        private fun validateHost(host: String) {
+            require(host.isNotBlank()) { "NAS host must not be blank" }
+            require(host.none { it.isWhitespace() || it.isISOControl() }) {
+                "NAS host must not contain whitespace or control characters"
+            }
+            require(!host.contains("://")) { "NAS host must not contain a scheme" }
+            require(!host.contains('@')) { "NAS host must not contain userinfo" }
+            require(!host.contains('?') && !host.contains('#')) {
+                "NAS host must not contain a query or fragment"
+            }
+            require(!host.contains('/') && !host.contains('\\')) {
+                "NAS host must not contain a path separator"
+            }
+            if (host.startsWith("[") || host.endsWith("]")) {
+                require(host.startsWith("[") && host.endsWith("]") && host.length > 2) {
+                    "Bracketed NAS host must be a bracketed IPv6 literal"
+                }
+                validateIpv6Literal(host.substring(1, host.length - 1))
+                return
+            }
+            if (host.contains(':')) {
+                // Two or more colons can only be an IPv6 literal here; a single
+                // colon is a smuggled host:port (or scheme) and is refused in
+                // validateIpv6Literal's character check as well.
+                require(host.count { it == ':' } >= 2) {
+                    "NAS host must not contain a port; use the port field"
+                }
+                validateIpv6Literal(host)
+                return
+            }
+            validateDnsOrIpv4Host(host)
+        }
+
+        private fun validateIpv6Literal(literal: String) {
+            val address = literal.substringBefore('%')
+            val zoneId = literal.substringAfter('%', "")
+            require(literal.count { it == '%' } <= 1) { "Invalid IPv6 zone identifier" }
+            require(!literal.contains('%') || zoneId.isNotEmpty()) { "Invalid IPv6 zone identifier" }
+            require(zoneId.isEmpty() || zoneId.all { it.isLetterOrDigit() || it == '.' || it == '_' || it == '-' }) {
+                "Invalid IPv6 zone identifier"
+            }
+            require(':' in address) { "Bracketed NAS host must be an IPv6 literal" }
+            require(address.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }) {
+                "Invalid IPv6 NAS host"
+            }
+        }
+
+        private fun validateDnsOrIpv4Host(host: String) {
+            require(host.length <= 253) { "NAS host is too long" }
+            // One trailing dot is a legal FQDN root marker; anything else empty
+            // (leading dot, double dot, doubled trailing dot) is not a host.
+            val labels = host.removeSuffix(".").split('.')
+            require(labels.all { it.isNotEmpty() }) { "Invalid NAS host" }
+            require(labels.all { label ->
+                label.length in 1..63 &&
+                    label.all { it.isLetterOrDigit() || it == '-' || it == '_' } &&
+                    !label.startsWith("-") && !label.endsWith("-")
+            }) { "Invalid NAS host" }
+            // An all-numeric four-label host is meant as IPv4: refuse octets
+            // past 255 instead of handing URL a host nothing can resolve.
+            if (labels.size == 4 && labels.all { it.all(Char::isDigit) }) {
+                require(labels.all { (it.toIntOrNull() ?: 256) in 0..255 }) { "Invalid IPv4 NAS host" }
+            }
+        }
+
+        private fun validatePath(path: String, label: String) {
+            require(path.none { it.code < 0x20 || it.code == 0x7F }) {
+                "$label must not contain control characters"
+            }
+            require(!path.contains('\\')) { "$label must not contain a backslash" }
+            require(path.split('/').none { segment ->
+                val decoded = segment.replace(Regex("(?i)%2e"), ".")
+                segment == ".." || segment == "." || decoded == ".." || decoded == "."
+            }) { "$label must not contain traversal segments" }
         }
 
         private fun pathSegments(path: String): List<String> =

@@ -30,6 +30,7 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import dev.vic41148.somn.app.R
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
+import dev.vic41148.somn.core.ui.components.SecureScreen
 import dev.vic41148.somn.feature.alarm.service.AlarmService
 import dev.vic41148.somn.feature.alarm.ui.AlarmFiringScreen
 
@@ -154,6 +155,12 @@ fun AppLockGate(
     }
 
     val fragmentActivity = activity ?: return
+    // Only the LOCKED path reaches here (every other state returned above), so
+    // the window stays FLAG_SECURE exactly while the credential prompt is up
+    // and this screen is in the app-switcher thumbnail. On unlock the state
+    // flips to OPEN, this branch leaves composition, and SecureScreen's
+    // DisposableEffect clears the flag again for normal content.
+    SecureScreen(enabled = true)
     var error by remember { mutableStateOf<String?>(null) }
     val executor = remember(fragmentActivity) { ContextCompat.getMainExecutor(fragmentActivity) }
     val prompt = remember(fragmentActivity) {

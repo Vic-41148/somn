@@ -262,4 +262,8 @@
     <string name="no_tags_yet">No tags yet. They appear here after your first tagged night.</string>
     <string name="recording_play_failed">Could not play this recording.</string>
     <string name="recording_file_missing">Recording file is missing.</string>
+    <string name="csv_saved">CSV saved</string>
+    <string name="csv_save_failed">Could not save CSV</string>
+    <string name="clip_saved">Clip saved</string>
+    <string name="clip_save_failed">Could not save clip</string>
 </resources>

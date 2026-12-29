@@ -2,6 +2,7 @@ package dev.vic41148.somn.core.data.backup
 
 import com.google.common.truth.Truth.assertThat
 import dev.vic41148.somn.core.domain.model.NasConfig
+import org.junit.Assert.fail
 import org.junit.Test
 
 /**
@@ -81,5 +82,116 @@ class NasBaseUrlTest {
             .isEqualTo("https://nas.local/my%20backups/somn/db/snap%201.db.enc")
         assertThat(NasClientImpl.buildTargetUrl(config(port = 443, useHttps = true, path = "/"), "db/snap.enc"))
             .isEqualTo("https://nas.local/db/snap.enc")
+    }
+
+    // -- E1 validation hardening -------------------------------------------
+
+    private fun assertInvalid(block: () -> Unit) {
+        try {
+            block()
+            fail("expected IllegalArgumentException")
+        } catch (_: IllegalArgumentException) {
+            // Expected: validation refused the config before any URL was built.
+        }
+    }
+
+    @Test
+    fun `lan ipv4 handles and single label hosts stay valid`() {
+        assertThat(NasClientImpl.buildBaseUrl(config(port = 5005, useHttps = true, host = "192.168.1.20")))
+            .isEqualTo("https://192.168.1.20:5005/somn")
+        assertThat(NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "nas")))
+            .isEqualTo("https://nas/somn")
+        assertThat(NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "nas.local.")))
+            .isEqualTo("https://nas.local./somn")
+        assertThat(NasClientImpl.buildBaseUrl(config(port = 1, useHttps = true)))
+            .isEqualTo("https://nas.local:1/somn")
+        assertThat(NasClientImpl.buildBaseUrl(config(port = 65535, useHttps = true)))
+            .isEqualTo("https://nas.local:65535/somn")
+        NasClientImpl.validateConfig(config(port = 443, useHttps = true, host = "[fe80::1%25en0]"))
+    }
+
+    @Test
+    fun `blank and whitespace or control bearing hosts are rejected`() {
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "   ")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = " nas.local")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "nas.local ")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "nas .local")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "nas\tlocal")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "nas\u0001local")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "nas\u0000local")) }
+    }
+
+    @Test
+    fun `scheme userinfo query fragment and path injection in the host are rejected`() {
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "https://nas.local")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "http://nas.local")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "user@nas.local")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "user:pass@nas.local")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "nas.local?admin=true")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "nas.local#frag")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "nas.local/somn")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "/nas.local")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "nas\\local")) }
+    }
+
+    @Test
+    fun `smuggled ports and malformed bracketed hosts are rejected`() {
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "nas.local:8443")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "[nas.local:8443]")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "[nas.local]")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "[::1")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "::1]")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "[]")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "gg::1")) }
+    }
+
+    @Test
+    fun `malformed dns names and ipv4 octets past 255 are rejected`() {
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = ".nas.local")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "nas..local")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "nas.local..")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "-nas.local")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "nas-.local")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "999.1.1.1")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, host = "192.168.1.256")) }
+        assertInvalid {
+            NasClientImpl.buildBaseUrl(
+                config(port = 443, useHttps = true, host = "a".repeat(64) + ".local")
+            )
+        }
+    }
+
+    @Test
+    fun `ports outside 1 to 65535 are rejected`() {
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 0, useHttps = true)) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = -1, useHttps = true)) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 65536, useHttps = true)) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 70000, useHttps = true)) }
+        assertInvalid { NasClientImpl.validateConfig(NasConfig(host = "nas.local", path = "somn", port = 0)) }
+    }
+
+    @Test
+    fun `traversal and control characters in base and remote paths are rejected`() {
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, path = "../somn")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, path = "somn/../etc")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, path = "..")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, path = "somn/./backups")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, path = "somn/%2e%2e/etc")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, path = "somn/%2E./etc")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, path = "somn\u0000backups")) }
+        assertInvalid { NasClientImpl.buildBaseUrl(config(port = 443, useHttps = true, path = "somn\nbackups")) }
+        assertInvalid {
+            NasClientImpl.buildTargetUrl(config(port = 443, useHttps = true), "db/../../escape.enc")
+        }
+        assertInvalid {
+            NasClientImpl.buildTargetUrl(config(port = 443, useHttps = true), "../escape.enc")
+        }
+        assertInvalid {
+            NasClientImpl.buildTargetUrl(config(port = 443, useHttps = true), "db/%2e%2e/escape.enc")
+        }
+        assertInvalid {
+            NasClientImpl.buildTargetUrl(config(port = 443, useHttps = true), "db/escape\u0000.enc")
+        }
     }
 }

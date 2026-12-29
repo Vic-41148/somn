@@ -13,17 +13,18 @@ import java.io.File
  */
 class AppLockGateWiringTest {
 
-    private fun mainActivitySource(): String {
+    private fun mainActivitySource(): String = sourceUnder(
+        "app/src/main/java/dev/vic41148/somn/app/MainActivity.kt"
+    )
+
+    private fun sourceUnder(relativePath: String): String {
         var dir: File? = File(System.getProperty("user.dir"))
         while (dir != null) {
-            val candidate = File(
-                dir,
-                "app/src/main/java/dev/vic41148/somn/app/MainActivity.kt"
-            )
+            val candidate = File(dir, relativePath)
             if (candidate.exists()) return candidate.readText()
             dir = dir.parentFile
         }
-        fail("MainActivity.kt not found walking up from ${System.getProperty("user.dir")}")
+        fail("$relativePath not found walking up from ${System.getProperty("user.dir")}")
         error("unreachable")
     }
 
@@ -59,6 +60,41 @@ class AppLockGateWiringTest {
             "RestorePrompt must compose inside AppLockGate content (found at $promptAt, " +
                 "gate lambda spans $lambdaOpen..$lambdaClose)",
             promptAt in (lambdaOpen + 1) until lambdaClose
+        )
+    }
+
+    /**
+     * E1: the locked/PIN-entry surface must be FLAG_SECURE. There is no PIN
+     * entry field anywhere in feature/settings (standalone and store only
+     * toggle the lock after a canAuthenticate check): the actual credential
+     * entry is the system prompt launched from AppLockGate's LOCKED path, so
+     * SecureScreen belongs there. It must sit after the state `when` (every
+     * non-locked state returns inside it), and SecureScreen's DisposableEffect
+     * must clear the flag on dispose so normal content is not left secured.
+     */
+    @Test
+    fun lockedScreenIsSecureAndFlagClearsOnDispose() {
+        val gate = sourceUnder(
+            "app/src/main/java/dev/vic41148/somn/app/lock/AppLockGate.kt"
+        )
+        val secureAt = gate.indexOf("SecureScreen(enabled = true)")
+        assertTrue("AppLockGate must secure the locked screen", secureAt >= 0)
+        val lockedBranchAt = gate.indexOf("AppLockState.LOCKED -> Unit")
+        assertTrue("locked branch not found", lockedBranchAt >= 0)
+        assertTrue(
+            "SecureScreen must only run on the locked path (after the state when)",
+            secureAt > lockedBranchAt
+        )
+        val promptAt = gate.indexOf("BiometricPrompt(", secureAt)
+        assertTrue("credential prompt must be created after securing", promptAt > secureAt)
+
+        val secureScreen = sourceUnder(
+            "core/ui/src/main/java/dev/vic41148/somn/core/ui/components/SecureScreen.kt"
+        )
+        assertTrue(
+            "SecureScreen must clear FLAG_SECURE on dispose so the flag cannot leak",
+            secureScreen.contains("onDispose") &&
+                secureScreen.contains("clearFlags(WindowManager.LayoutParams.FLAG_SECURE)")
         )
     }
 }
