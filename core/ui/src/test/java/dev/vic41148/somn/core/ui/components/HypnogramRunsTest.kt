@@ -1,6 +1,9 @@
 package dev.vic41148.somn.core.ui.components
 
+import dev.vic41148.somn.core.domain.model.AudioEvent
+import dev.vic41148.somn.core.domain.model.AudioEventType
 import dev.vic41148.somn.core.domain.model.SleepStage
+import dev.vic41148.somn.core.ui.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -82,5 +85,57 @@ class HypnogramRunsTest {
 
         assertTrue(visibleStageRuns(runs, epochSeconds = 30).isEmpty())
         assertTrue(stageRunTotalsMinutes(runs, epochSeconds = 30).isEmpty())
+    }
+
+    @Test
+    fun `shortLabelRes returns compact single-word stage labels`() {
+        assertEquals(R.string.stage_awake, SleepStage.AWAKE.shortLabelRes())
+        assertEquals(R.string.stage_short_rem, SleepStage.REM.shortLabelRes())
+        assertEquals(R.string.stage_short_light, SleepStage.LIGHT.shortLabelRes())
+        assertEquals(R.string.stage_short_deep, SleepStage.DEEP.shortLabelRes())
+        assertEquals(R.string.stage_unknown, SleepStage.UNKNOWN.shortLabelRes())
+    }
+
+    @Test
+    fun `hypnogramAudioLegendCategories groups and orders categories canonically`() {
+        fun ev(type: AudioEventType) = AudioEvent(
+            id = 1L,
+            sessionId = 1L,
+            timestampMillis = 1_700_000_000_000L,
+            durationSeconds = 2,
+            type = type,
+            intensityDecibels = 50
+        )
+
+        assertEquals(emptyList<HypnogramAudioCategory>(), hypnogramAudioLegendCategories(emptyList()))
+        assertEquals(
+            listOf(HypnogramAudioCategory.TALK),
+            hypnogramAudioLegendCategories(listOf(ev(AudioEventType.TALK)))
+        )
+        assertEquals(
+            listOf(HypnogramAudioCategory.COUGH),
+            hypnogramAudioLegendCategories(listOf(ev(AudioEventType.SNEEZE)))
+        )
+        assertEquals(
+            listOf(HypnogramAudioCategory.OTHER),
+            hypnogramAudioLegendCategories(listOf(ev(AudioEventType.AMBIENT), ev(AudioEventType.MOVEMENT)))
+        )
+        assertEquals(
+            listOf(
+                HypnogramAudioCategory.SNORE,
+                HypnogramAudioCategory.TALK,
+                HypnogramAudioCategory.COUGH,
+                HypnogramAudioCategory.OTHER
+            ),
+            hypnogramAudioLegendCategories(
+                listOf(
+                    ev(AudioEventType.AMBIENT),
+                    ev(AudioEventType.SNEEZE),
+                    ev(AudioEventType.TALK),
+                    ev(AudioEventType.SNORE),
+                    ev(AudioEventType.COUGH)
+                )
+            )
+        )
     }
 }
