@@ -122,18 +122,21 @@ class HomeCardTogglesTest {
             assertThat(preferences.showHomeSleepDebt.first()).isTrue()
             assertThat(preferences.showHomeWindDown.first()).isTrue()
             assertThat(preferences.showHomeSmartAlarm.first()).isTrue()
+            assertThat(preferences.showHomeDiary.first()).isTrue()
         }
 
         viewModel.updateShowHomeWeeklyRhythm(false)
         viewModel.updateShowHomeSleepDebt(false)
         viewModel.updateShowHomeWindDown(false)
         viewModel.updateShowHomeSmartAlarm(false)
+        viewModel.updateShowHomeDiary(false)
         assertThat(
             pumpUntil(5_000) {
                 !viewModel.settings.value.showHomeWeeklyRhythm &&
                     !viewModel.settings.value.showHomeSleepDebt &&
                     !viewModel.settings.value.showHomeWindDown &&
-                    !viewModel.settings.value.showHomeSmartAlarm
+                    !viewModel.settings.value.showHomeSmartAlarm &&
+                    !viewModel.settings.value.showHomeDiary
             }
         ).isTrue()
 
@@ -142,6 +145,7 @@ class HomeCardTogglesTest {
             assertThat(preferences.showHomeSleepDebt.first()).isFalse()
             assertThat(preferences.showHomeWindDown.first()).isFalse()
             assertThat(preferences.showHomeSmartAlarm.first()).isFalse()
+            assertThat(preferences.showHomeDiary.first()).isFalse()
         }
 
         viewModel.updateShowHomeSleepDebt(true)
@@ -151,6 +155,7 @@ class HomeCardTogglesTest {
         assertThat(viewModel.settings.value.showHomeWeeklyRhythm).isFalse()
         assertThat(viewModel.settings.value.showHomeWindDown).isFalse()
         assertThat(viewModel.settings.value.showHomeSmartAlarm).isFalse()
+        assertThat(viewModel.settings.value.showHomeDiary).isFalse()
     }
 
     @Test

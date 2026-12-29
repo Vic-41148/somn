@@ -127,6 +127,7 @@ class SomnPreferencesRepository @Inject constructor(
         val SHOW_HOME_SLEEP_DEBT = booleanPreferencesKey("show_home_sleep_debt")
         val SHOW_HOME_WIND_DOWN = booleanPreferencesKey("show_home_wind_down")
         val SHOW_HOME_SMART_ALARM = booleanPreferencesKey("show_home_smart_alarm")
+        val SHOW_HOME_DIARY = booleanPreferencesKey("show_home_diary")
         /** R2 Rest Mode start timestamp. Absent = off, sick nights on/after this leave baselines. */
         val REST_MODE_SINCE = longPreferencesKey("rest_mode_since")
         /** Spec §6.6: hides every streak, score ring and badge, raw stage/duration data stays. */
@@ -441,6 +442,14 @@ class SomnPreferencesRepository @Inject constructor(
 
     suspend fun updateShowHomeSmartAlarm(enabled: Boolean) {
         context.dataStore.edit { it[PreferencesKeys.SHOW_HOME_SMART_ALARM] = enabled }
+    }
+
+    /** Home Diary Mode card visibility, on by default (#210). */
+    val showHomeDiary: Flow<Boolean> =
+        observeBoolPreference(PreferencesKeys.SHOW_HOME_DIARY)
+
+    suspend fun updateShowHomeDiary(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.SHOW_HOME_DIARY] = enabled }
     }
 
     /** 3.10: minimum movement magnitude (0.00..0.20 m/s^2) required to wake early. */

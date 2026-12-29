@@ -149,6 +149,8 @@ class SleepTrackingViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     val showHomeSmartAlarm: StateFlow<Boolean> = preferencesRepository.showHomeSmartAlarm
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    val showHomeDiary: StateFlow<Boolean> = preferencesRepository.showHomeDiary
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
     /** Compact hypnogram + audio count for the Home Last Night card (#210). */
     @OptIn(ExperimentalCoroutinesApi::class)

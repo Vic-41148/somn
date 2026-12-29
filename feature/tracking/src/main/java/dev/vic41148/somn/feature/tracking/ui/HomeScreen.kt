@@ -172,6 +172,7 @@ fun HomeScreen(
     val showHomeSleepDebt by viewModel.showHomeSleepDebt.collectAsState()
     val showHomeWindDown by viewModel.showHomeWindDown.collectAsState()
     val showHomeSmartAlarm by viewModel.showHomeSmartAlarm.collectAsState()
+    val showHomeDiary by viewModel.showHomeDiary.collectAsState()
     /** Spec §5 Smart Alarm card. */
     val alarms by viewModel.alarms.collectAsState()
     // Morning verdict, the same inputs as the History header plus vitals, so numbers agree.
@@ -719,10 +720,11 @@ fun HomeScreen(
         }
 
         // Diary mode (4.8): tapped block + morning form, no sensors. Shown only
-        // while sensor tracking is idle so a night is never logged twice.
-        if (trackingState == TrackingState.IDLE) {
-            val diaryStart by viewModel.diaryStartMillis.collectAsState()
-            val diaryPendingStop by viewModel.diaryPendingStopMillis.collectAsState()
+        // while sensor tracking is idle so a night is never logged twice. Stay visible
+        // while an entry is open or waiting for save even if the card toggle is off.
+        val diaryStart by viewModel.diaryStartMillis.collectAsState()
+        val diaryPendingStop by viewModel.diaryPendingStopMillis.collectAsState()
+        if (trackingState == TrackingState.IDLE && (showHomeDiary || diaryStart != null || diaryPendingStop != null)) {
             Spacer(modifier = Modifier.height(16.dp))
             SleepCard(title = stringResource(R.string.diary_title)) {
                 Column(modifier = Modifier.padding(16.dp)) {

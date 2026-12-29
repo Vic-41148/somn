@@ -181,7 +181,7 @@ fun SettingsScreen(
     val showCycle = settingMatches("Cycle & hormones", "cycle", "hormone", "menopause", "period", "check-in", "symptom")
     val showHaptics = settingMatches("Haptics", "haptic", "vibration", "vibrate", "feedback", "intensity", "tap")
     val showAbout = settingMatches("About", "about", "app lock", "lock", "biometric", "PIN", "license", "open source", "version")
-    val showAppearance = settingMatches("Appearance", "appearance", "theme", "dark", "light", "wallpaper", "dynamic color", "morning ready", "weekly rhythm", "sleep debt", "wind down", "smart alarm", "ритм недели", "дефицит сна", "подготовка ко сну", "умный будильник", "language", "english", "russian", "русский", "dock", "bubble", "navigation", "nav bar", "glide", "док", "пузырь", "навигация", "time format", "time", "clock", "format", "12-hour", "24-hour", "12h", "24h", "время", "формат")
+    val showAppearance = settingMatches("Appearance", "appearance", "theme", "dark", "light", "wallpaper", "dynamic color", "morning ready", "weekly rhythm", "sleep debt", "wind down", "smart alarm", "diary", "diary mode", "ритм недели", "дефицит сна", "подготовка ко сну", "умный будильник", "language", "english", "russian", "русский", "dock", "bubble", "navigation", "nav bar", "glide", "док", "пузырь", "навигация", "time format", "time", "clock", "format", "12-hour", "24-hour", "12h", "24h", "время", "формат")
     val showWakeVerify = settingMatches("Wake-Up Verification", "wake", "verification", "awake", "confirm", "alarm")
     val showSmartWake = settingMatches("Smart Wake Sensitivity", "smart wake", "sensitivity", "shake", "movement", "early wake", "gently", "умный будильник", "чувствительность")
     val showSnore = settingMatches("Anti-Snore Nudge", "snore", "snoring", "nudge", "vibrate")
@@ -637,6 +637,7 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
                     val offsetInt = settings.micSensitivityOffsetDb.toInt().coerceIn(-6, 6)
                     SliderWithValueLabel(
                         value = offsetInt.toFloat(),
@@ -968,6 +969,11 @@ fun SettingsScreen(
                         title = stringResource(dev.vic41148.somn.feature.settings.R.string.home_card_smart_alarm),
                         checked = settings.showHomeSmartAlarm,
                         onCheckedChange = { viewModel.updateShowHomeSmartAlarm(it) }
+                    )
+                    SettingToggle(
+                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.home_card_diary),
+                        checked = settings.showHomeDiary,
+                        onCheckedChange = { viewModel.updateShowHomeDiary(it) }
                     )
                     SettingToggle(
                         title = stringResource(dev.vic41148.somn.feature.settings.R.string.dock_bubble_on_press),
@@ -1640,7 +1646,6 @@ private fun SliderWithValueLabel(
 
     var stripWidthPx by remember { mutableIntStateOf(0) }
     var labelWidthPx by remember { mutableIntStateOf(0) }
-    var labelHeightPx by remember { mutableIntStateOf(0) }
 
     val haptics = LocalHaptics.current
     var lastHapticTickValue by remember { mutableFloatStateOf(value) }
@@ -1650,8 +1655,9 @@ private fun SliderWithValueLabel(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(24.dp)
-                .onSizeChanged { stripWidthPx = it.width }
+                .heightIn(min = 24.dp)
+                .onSizeChanged { stripWidthPx = it.width },
+            contentAlignment = Alignment.BottomStart
         ) {
             Text(
                 text = valueLabel,
@@ -1660,13 +1666,12 @@ private fun SliderWithValueLabel(
                 modifier = Modifier
                     .onSizeChanged {
                         labelWidthPx = it.width
-                        labelHeightPx = it.height
                     }
                     .offset {
                         val travelPx = stripWidthPx - 2f * thumbRadius
                         val x = (thumbRadius + fraction * travelPx - labelWidthPx / 2f)
                             .coerceIn(0f, (stripWidthPx - labelWidthPx).coerceAtLeast(0).toFloat())
-                        IntOffset(x.roundToInt(), -labelHeightPx / 2)
+                        IntOffset(x.roundToInt(), 0)
                     }
             )
         }

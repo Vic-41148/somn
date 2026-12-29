@@ -343,6 +343,9 @@ class SettingsViewModel @Inject constructor(
         collectInto(preferencesRepository.showHomeSmartAlarm) { state, enabled ->
             state.copy(showHomeSmartAlarm = enabled)
         }
+        collectInto(preferencesRepository.showHomeDiary) { state, enabled ->
+            state.copy(showHomeDiary = enabled)
+        }
         collectInto(preferencesRepository.restModeSince) { state, since ->
             state.copy(restModeSince = since)
         }
@@ -464,6 +467,7 @@ class SettingsViewModel @Inject constructor(
         val showHomeSleepDebt: Boolean = true,
         val showHomeWindDown: Boolean = true,
         val showHomeSmartAlarm: Boolean = true,
+        val showHomeDiary: Boolean = true,
         /** R2: Rest Mode start timestamp, null when off. */
         val restModeSince: Long? = null,
         /** Spec §6.6: hides streaks, score rings and badges, raw data stays. */
@@ -786,6 +790,10 @@ class SettingsViewModel @Inject constructor(
 
     fun updateShowHomeSmartAlarm(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.updateShowHomeSmartAlarm(enabled) }
+    }
+
+    fun updateShowHomeDiary(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateShowHomeDiary(enabled) }
     }
 
     /** R2: entering Rest Mode stamps now, leaving clears the boundary. */

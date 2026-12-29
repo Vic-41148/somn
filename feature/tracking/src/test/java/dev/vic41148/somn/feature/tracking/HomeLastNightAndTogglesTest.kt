@@ -262,11 +262,13 @@ class HomeLastNightAndTogglesTest {
             launch { vm.showHomeWeeklyRhythm.collect {} },
             launch { vm.showHomeSleepDebt.collect {} },
             launch { vm.showHomeWindDown.collect {} },
-            launch { vm.showHomeSmartAlarm.collect {} }
+            launch { vm.showHomeSmartAlarm.collect {} },
+            launch { vm.showHomeDiary.collect {} }
         )
 
         preferences.updateShowHomeWeeklyRhythm(false)
         preferences.updateShowHomeSmartAlarm(false)
+        preferences.updateShowHomeDiary(false)
         repeat(15) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             delay(20)
@@ -276,6 +278,7 @@ class HomeLastNightAndTogglesTest {
         assertThat(vm.showHomeSleepDebt.first()).isTrue()
         assertThat(vm.showHomeWindDown.first()).isTrue()
         assertThat(vm.showHomeSmartAlarm.first()).isFalse()
+        assertThat(vm.showHomeDiary.first()).isFalse()
         jobs.forEach { it.cancel() }
     }
 }
