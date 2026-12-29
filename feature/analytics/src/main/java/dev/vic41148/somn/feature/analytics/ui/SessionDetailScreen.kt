@@ -16,6 +16,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -93,6 +96,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private sealed interface SessionDetailLoadState {
+    data object Loading : SessionDetailLoadState
+    data object Missing : SessionDetailLoadState
+    data class Found(val session: dev.vic41148.somn.core.domain.model.SleepSession) : SessionDetailLoadState
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SessionDetailScreen(
@@ -100,11 +109,58 @@ fun SessionDetailScreen(
     onBack: () -> Unit,
     viewModel: AnalyticsViewModel = hiltViewModel()
 ) {
-    val sessions by viewModel.sessions.collectAsState()
+    val loadState by produceState<SessionDetailLoadState>(
+        initialValue = SessionDetailLoadState.Loading,
+        key1 = sessionId
+    ) {
+        viewModel.observeSession(sessionId).collect { loaded ->
+            value = if (loaded != null) {
+                SessionDetailLoadState.Found(loaded)
+            } else {
+                SessionDetailLoadState.Missing
+            }
+        }
+    }
     androidx.compose.runtime.LaunchedEffect(sessionId) {
         viewModel.ensureDefaultTags()
     }
-    val session = sessions.find { it.id == sessionId } ?: return
+    val session = when (val state = loadState) {
+        is SessionDetailLoadState.Found -> state.session
+        SessionDetailLoadState.Loading, SessionDetailLoadState.Missing -> {
+            val allowSleepDetailScreenshots by viewModel.allowSleepDetailScreenshots.collectAsState()
+            dev.vic41148.somn.core.ui.components.SecureScreen(enabled = !allowSleepDetailScreenshots)
+            Scaffold(
+                topBar = {
+                    TopAppBar(
+                        title = { Text("") },
+                        navigationIcon = {
+                            IconButton(onClick = onBack) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
+                            }
+                        }
+                    )
+                }
+            ) { padding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (state is SessionDetailLoadState.Loading) {
+                        CircularProgressIndicator()
+                    } else {
+                        Text(
+                            text = stringResource(R.string.session_not_found),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            return
+        }
+    }
     
     val audioEvents by viewModel.observeAudioEvents(sessionId).collectAsState(initial = emptyList())
     val epochs by viewModel.observeEpochs(sessionId).collectAsState(initial = emptyList())
@@ -425,6 +481,12 @@ fun SessionDetailScreen(
             if (visibleEvents.isNotEmpty()) {
                 SleepCard(
                     title = stringResource(R.string.audio_timeline),
+                    modifier = if (!timelineExpanded) {
+                        Modifier.clickable { timelineExpanded = true }
+                    } else {
+                        Modifier
+                    },
+                    onHeaderClick = { timelineExpanded = !timelineExpanded },
                     action = {
                         IconButton(onClick = { timelineExpanded = !timelineExpanded }) {
                             Icon(
@@ -763,6 +825,12 @@ private fun SessionTagsCard(sessionId: Long, viewModel: AnalyticsViewModel) {
     var tagsExpanded by remember { mutableStateOf(false) }
     SleepCard(
         title = stringResource(R.string.tags),
+        modifier = if (!tagsExpanded) {
+            Modifier.clickable { tagsExpanded = true }
+        } else {
+            Modifier
+        },
+        onHeaderClick = { tagsExpanded = !tagsExpanded },
         action = {
             IconButton(onClick = { tagsExpanded = !tagsExpanded }) {
                 Icon(

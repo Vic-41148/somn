@@ -31,6 +31,7 @@ import dev.vic41148.somn.core.domain.usecase.refinePhase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -252,7 +253,7 @@ class SleepTrackingViewModel @Inject constructor(
 
     init {
         checkIncompleteSession()
-        loadLastSession()
+        observeLastSession()
     }
 
     /**
@@ -391,25 +392,31 @@ class SleepTrackingViewModel @Inject constructor(
         syncToHealthConnect(partialSession)
     }
 
-    private fun loadLastSession() {
+    private fun observeLastSession() {
         viewModelScope.launch {
             // SESS-04: "last night" should show the last main-sleep session, not a same-day nap.
-            val sessions = sleepRepository.getRecentMainSleepSessions(1)
-            if (sessions.isNotEmpty()) {
-                val session = sessions.first()
-                _lastSession.value = session
-                // Do not overwrite detail state once MorningReviewScreen explicitly loaded a session.
-                if (!detailLoaded) {
-                    if (session.sleepScore > 0) {
-                        val sessionEpochs = sleepRepository.getEpochs(session.id)
-                        _lastScore.value = calculateScore(
-                            session = session,
-                            efficiencyAndStagesEstimated = !efficiencyNotEstimated(sessionEpochs)
-                        )
+            // Observe continuously so deleting or editing a night immediately refreshes Home (#230).
+            sleepRepository.observeMainSleepSessions()
+                .map { it.firstOrNull() }
+                .distinctUntilChanged()
+                .collectLatest { session ->
+                    _lastSession.value = session
+                    // Do not overwrite detail state once MorningReviewScreen explicitly loaded a session.
+                    if (!detailLoaded) {
+                        if (session != null && session.sleepScore > 0) {
+                            val sessionEpochs = sleepRepository.getEpochs(session.id)
+                            _lastScore.value = calculateScore(
+                                session = session,
+                                efficiencyAndStagesEstimated = !efficiencyNotEstimated(sessionEpochs)
+                            )
+                        } else {
+                            _lastScore.value = null
+                        }
+                        _audioEvents.value = session?.let {
+                            sleepRepository.getAudioEvents(it.id)
+                        } ?: emptyList()
                     }
-                    _audioEvents.value = sleepRepository.getAudioEvents(session.id)
                 }
-            }
         }
     }
 
