@@ -34,7 +34,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class BackupRepository @Inject constructor(
+open class BackupRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val preferencesRepository: SomnPreferencesRepository,
     private val database: SleepDatabase,
@@ -557,7 +557,7 @@ class BackupRepository @Inject constructor(
      * database file has been replaced but the in-memory Room instance is stale, so the caller must
      * restart the process, hence [RestoreResult.SuccessRestartRequired] rather than a bare boolean.
      */
-    suspend fun restoreDatabase(
+    open suspend fun restoreDatabase(
         backupUri: Uri,
         passphrase: String? = null,
         safetyCopyDestinationUri: Uri? = null

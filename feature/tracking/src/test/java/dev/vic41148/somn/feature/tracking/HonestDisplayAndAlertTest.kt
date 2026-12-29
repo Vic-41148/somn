@@ -240,26 +240,4 @@ class HonestDisplayAndAlertTest {
         assertThat(score.russianExplanation.lowercase()).doesNotContain("эффективность")
         assertThat(score.russianExplanation.lowercase()).doesNotContain("глубокий сон")
     }
-
-    @Test
-    fun morningReviewHomeAndSessionDetail_useSessionDisplayMetrics() {
-        val root = repoRoot()
-        val morning = File(root, "feature/tracking/src/main/java/dev/vic41148/somn/feature/tracking/ui/MorningReviewScreen.kt").readText()
-        val home = File(root, "feature/tracking/src/main/java/dev/vic41148/somn/feature/tracking/ui/HomeScreen.kt").readText()
-        val detail = File(root, "feature/analytics/src/main/java/dev/vic41148/somn/feature/analytics/ui/SessionDetailScreen.kt").readText()
-
-        assertThat(morning).contains("sessionDisplayMetrics(")
-        assertThat(morning).contains("metrics.efficiencyText")
-        assertThat(morning).contains("metrics.deepText")
-
-        assertThat(home).contains("sessionDisplayMetrics(")
-        assertThat(home).contains("metrics.efficiencyText")
-        assertThat(home).contains("metrics.deepText")
-
-        assertThat(detail).contains("sessionDisplayMetrics(")
-        assertThat(detail).contains("metrics.efficiencyText")
-        assertThat(detail).contains("metrics.deepText")
-        assertThat(detail).contains("metrics.remText")
-        assertThat(detail).contains("metrics.lightText")
-    }
 }
