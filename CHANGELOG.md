@@ -5,6 +5,14 @@ Release for every `v*` tag using the section of this file whose header contains
 the tag — keep section headers unique and tag-containing (for example
 `## Somn v0.2.3 — ...`).
 
+## Unreleased
+
+- **Home updates immediately when a night is deleted, and Session Detail back always works.** Home now observes the latest main-sleep session continuously instead of reading it once at launch, so deleting a night removes it (along with its epochs, score explanation, and sound count) immediately. Session Detail shows a loading or "no longer available" state with a working Back button instead of a blank screen, and tapping back on an empty stack returns safely to Home.
+- **Hypnogram labels stay unclipped and the audio strip has a legend.** The pinned stage-label column uses compact single-word labels sized so "Awake" is no longer cut off to "Awak", and the audio strip below the chart now carries a "Sounds" label and color legend matching the timeline theme colors.
+- **Home greeting, Sleep Debt arrow, sounds wording, and expandable card tap targets.** The Home subtitle now matches the time of day instead of saying "Good night, sleep tight" in the morning, the Sleep Debt icon mirrors the trend direction (improving, stable, worsening, or insufficient data), the Last Night link reads "Sounds heard (N)" instead of "Audio recordings (N)", and the Audio Timeline and Tags cards on Session Detail expand from anywhere on the card.
+- **Settings slider label clearance and Diary Mode Home card toggle.** The floating value callout above Settings sliders (such as `0 dB` on Microphone sensitivity) now sits inside its reserved strip above the track instead of overlapping the description text, and Diary Mode can now be hidden from Appearance Home card toggles (staying visible while an entry is open or waiting to be saved).
+- **Refreshed F-Droid listing metadata and screenshots.** Updated the Fastlane full description and recaptured clean `1080x2400` screenshots.
+
 ## Somn v0.2.8 — Honest numbers — 2026-12-29
 
 - **Unestimated nights no longer display fake 100% efficiency or 0% stages.** On flat-signal tracked nights (and pre-v0.2.7 flat all-Light nights where epochs are loaded), Morning Review, Home, and Session Detail show "—" for efficiency and stage percentages, and the Morning Review legend hides. The Daily widget hides its stage bar and legend instead of drawing an all-awake bar with "Deep 0%, REM 0%", and History shows "—" for unestimated tracked efficiency. Manual, diary, and imported entries (no epochs) keep their existing behavior.
