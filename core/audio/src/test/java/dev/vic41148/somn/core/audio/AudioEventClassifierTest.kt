@@ -268,4 +268,94 @@ class AudioEventClassifierTest {
         assertEquals(0.04f, event.snoreProbability!!, 0.0001f)
         assertEquals("Mechanical fan", event.rawLabel)
     }
+
+    // Mandatory v0.2.9 regression test #6: pins v0.2.7 audio gate constants & excludedFromStats.
+    @Test
+    fun `v027 audio gate constants and low-confidence YAMNet AMBIENT exclusion stay pinned`() {
+        assertEquals(0.30f, AudioEventClassifier.MIN_YAMNET_CONFIDENCE, 0.0f)
+        assertEquals(13.0, AudioEventClassifier.ADAPTIVE_MARGIN_DB, 0.0)
+        assertEquals(36.0, AudioEventClassifier.MIN_SILENT_ROOM_DB, 0.0)
+
+        val rejected = mutableListOf<String>()
+        val c = AudioEventClassifier(
+            yamnetClassifyDetailed = {
+                YamnetInferenceResult(
+                    type = AudioEventType.COUGH,
+                    confidence = 0.17f, // below 0.30f floor
+                    snoreProbability = 0.02f,
+                    rawLabel = "Cough"
+                )
+            },
+            onRejectedEvent = { reason, _, _, _, _ -> rejected += reason }
+        )
+        val burst = toneWithAmp(150.0, 0.5)
+        val emitted = mutableListOf<dev.vic41148.somn.core.domain.model.AudioEvent>()
+        for (i in 0 until 6) {
+            val buf = if (i < 2) burst else quietBuffer()
+            c.processBuffer(buf, sessionId = 1, timestampMillis = i * 1000L)?.let {
+                emitted += it.first
+            }
+        }
+        assertEquals(1, emitted.size)
+        assertEquals(AudioEventType.AMBIENT, emitted.single().type)
+        assertTrue(emitted.single().excludedFromStats)
+        assertEquals(listOf("yamnet_low_conf"), rejected)
+    }
+
+    @Test
+    fun `resetStreamingState drops open episode buffer without discarding ambient floor`() {
+        val fan = toneWithAmp(120.0, 0.024) // ~55 dB
+        val loud = toneWithAmp(150.0, 0.5)
+        val floor = AdaptiveNoiseFloor()
+        val c = AudioEventClassifier(noiseFloor = floor)
+        for (sec in 0 until 20) {
+            c.processBuffer(fan, sessionId = 1, timestampMillis = sec * 1000L)
+        }
+        assertTrue(floor.isReady)
+        // Start an episode then simulate a capture drop -> resetStreamingState().
+        c.processBuffer(loud, sessionId = 1, timestampMillis = 20_000L)
+        c.resetStreamingState()
+        assertTrue("Ambient floor must remain ready across streaming reset", floor.isReady)
+        // Subsequent quiet buffers must NOT emit the aborted episode.
+        for (sec in 21 until 27) {
+            assertEquals(null, c.processBuffer(quietBuffer(), sessionId = 1, timestampMillis = sec * 1000L))
+        }
+    }
+
+    @Test
+    fun `below-floor burst fires rejected callback instead of emitting`() {
+        val rejected = mutableListOf<String>()
+        val c = AudioEventClassifier(
+            onRejectedEvent = { reason, _, _, _, _ -> rejected += reason }
+        )
+        val whisper = toneWithAmp(180.0, 0.01) // ~47 dB > 45 dB open, < 50 dB fallback emit
+        for (sec in 0 until 6) {
+            val buf = if (sec < 2) whisper else quietBuffer()
+            assertEquals(null, c.processBuffer(buf, sessionId = 1, timestampMillis = sec * 1000L))
+        }
+        assertTrue("Expected below_floor rejection, got $rejected", "below_floor" in rejected)
+    }
+
+    // Item 1.6 (#112) replay baseline check: periodic 1s snores with 5s quiet gaps split
+    // into 4 events under QUIET_BUFFERS_TO_CLOSE=4, while keeping a distinct talk/cough
+    // burst 6s later strictly separate (longer close delay would over-merge unrelated events).
+    @Test
+    fun `snore close-delay replay baseline separates distinct talk burst after 6s gap`() {
+        val snore = toneWithAmp(150.0, 0.5)
+        val talk = toneWithAmp(1800.0, 0.5)
+        val c = AudioEventClassifier()
+        val emitted = mutableListOf<AudioEventType>()
+        // 1s snore, 5s quiet (4 buffers close it at sec=5), then 1s talk at sec=6, 4s quiet.
+        for (sec in 0 until 14) {
+            val buf = when (sec) {
+                0 -> snore
+                7 -> talk
+                else -> quietBuffer()
+            }
+            c.processBuffer(buf, sessionId = 1, timestampMillis = sec * 1000L)?.let {
+                emitted += it.first.type
+            }
+        }
+        assertEquals(listOf(AudioEventType.SNORE, AudioEventType.TALK), emitted)
+    }
 }
