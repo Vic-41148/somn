@@ -15,7 +15,7 @@ import dev.vic41148.somn.core.domain.usecase.ManualSessionUseCase
 import dev.vic41148.somn.core.domain.usecase.ReportSummary
 import dev.vic41148.somn.core.domain.usecase.WeeklyConsistency
 import dev.vic41148.somn.core.domain.usecase.computeConsistency
-import dev.vic41148.somn.core.domain.usecase.efficiencyNotEstimated
+import dev.vic41148.somn.core.domain.usecase.scoreIncludesEfficiencyAndStages
 import dev.vic41148.somn.core.domain.usecase.mainSleepByWakeDay
 import dev.vic41148.somn.core.domain.usecase.spentDatesForMonth
 import dev.vic41148.somn.core.domain.usecase.spentDatesToCsv
@@ -348,7 +348,7 @@ class AnalyticsViewModel @Inject constructor(
             val updatedScore = calculateSleepScoreUseCase.scoreForSession(
                 session = edited.session,
                 profile = profile,
-                efficiencyAndStagesEstimated = !efficiencyNotEstimated(edited.keptEpochs),
+                efficiencyAndStagesEstimated = scoreIncludesEfficiencyAndStages(edited.session, edited.keptEpochs),
                 cyclePhase = cyclePhase
             )
             val finalSession = edited.session.copy(sleepScore = updatedScore)

@@ -9,6 +9,7 @@ import dev.vic41148.somn.core.domain.model.SessionType
 import dev.vic41148.somn.core.domain.model.TimeFormatPreference
 import dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase
 import dev.vic41148.somn.core.domain.usecase.ManualSessionUseCase
+import dev.vic41148.somn.core.domain.usecase.scoreIncludesEfficiencyAndStages
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -62,7 +63,7 @@ class ManualSessionViewModel @Inject constructor(
                 val score = calculateSleepScoreUseCase.scoreForSession(
                     session = session,
                     profile = profile,
-                    efficiencyAndStagesEstimated = true,
+                    efficiencyAndStagesEstimated = scoreIncludesEfficiencyAndStages(session, emptyList()),
                     cyclePhase = cyclePhase
                 )
                 sleepRepository.insertManualSession(session.copy(sleepScore = score))

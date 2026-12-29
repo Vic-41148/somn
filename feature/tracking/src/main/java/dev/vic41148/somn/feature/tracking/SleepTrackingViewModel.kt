@@ -24,6 +24,7 @@ import dev.vic41148.somn.core.domain.usecase.LUTEAL_EXTRA_MINUTES
 import dev.vic41148.somn.core.domain.usecase.PostpartumFragmentationUseCase
 import dev.vic41148.somn.core.domain.usecase.VitalsDeviation
 import dev.vic41148.somn.core.domain.usecase.efficiencyNotEstimated
+import dev.vic41148.somn.core.domain.usecase.scoreIncludesEfficiencyAndStages
 import dev.vic41148.somn.core.domain.usecase.hasEstimatedStages
 import dev.vic41148.somn.core.domain.usecase.vitalsDeviation
 import dev.vic41148.somn.core.domain.usecase.lutealCoaching
@@ -395,7 +396,7 @@ class SleepTrackingViewModel @Inject constructor(
                             val sessionEpochs = sleepRepository.getEpochs(session.id)
                             _lastScore.value = calculateScore(
                                 session = session,
-                                efficiencyAndStagesEstimated = !efficiencyNotEstimated(sessionEpochs)
+                                efficiencyAndStagesEstimated = scoreIncludesEfficiencyAndStages(session, sessionEpochs)
                             )
                         } else {
                             _lastScore.value = null
@@ -666,7 +667,7 @@ class SleepTrackingViewModel @Inject constructor(
             _lastScore.value = if (session.sleepScore > 0) {
                 calculateScore(
                     session = session,
-                    efficiencyAndStagesEstimated = !efficiencyNotEstimated(sessionEpochs)
+                    efficiencyAndStagesEstimated = scoreIncludesEfficiencyAndStages(session, sessionEpochs)
                 )
             } else null
             _audioEvents.value = sleepRepository.getAudioEvents(sessionId)
