@@ -95,7 +95,7 @@ class ShadowSensingTest {
         assertTrue(gate.settledCount >= 240)
         assertTrue(gate.ratio >= 3.0f)
         assertTrue(gate.movementEpochs >= 4)
-        assertEquals(8, gate.excludedCount) // 6 burst + 2 quiet settling epochs
+        assertEquals(7, gate.excludedCount) // 6 burst + 1st quiet epoch; 2nd quiet epoch settles and counts
     }
 
     // Test 4: Settling resets after every lift/null-vecRms row in shadow gate,
@@ -106,8 +106,8 @@ class ShadowSensingTest {
         val epochs = MutableList(300) { i -> epoch(i, vecRms = 0.004f) }
         epochs[100] = epoch(100, vecRms = null, deltaThetaMaxDeg = null)
         val gate = AdaptiveStageClassifier.evaluateShadowVectorSettlingGate(epochs)
-        // 2 initial settling + 1 null + 2 post-null settling = 5 excluded
-        assertEquals(5, gate.excludedCount)
+        // 1st initial quiet + 1 null + 1st post-null quiet = 3 excluded (2nd quiet epoch settles & counts)
+        assertEquals(3, gate.excludedCount)
 
         val detector = CausalSmartWakeDetector()
         // First 9 stable epochs: not settled yet
