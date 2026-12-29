@@ -239,7 +239,9 @@ fun Hypnogram(
     /** F-4: real per-epoch timestamps; when size matches [stages], bars position by elapsed time. */
     epochTimestampsMillis: List<Long> = emptyList(),
     sessionEndMillis: Long? = null,
-    epochSeconds: Int = 30
+    epochSeconds: Int = 30,
+    /** #210: show pinned stage labels and start/end times on compact non-scrollable preview. */
+    showCompactLabels: Boolean = false
 ) {
     if (stages.isEmpty()) return
 
@@ -254,13 +256,80 @@ fun Hypnogram(
     // Canvas bars never inherit RTL mirroring, flip run order explicitly so the night
     // still reads start-to-end in the layout direction.
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    if (!scrollable) {
+    if (!scrollable && !showCompactLabels) {
         Canvas(
             modifier = modifier
                 .fillMaxWidth()
                 .height(height)
         ) {
             drawStageRuns(stages, rtl, epochTimestampsMillis, spanStartMillis, spanEndMillis)
+        }
+        return
+    }
+    if (!scrollable) {
+        val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+        val hasSpan = spanStartMillis != null && spanEndMillis != null && spanEndMillis > spanStartMillis
+        val formatter = remember(use24h, locale, zone) {
+            java.time.format.DateTimeFormatter
+                .ofPattern(if (use24h) "HH:mm" else "h:mm a", locale)
+                .withZone(zone)
+        }
+        Row(modifier = modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .width(IntrinsicSize.Max)
+                    .widthIn(min = 44.dp)
+                    .height(height)
+            ) {
+                listOf(SleepStage.AWAKE, SleepStage.REM, SleepStage.LIGHT, SleepStage.DEEP)
+                    .forEach { stage ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .padding(end = 6.dp),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            Text(
+                                text = stringResource(stage.shortLabelRes()),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(height)
+                ) {
+                    drawStageRuns(stages, rtl, epochTimestampsMillis, spanStartMillis, spanEndMillis)
+                }
+                if (hasSpan) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = formatter.format(Instant.ofEpochMilli(spanStartMillis!!)),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = formatter.format(Instant.ofEpochMilli(spanEndMillis!!)),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
         }
         return
     }
