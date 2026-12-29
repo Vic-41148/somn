@@ -7,6 +7,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.PowerManager
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -24,6 +25,7 @@ import kotlin.math.sqrt
 class AccelerometerCollector(context: Context) : SensorEventListener {
 
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+    private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
     private val accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
     private val epochChannel = Channel<EpochData>(Channel.BUFFERED)
@@ -34,6 +36,10 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
     private var epochStartTime = 0L
     private val gravityBaseline = GravityBaseline()
     private val vectorMovementTracker = VectorMovementTracker()
+    private val gapDiagnostics = SensorGapDiagnosticsTracker()
+    private var lastPowerPollWallMs = 0L
+    private var cachedScreenOff = false
+    private var cachedDoze = false
 
     // 3.2: DND notification buzzes read as sustained small magnitude jitter,
     // decoupled from the gross-motion/lift events above. Confirmed bursts are
@@ -72,6 +78,8 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
         gravityBaseline.reset()
         vectorMovementTracker.reset()
         vibrationBurstDetector.reset()
+        gapDiagnostics.reset()
+        lastPowerPollWallMs = 0L
         epochStartTime = System.currentTimeMillis()
         // First sample establishes lastZ: assuming flat (z=+9.81) false-triggers a lift
         // when tracking starts with the phone upright in hand (z≈0), which inserts an
@@ -101,8 +109,24 @@ class AccelerometerCollector(context: Context) : SensorEventListener {
         handlerThread = null
     }
 
+    fun consumeGapDiagnosticsSnapshot(): SensorGapDiagnosticsSnapshot =
+        gapDiagnostics.snapshotAndReset()
+
     override fun onSensorChanged(event: SensorEvent?) {
         if (event?.sensor?.type != Sensor.TYPE_ACCELEROMETER) return
+
+        val nowWallMs = System.currentTimeMillis()
+        if (nowWallMs - lastPowerPollWallMs >= 1_000L) {
+            lastPowerPollWallMs = nowWallMs
+            cachedScreenOff = powerManager?.let { !it.isInteractive } ?: false
+            cachedDoze = powerManager?.isDeviceIdleMode ?: false
+        }
+        gapDiagnostics.record(
+            sensorTimestampNs = event.timestamp,
+            wallMillis = nowWallMs,
+            isScreenOff = cachedScreenOff,
+            isDoze = cachedDoze
+        )
 
         val x = event.values[0]
         val y = event.values[1]
