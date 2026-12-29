@@ -1,5 +1,7 @@
 package dev.vic41148.somn.feature.tracking
 
+import android.content.Context
+import dev.vic41148.somn.core.data.diagnostics.SensingDiagnosticLogStore
 import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.domain.model.AudioEvent
 import dev.vic41148.somn.core.domain.model.PhonePlacement
@@ -8,6 +10,7 @@ import dev.vic41148.somn.core.domain.model.SleepSession
 import dev.vic41148.somn.core.domain.model.TrackingMode
 import dev.vic41148.somn.core.domain.usecase.AdaptiveStageClassifier
 import dev.vic41148.somn.core.domain.usecase.EpochCorroborationSignal
+import dev.vic41148.somn.core.domain.usecase.ShadowThreeStateClassifier
 import dev.vic41148.somn.core.domain.usecase.summarizeEpochsIntoSession
 import dev.vic41148.somn.feature.tracking.service.SleepTrackingService
 
@@ -19,6 +22,9 @@ private val adaptiveClassifier = AdaptiveStageClassifier()
  * Applies per-night adaptive classification and plausibility post-processing
  * (3.1 / F04, 4.6 corroboration) to a newly finalized session's epochs, persisting
  * updated stages so the stored hypnogram, session aggregates, and score stay in sync.
+ *
+ * v0.2.9: also logs shadow-only vector settling gate + 3-state counts to
+ * [SensingDiagnosticLogStore] without changing visible epochs or Room schema.
  */
 internal suspend fun finalizeEpochsAdaptively(
     sessionId: Long,
@@ -27,7 +33,8 @@ internal suspend fun finalizeEpochsAdaptively(
     mode: TrackingMode = TrackingMode.ACCELEROMETER,
     placement: PhonePlacement = PhonePlacement.MATTRESS,
     audioEvents: List<AudioEvent> = emptyList(),
-    breathingCorroboration: Map<Long, EpochCorroborationSignal> = emptyMap()
+    breathingCorroboration: Map<Long, EpochCorroborationSignal> = emptyMap(),
+    diagnosticContext: Context? = null
 ): List<SleepEpoch> {
     if (epochs.isEmpty()) return epochs
     val corroboration = AdaptiveStageClassifier.buildCorroborationMap(
@@ -41,6 +48,34 @@ internal suspend fun finalizeEpochsAdaptively(
         placement = placement,
         corroboration = corroboration
     )
+    if (diagnosticContext != null) {
+        runCatching {
+            val gate = AdaptiveStageClassifier.evaluateShadowVectorSettlingGate(epochs)
+            val threeState = ShadowThreeStateClassifier.classify(epochs, gate)
+            SensingDiagnosticLogStore.append(
+                context = diagnosticContext,
+                sessionId = sessionId,
+                eventType = "shadow_final",
+                fields = mapOf(
+                    "mode" to mode.name,
+                    "placement" to placement.name,
+                    "total_epochs" to epochs.size,
+                    "scalar_low_movement" to result.lowMovementSignal,
+                    "shadow_gate_passed" to gate.passed,
+                    "shadow_settled_count" to gate.settledCount,
+                    "shadow_excluded_count" to gate.excludedCount,
+                    "shadow_p25_all" to gate.p25All,
+                    "shadow_p25_settled" to gate.p25Settled,
+                    "shadow_p90_settled" to gate.p90Settled,
+                    "shadow_ratio" to gate.ratio,
+                    "shadow_movement_epochs" to gate.movementEpochs,
+                    "shadow_3state_awake" to threeState.awakeEpochs,
+                    "shadow_3state_restless" to threeState.restlessEpochs,
+                    "shadow_3state_still" to threeState.stillEpochs
+                )
+            )
+        }
+    }
     if (result.lowMovementSignal) {
         SleepTrackingService.reportLowMovementSignal(sessionId)
     }
