@@ -25,7 +25,9 @@ data class ReportSummary(
     val graceUsed: Int = 0,
     /** Halved previous-run credit kept after an unforgiven break, 0 when unbroken. */
     val bankedNights: Int = 0,
-    val totalSleepMinutes: Int
+    val totalSleepMinutes: Int,
+    /** False when no completed session in the summary has an estimated efficiency value. */
+    val hasEstimatedEfficiency: Boolean = true
 )
 
 /**
@@ -49,7 +51,9 @@ fun summarizeSessions(
     excludeSinceMillis: Long? = null,
     today: LocalDate = LocalDate.now(),
     /** This month's already-forgiven gap dates, read from DataStore by the caller. */
-    spentDates: Set<LocalDate> = emptySet()
+    spentDates: Set<LocalDate> = emptySet(),
+    /** Session IDs that have at least one recorded epoch row (distinguishes flat tracked vs manual/diary). */
+    sessionIdsWithEpochs: Set<Long> = emptySet()
 ): ReportSummary? {
     val completed = sessions.filter {
         it.isCompleted && (excludeSinceMillis == null || it.startTimeMillis < excludeSinceMillis)
@@ -73,12 +77,15 @@ fun summarizeSessions(
     // F-1: stage percentages average only over nights with estimated stages;
     // score/duration averages keep every sensor night.
     val stageScored = scored.filter { it.hasEstimatedStages() }
+    // v0.2.8: efficiency skips sessions that have epochs and no estimated stages;
+    // manual/diary/imported sessions (no epochs) keep their existing behavior.
+    val efficiencyScored = completed.filter { !it.hasUnestimatedEfficiency(it.id in sessionIdsWithEpochs) }
     val scoredByTime = scored.sortedBy { it.startTimeMillis }
     return ReportSummary(
         nights = completed.size,
         avgScore = scored.map { it.sleepScore }.average().toInt().let { if (scored.isEmpty()) 0 else it },
         avgDurationMinutes = completed.map { it.cappedDurationMinutes() }.average().toInt(),
-        avgEfficiencyPercent = (completed.map { it.sleepEfficiency }.average()).toInt(),
+        avgEfficiencyPercent = if (efficiencyScored.isEmpty()) 0 else efficiencyScored.map { it.sleepEfficiency }.average().toInt(),
         avgDeepPercent = if (stageScored.isEmpty()) 0 else stageScored.map { it.deepSleepPercent }.average().toInt(),
         avgRemPercent = if (stageScored.isEmpty()) 0 else stageScored.map { it.remSleepPercent }.average().toInt(),
         bestScore = scored.maxOfOrNull { it.sleepScore } ?: 0,
@@ -90,7 +97,8 @@ fun summarizeSessions(
         streakNights = consistency.streak,
         graceUsed = consistency.graceUsed,
         bankedNights = consistency.bankedNights,
-        totalSleepMinutes = completed.sumOf { it.cappedDurationMinutes() }
+        totalSleepMinutes = completed.sumOf { it.cappedDurationMinutes() },
+        hasEstimatedEfficiency = efficiencyScored.isNotEmpty()
     )
 }
 

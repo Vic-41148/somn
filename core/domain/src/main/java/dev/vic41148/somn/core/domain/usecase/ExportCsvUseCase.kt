@@ -14,7 +14,10 @@ class ExportCsvUseCase {
         private const val HEADER = "Date,Bedtime,Wake Time,Duration (min),Efficiency (%),Deep Sleep (%),Light Sleep (%),Wake Events,Mood,Notes,Score"
     }
 
-    operator fun invoke(sessions: List<SleepSession>): String {
+    operator fun invoke(
+        sessions: List<SleepSession>,
+        sessionIdsWithEpochs: Set<Long> = emptySet()
+    ): String {
         val sb = StringBuilder()
         sb.appendLine(HEADER)
 
@@ -32,14 +35,21 @@ class ExportCsvUseCase {
             // quoted field and corrupt every column after it for the rest of the row. RFC4180
             // escapes an embedded quote as a doubled `""`.
             val notes = session.notes.replace("\n", " ").replace("\"", "\"\"")
+            val efficiencyText = if (session.hasUnestimatedEfficiency(session.id in sessionIdsWithEpochs)) {
+                ""
+            } else {
+                // Locale.US is load-bearing: default-locale formatting in comma-decimal
+                // locales emits "90,5", splitting one field into two and corrupting the row.
+                String.format(Locale.US, "%.1f", session.sleepEfficiency)
+            }
+            val stagesEstimated = session.hasEstimatedStages()
+            val deepText = if (stagesEstimated) String.format(Locale.US, "%.1f", session.deepSleepPercent) else ""
+            val lightText = if (stagesEstimated) String.format(Locale.US, "%.1f", session.lightSleepPercent) else ""
 
             sb.appendLine(
                 "$date,$bedtime,$wakeTime," +
-                // Locale.US is load-bearing: default-locale formatting in comma-decimal
-                // locales emits "90,5", splitting one field into two and corrupting the row.
-                "${session.sleepDurationMinutes},${String.format(Locale.US, "%.1f", session.sleepEfficiency)}," +
-                "${String.format(Locale.US, "%.1f", session.deepSleepPercent)}," +
-                "${String.format(Locale.US, "%.1f", session.lightSleepPercent)}," +
+                "${session.sleepDurationMinutes},$efficiencyText," +
+                "$deepText,$lightText," +
                 "${session.wakeEvents},${session.moodRating}," +
                 "\"$notes\",${session.sleepScore}"
             )

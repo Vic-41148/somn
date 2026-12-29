@@ -1,0 +1,8 @@
+What's new in v0.2.8:
+
+- Flat tracked nights show "—" for efficiency and stages instead of fake 100% / 0%
+- Daily widget hides the stage bar and legend instead of drawing an all-awake bar
+- Trends and 7/30/365 Reports skip unestimated nights for efficiency, deep and REM
+- Low-deep-sleep alert stays quiet when stages are not estimated
+- Sleep Score drops unestimated efficiency and deep sleep; exports never fake 0 or 100
+- DST alarm jump fix, NAS host validation, secure app-lock screen

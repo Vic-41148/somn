@@ -58,22 +58,28 @@ class ExportClinicianPacketUseCase(
     ): ClinicianPacketCsvs {
         val completed = sessions.filter { it.isCompleted }.sortedBy { it.startTimeMillis }
         return ClinicianPacketCsvs(
-            sessionsCsv = sessionsCsv(completed, zone),
+            sessionsCsv = sessionsCsv(completed, epochsBySessionId, zone),
             epochsCsv = epochsCsv(completed, epochsBySessionId, zone),
             audioEventsCsv = audioEventsCsv(completed, audioBySessionId, zone),
             qualityCsv = qualityCsv(completed, epochsBySessionId, zone)
         )
     }
 
-    private fun sessionsCsv(sessions: List<SleepSession>, zone: ZoneId): String = buildString {
+    private fun sessionsCsv(
+        sessions: List<SleepSession>,
+        epochsBySessionId: Map<Long, List<SleepEpoch>>,
+        zone: ZoneId
+    ): String = buildString {
         append(SESSIONS_HEADER).append(CRLF)
         for (session in sessions) {
+            val epochs = epochsBySessionId[session.id].orEmpty()
+            val effText = if (efficiencyNotEstimated(epochs)) "" else usPercent(session.sleepEfficiency)
             append(session.id.toString()).append(',')
                 .append(csvField(iso(session.startTimeMillis, zone))).append(',')
                 .append(csvField(iso(session.endTimeMillis, zone))).append(',')
                 .append(session.sleepDurationMinutes).append(',')
                 .append(session.timeInBedMinutes).append(',')
-                .append(csvField(usPercent(session.sleepEfficiency))).append(',')
+                .append(csvField(effText)).append(',')
                 .append(csvField(session.sessionType.name)).append(',')
                 .append(session.alarmUsed).append(',')
                 .append(session.sleepScore).append(',')
@@ -139,11 +145,12 @@ class ExportClinicianPacketUseCase(
             } else {
                 epochs.count { it.stage != SleepStage.UNKNOWN } * 100f / epochs.size
             }
+            val effText = if (efficiencyNotEstimated(epochs)) "" else usPercent(session.sleepEfficiency)
             val date = Instant.ofEpochMilli(session.startTimeMillis).atZone(zone).toLocalDate()
             append(session.id.toString()).append(',')
                 .append(csvField(date.toString())).append(',')
                 .append(session.sleepDurationMinutes).append(',')
-                .append(csvField(usPercent(session.sleepEfficiency))).append(',')
+                .append(csvField(effText)).append(',')
                 .append(session.sleepScore).append(',')
                 .append(epochs.size).append(',')
                 .append(csvField(usPercent(knownPercent))).append(',')

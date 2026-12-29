@@ -77,6 +77,7 @@ import dev.vic41148.somn.core.domain.model.SleepSession
 import dev.vic41148.somn.core.domain.usecase.ReportSummary
 import dev.vic41148.somn.core.domain.usecase.cappedDurationMinutes
 import dev.vic41148.somn.core.domain.usecase.formatDurationShort
+import dev.vic41148.somn.core.domain.usecase.hasUnestimatedEfficiency
 import dev.vic41148.somn.feature.analytics.AnalyticsViewModel
 import dev.vic41148.somn.feature.analytics.R
 import java.text.SimpleDateFormat
@@ -99,6 +100,7 @@ fun HistoryScreen(
     viewModel: AnalyticsViewModel = hiltViewModel()
 ) {
     val allSessions by viewModel.sessions.collectAsState()
+    val sessionIdsWithEpochs by viewModel.sessionIdsWithEpochs.collectAsState()
     val rangedSessions by viewModel.rangedSessions.collectAsState()
     val summary by viewModel.summary.collectAsState()
     val rangeDays by viewModel.rangeDays.collectAsState()
@@ -348,6 +350,7 @@ fun HistoryScreen(
                             timeFormat = historyTimeFormat,
                             isSelected = isSelected,
                             showScores = showStreaksScores,
+                            efficiencyEstimated = !session.hasUnestimatedEfficiency(session.id in sessionIdsWithEpochs),
                             onLongClick = { viewModel.toggleSelection(session.id) },
                             onClick = {
                                 if (selectedIds.isNotEmpty()) {
@@ -465,8 +468,8 @@ private fun SummaryCard(
             )
             StatRing(
                 label = stringResource(R.string.efficiency),
-                value = "${summary.avgEfficiencyPercent}%",
-                fraction = summary.avgEfficiencyPercent / 100f,
+                value = if (summary.hasEstimatedEfficiency) "${summary.avgEfficiencyPercent}%" else "—",
+                fraction = if (summary.hasEstimatedEfficiency) summary.avgEfficiencyPercent / 100f else 0f,
                 color = MaterialTheme.colorScheme.tertiary,
                 size = 72.dp,
                 strokeWidth = 8.dp,
@@ -517,6 +520,7 @@ private fun SessionRow(
     timeFormat: SimpleDateFormat,
     isSelected: Boolean,
     showScores: Boolean,
+    efficiencyEstimated: Boolean = true,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -566,7 +570,11 @@ private fun SessionRow(
                 val hours = cappedMinutes / 60
                 val mins = cappedMinutes % 60
                 Text(
-                    text = stringResource(R.string.session_duration_efficiency, hours, mins, session.sleepEfficiency.toInt()),
+                    text = if (efficiencyEstimated) {
+                        stringResource(R.string.session_duration_efficiency, hours, mins, session.sleepEfficiency.toInt())
+                    } else {
+                        "${stringResource(R.string.duration_hm, hours, mins)} • —"
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

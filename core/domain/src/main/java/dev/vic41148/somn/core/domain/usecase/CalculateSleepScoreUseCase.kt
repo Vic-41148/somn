@@ -37,26 +37,29 @@ class CalculateSleepScoreUseCase {
      */
     operator fun invoke(
         session: SleepSession,
+        efficiencyAndStagesEstimated: Boolean,
         targetHours: Float = DEFAULT_TARGET_HOURS,
         averageBedtimeVarianceMinutes: Float = 30f
     ): SleepScore {
         val durationScore = calculateDurationScore(session.sleepDurationMinutes, targetHours)
-        val efficiencyScore = calculateEfficiencyScore(session.sleepEfficiency)
-        val deepSleepScore = calculateDeepSleepScore(session.deepSleepPercent, DEFAULT_DEEP_TARGET)
+        val efficiencyScore = if (efficiencyAndStagesEstimated) calculateEfficiencyScore(session.sleepEfficiency) else 0
+        val deepSleepScore = if (efficiencyAndStagesEstimated) calculateDeepSleepScore(session.deepSleepPercent, DEFAULT_DEEP_TARGET) else 0
         val consistencyScore = calculateConsistencyScore(averageBedtimeVarianceMinutes)
         val wakeEventsScore = calculateWakeEventsScore(session.wakeEvents)
 
-        val totalScore = (
-            durationScore * 0.25f +
-            efficiencyScore * 0.20f +
-            deepSleepScore * 0.20f +
-            consistencyScore * 0.20f +
-            wakeEventsScore * 0.15f
-        ).toInt().coerceIn(0, 100)
+        val totalScore = weightedScore(
+            durationScore = durationScore,
+            efficiencyScore = efficiencyScore,
+            deepSleepScore = deepSleepScore,
+            consistencyScore = consistencyScore,
+            wakeEventsScore = wakeEventsScore,
+            efficiencyAndStagesEstimated = efficiencyAndStagesEstimated
+        )
 
         val explanation = generateExplanation(
             totalScore, durationScore, efficiencyScore,
-            deepSleepScore, consistencyScore, wakeEventsScore, session
+            deepSleepScore, consistencyScore, wakeEventsScore, session,
+            efficiencyAndStagesEstimated = efficiencyAndStagesEstimated
         )
 
         return SleepScore(
@@ -69,7 +72,9 @@ class CalculateSleepScoreUseCase {
             explanation = explanation,
             russianExplanation = generateExplanation(
                 totalScore, durationScore, efficiencyScore,
-                deepSleepScore, consistencyScore, wakeEventsScore, session, russian = true
+                deepSleepScore, consistencyScore, wakeEventsScore, session,
+                efficiencyAndStagesEstimated = efficiencyAndStagesEstimated,
+                russian = true
             )
         )
     }
@@ -80,6 +85,7 @@ class CalculateSleepScoreUseCase {
     fun calculateWithProfile(
         session: SleepSession,
         profile: UserProfile,
+        efficiencyAndStagesEstimated: Boolean,
         cyclePhase: MenstrualCyclePhase? = null,
         averageBedtimeVarianceMinutes: Float = 30f
     ): SleepScoreAdjustment {
@@ -88,11 +94,15 @@ class CalculateSleepScoreUseCase {
         val deepTarget = profile.deepSleepTargetPercent
 
         val durationScore = calculateDurationScore(session.sleepDurationMinutes, targetHours)
-        val efficiencyScore = calculateEfficiencyScore(
-            session.sleepEfficiency,
-            adjustEfficiencyTarget(profile)
-        )
-        val deepSleepScore = calculateDeepSleepScore(session.deepSleepPercent, deepTarget)
+        val efficiencyScore = if (efficiencyAndStagesEstimated) {
+            calculateEfficiencyScore(
+                session.sleepEfficiency,
+                adjustEfficiencyTarget(profile)
+            )
+        } else 0
+        val deepSleepScore = if (efficiencyAndStagesEstimated) {
+            calculateDeepSleepScore(session.deepSleepPercent, deepTarget)
+        } else 0
         val consistencyScore = calculateConsistencyScore(
             averageBedtimeVarianceMinutes,
             profile.neurodivergentProfile.adhdMode
@@ -102,20 +112,21 @@ class CalculateSleepScoreUseCase {
             adjustWakeExpectation(profile)
         )
 
-        val rawScore = (
-            durationScore * 0.25f +
-            efficiencyScore * 0.20f +
-            deepSleepScore * 0.20f +
-            consistencyScore * 0.20f +
-            wakeEventsScore * 0.15f
-        ).toInt().coerceIn(0, 100)
+        val rawScore = weightedScore(
+            durationScore = durationScore,
+            efficiencyScore = efficiencyScore,
+            deepSleepScore = deepSleepScore,
+            consistencyScore = consistencyScore,
+            wakeEventsScore = wakeEventsScore,
+            efficiencyAndStagesEstimated = efficiencyAndStagesEstimated
+        )
 
         // Calculate biological adjustments
         val adjustments = mutableListOf<AdjustmentReason>()
 
         // Age calibration adjustment
         profile.age?.let { age ->
-            if (age >= 55 && session.deepSleepPercent in (deepTarget * 0.7f)..(deepTarget * 1.3f)) {
+            if (efficiencyAndStagesEstimated && age >= 55 && session.deepSleepPercent in (deepTarget * 0.7f)..(deepTarget * 1.3f)) {
                 adjustments.add(
                     AdjustmentReason(
                         factor = "Age-calibrated deep sleep",
@@ -233,23 +244,29 @@ class CalculateSleepScoreUseCase {
     fun scoreDetailsForSession(
         session: SleepSession,
         profile: UserProfile?,
+        efficiencyAndStagesEstimated: Boolean,
         cyclePhase: MenstrualCyclePhase? = null,
         averageBedtimeVarianceMinutes: Float = 30f
     ): SleepScore {
         if (profile == null) {
-            return invoke(session, averageBedtimeVarianceMinutes = averageBedtimeVarianceMinutes)
+            return invoke(
+                session = session,
+                efficiencyAndStagesEstimated = efficiencyAndStagesEstimated,
+                averageBedtimeVarianceMinutes = averageBedtimeVarianceMinutes
+            )
         }
         val adjustment = calculateWithProfile(
             session = session,
             profile = profile,
+            efficiencyAndStagesEstimated = efficiencyAndStagesEstimated,
             cyclePhase = cyclePhase,
             averageBedtimeVarianceMinutes = averageBedtimeVarianceMinutes
         )
         return SleepScore(
             totalScore = adjustment.adjustedScore,
             durationScore = calculateDurationScore(session.sleepDurationMinutes, profile.targetSleepHours),
-            efficiencyScore = calculateEfficiencyScore(session.sleepEfficiency, adjustEfficiencyTarget(profile)),
-            deepSleepScore = calculateDeepSleepScore(session.deepSleepPercent, profile.deepSleepTargetPercent),
+            efficiencyScore = if (efficiencyAndStagesEstimated) calculateEfficiencyScore(session.sleepEfficiency, adjustEfficiencyTarget(profile)) else 0,
+            deepSleepScore = if (efficiencyAndStagesEstimated) calculateDeepSleepScore(session.deepSleepPercent, profile.deepSleepTargetPercent) else 0,
             consistencyScore = calculateConsistencyScore(
                 averageBedtimeVarianceMinutes,
                 profile.neurodivergentProfile.adhdMode
@@ -263,9 +280,36 @@ class CalculateSleepScoreUseCase {
     fun scoreForSession(
         session: SleepSession,
         profile: UserProfile?,
+        efficiencyAndStagesEstimated: Boolean,
         cyclePhase: MenstrualCyclePhase? = null,
         averageBedtimeVarianceMinutes: Float = 30f
-    ): Int = scoreDetailsForSession(session, profile, cyclePhase, averageBedtimeVarianceMinutes).totalScore
+    ): Int = scoreDetailsForSession(
+        session = session,
+        profile = profile,
+        efficiencyAndStagesEstimated = efficiencyAndStagesEstimated,
+        cyclePhase = cyclePhase,
+        averageBedtimeVarianceMinutes = averageBedtimeVarianceMinutes
+    ).totalScore
+
+    private fun weightedScore(
+        durationScore: Int,
+        efficiencyScore: Int,
+        deepSleepScore: Int,
+        consistencyScore: Int,
+        wakeEventsScore: Int,
+        efficiencyAndStagesEstimated: Boolean
+    ): Int = if (efficiencyAndStagesEstimated) {
+        (
+            durationScore * 0.25f +
+            efficiencyScore * 0.20f +
+            deepSleepScore * 0.20f +
+            consistencyScore * 0.20f +
+            wakeEventsScore * 0.15f
+        ).toInt().coerceIn(0, 100)
+    } else {
+        // Integer-exact renormalization over 0.60 (avoids Float 60f / 0.60f == 99.99999f truncation).
+        ((durationScore * 25 + consistencyScore * 20 + wakeEventsScore * 15) / 60).coerceIn(0, 100)
+    }
 
     // ---- Sub-score calculations ----
 
@@ -397,16 +441,19 @@ class CalculateSleepScoreUseCase {
         total: Int, duration: Int, efficiency: Int,
         deep: Int, consistency: Int, wake: Int,
         session: SleepSession,
+        efficiencyAndStagesEstimated: Boolean,
         russian: Boolean = false
     ): String {
-        // Find the weakest factor
-        val scores = mapOf(
-            "sleep duration" to duration,
-            "sleep efficiency" to efficiency,
-            "deep sleep" to deep,
-            "schedule consistency" to consistency,
-            "wake events" to wake
-        )
+        // Find the weakest factor among components that were actually scored.
+        val scores = buildMap {
+            put("sleep duration", duration)
+            if (efficiencyAndStagesEstimated) {
+                put("sleep efficiency", efficiency)
+                put("deep sleep", deep)
+            }
+            put("schedule consistency", consistency)
+            put("wake events", wake)
+        }
         val weakest = scores.minByOrNull { it.value }
 
         if (russian) {

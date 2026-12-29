@@ -70,6 +70,7 @@ import dev.vic41148.somn.core.domain.model.AudioEvent
 import dev.vic41148.somn.core.domain.model.AudioEventType
 import dev.vic41148.somn.core.domain.usecase.AdaptiveStageClassifier
 import dev.vic41148.somn.core.domain.usecase.EditSessionTimeError
+import dev.vic41148.somn.core.domain.usecase.sessionDisplayMetrics
 import dev.vic41148.somn.core.ui.components.AudioTimeline
 import dev.vic41148.somn.core.ui.components.ExpandablePickerCard
 import dev.vic41148.somn.core.ui.components.HypnogramWithTable
@@ -176,14 +177,6 @@ fun SessionDetailScreen(
     val clipPlayer = rememberAudioClipPlayer { path ->
         withContext(Dispatchers.IO) { viewModel.playableClip(path) }
     }
-    // F-1/F-12: flat-signal (or all-UNKNOWN) nights show stages as not estimated,
-    // retroactively for stored pre-F-1 sessions whose epochs are all one flat stage.
-    val stagesNotEstimated = remember(epochs) {
-        AdaptiveStageClassifier.stagesNotEstimated(epochs)
-    }
-    val displayEpochs = remember(epochs, stagesNotEstimated) {
-        if (stagesNotEstimated) AdaptiveStageClassifier.asStagesNotEstimated(epochs) else epochs
-    }
     // F-2 retroactive: sessions stored before the fix (restored backups) can
     // carry epoch-count durations that exceed time in bed; display the
     // timestamp-derived duration whenever epochs are available.
@@ -200,6 +193,15 @@ fun SessionDetailScreen(
         (displaySleepMinutes * 100 / session.timeInBedMinutes).coerceIn(0, 100)
     } else {
         session.sleepEfficiency.toInt()
+    }
+    // F-1/F-12/v0.2.8: flat-signal (or all-UNKNOWN) nights show stages and efficiency as not estimated,
+    // retroactively for stored pre-F-1 sessions whose epochs are all one flat stage.
+    val metrics = remember(session, epochs, displayEfficiencyPercent) {
+        sessionDisplayMetrics(session, epochs, efficiencyPercentOverride = displayEfficiencyPercent)
+    }
+    val stagesNotEstimated = metrics.stagesNotEstimated
+    val displayEpochs = remember(epochs, stagesNotEstimated) {
+        if (stagesNotEstimated) AdaptiveStageClassifier.asStagesNotEstimated(epochs) else epochs
     }
 
     if (showDeleteConfirm) {
@@ -293,17 +295,17 @@ fun SessionDetailScreen(
                 PillRow {
                     MetricChip(label = stringResource(R.string.duration), value = stringResource(R.string.duration_hm, hours, mins), modifier = Modifier.weight(1f).fillMaxHeight())
                     MetricChip(label = stringResource(R.string.in_bed), value = stringResource(R.string.duration_hm, session.timeInBedMinutes / 60, session.timeInBedMinutes % 60), modifier = Modifier.weight(1f).fillMaxHeight())
-                    MetricChip(label = stringResource(R.string.efficiency), value = "$displayEfficiencyPercent%", modifier = Modifier.weight(1f).fillMaxHeight())
+                    MetricChip(label = stringResource(R.string.efficiency), value = metrics.efficiencyText, modifier = Modifier.weight(1f).fillMaxHeight())
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 PillRow {
                     MetricChip(label = stringResource(R.string.onset), value = stringResource(R.string.onset_minutes, session.sleepOnsetMinutes), modifier = Modifier.weight(1f).fillMaxHeight())
-                    MetricChip(label = stringResource(R.string.deep), value = if (stagesNotEstimated) "—" else "${session.deepSleepPercent.toInt()}%", modifier = Modifier.weight(1f).fillMaxHeight())
-                    MetricChip(label = stringResource(R.string.rem), value = if (stagesNotEstimated) "—" else "${session.remSleepPercent.toInt()}%", modifier = Modifier.weight(1f).fillMaxHeight())
+                    MetricChip(label = stringResource(R.string.deep), value = metrics.deepText, modifier = Modifier.weight(1f).fillMaxHeight())
+                    MetricChip(label = stringResource(R.string.rem), value = metrics.remText, modifier = Modifier.weight(1f).fillMaxHeight())
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 PillRow {
-                    MetricChip(label = stringResource(R.string.light), value = if (stagesNotEstimated) "—" else "${session.lightSleepPercent.toInt()}%", modifier = Modifier.weight(1f).fillMaxHeight())
+                    MetricChip(label = stringResource(R.string.light), value = metrics.lightText, modifier = Modifier.weight(1f).fillMaxHeight())
                     MetricChip(label = stringResource(R.string.wakes), value = "${session.wakeEvents}", modifier = Modifier.weight(1f).fillMaxHeight())
                     MetricChip(label = stringResource(R.string.sounds), value = "${audioEvents.size}", modifier = Modifier.weight(1f).fillMaxHeight())
                 }

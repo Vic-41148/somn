@@ -7,6 +7,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.view.View
 import android.widget.RemoteViews
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -14,7 +15,9 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import dev.vic41148.somn.app.MainActivity
 import dev.vic41148.somn.app.R
+import dev.vic41148.somn.core.data.database.dao.SleepEpochDao
 import dev.vic41148.somn.core.data.database.dao.SleepSessionDao
+import dev.vic41148.somn.core.data.database.entity.SleepSessionEntity
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import kotlinx.coroutines.flow.first
 import dev.vic41148.somn.feature.tracking.service.SleepTrackingService
@@ -34,6 +37,7 @@ class DailyStatsWidget : AppWidgetProvider() {
     @InstallIn(SingletonComponent::class)
     interface SleepSessionDaoEntryPoint {
         fun sleepSessionDao(): SleepSessionDao
+        fun sleepEpochDao(): SleepEpochDao
         fun preferencesRepository(): SomnPreferencesRepository
     }
 
@@ -75,74 +79,19 @@ class DailyStatsWidget : AppWidgetProvider() {
                 )
                 val session = entryPoint.sleepSessionDao()
                     .getRecentMainSleepSessions(1).firstOrNull()
+                val hasEpochs = if (session != null) {
+                    runCatching { entryPoint.sleepEpochDao().hasEpochs(session.id) }.getOrDefault(false)
+                } else false
                 // Gamification kill-switch (spec §6.6): hide the numeric score and ring,
                 // raw duration/efficiency/stages stay. Best-effort read like RhythmWidget.
                 val showScores = runCatching {
                     entryPoint.preferencesRepository().showStreaksScores.first()
                 }.getOrDefault(true)
 
-                if (session != null) {
-                    views.setTextViewText(
-                        R.id.widget_daily_score,
-                        if (showScores) "${session.sleepScore}" else ""
-                    )
-                    views.setImageViewBitmap(
-                        R.id.widget_daily_ring,
-                        WidgetRings.drawScoreRing(
-                            context,
-                            if (showScores) session.sleepScore else 0,
-                            WidgetRings.isNight(context)
-                        )
-                    )
-                    views.setTextViewText(
-                        R.id.widget_daily_duration,
-                        "${formatDuration(localized, session.sleepDurationMinutes)} " +
-                            "· ${session.sleepEfficiency.toInt()}%"
-                    )
-                    val wake = (100f - session.deepSleepPercent -
-                        session.lightSleepPercent - session.remSleepPercent)
-                        .coerceAtLeast(0f)
-                    views.setImageViewBitmap(
-                        R.id.widget_daily_stages,
-                        WidgetCharts.drawStageBar(
-                            context,
-                            session.deepSleepPercent,
-                            session.lightSleepPercent,
-                            session.remSleepPercent,
-                            wake
-                        )
-                    )
-                    views.setTextViewText(
-                        R.id.widget_daily_legend,
-                        localized.getString(R.string.widget_daily_legend, session.deepSleepPercent.toInt(), session.remSleepPercent.toInt())
-                    )
-                } else {
-                    views.setTextViewText(R.id.widget_daily_score, "--")
-                    views.setImageViewBitmap(
-                        R.id.widget_daily_ring,
-                        WidgetRings.drawScoreRing(context, 0, WidgetRings.isNight(context))
-                    )
-                    views.setTextViewText(
-                        R.id.widget_daily_duration,
-                        localized.getString(R.string.widget_no_data)
-                    )
-                    views.setTextViewText(R.id.widget_daily_legend, "")
-                    views.setImageViewBitmap(
-                        R.id.widget_daily_stages,
-                        WidgetCharts.drawStageBar(context, 0f, 0f, 0f, 0f)
-                    )
-                }
+                val state = buildDailyWidgetState(session, hasEpochs, showScores)
+                applyDailyWidgetState(context, localized, views, state)
             } catch (e: Exception) {
-                views.setTextViewText(R.id.widget_daily_score, "--")
-                views.setImageViewBitmap(
-                    R.id.widget_daily_ring,
-                    WidgetRings.drawScoreRing(context, 0, WidgetRings.isNight(context))
-                )
-                views.setTextViewText(
-                    R.id.widget_daily_duration,
-                    localized.getString(R.string.widget_no_data)
-                )
-                views.setTextViewText(R.id.widget_daily_legend, "")
+                applyDailyWidgetState(context, localized, views, DailyWidgetState.Empty)
             }
 
             views.setOnClickPendingIntent(
@@ -160,6 +109,121 @@ class DailyStatsWidget : AppWidgetProvider() {
             val m = totalMinutes % 60
             return if (h > 0) context.getString(R.string.widget_hours_minutes, h, m)
             else context.getString(R.string.widget_minutes, m)
+        }
+    }
+}
+
+internal sealed interface DailyWidgetState {
+    data object Empty : DailyWidgetState
+    data class Content(
+        val sleepScore: Int,
+        val showScores: Boolean,
+        val durationMinutes: Int,
+        val efficiencyPercent: Int,
+        val efficiencyEstimated: Boolean,
+        val stagesEstimated: Boolean,
+        val deepPercent: Float,
+        val lightPercent: Float,
+        val remPercent: Float
+    ) : DailyWidgetState
+}
+
+internal fun buildDailyWidgetState(
+    session: SleepSessionEntity?,
+    hasEpochs: Boolean,
+    showScores: Boolean
+): DailyWidgetState {
+    if (session == null) return DailyWidgetState.Empty
+    val stagesEstimated = (session.deepSleepPercent + session.lightSleepPercent + session.remSleepPercent) > 0f
+    val efficiencyEstimated = !(hasEpochs && !stagesEstimated)
+    return DailyWidgetState.Content(
+        sleepScore = session.sleepScore,
+        showScores = showScores,
+        durationMinutes = session.sleepDurationMinutes,
+        efficiencyPercent = session.sleepEfficiency.toInt(),
+        efficiencyEstimated = efficiencyEstimated,
+        stagesEstimated = stagesEstimated,
+        deepPercent = session.deepSleepPercent,
+        lightPercent = session.lightSleepPercent,
+        remPercent = session.remSleepPercent
+    )
+}
+
+internal fun applyDailyWidgetState(
+    context: Context,
+    localized: Context,
+    views: RemoteViews,
+    state: DailyWidgetState
+) {
+    when (state) {
+        DailyWidgetState.Empty -> {
+            views.setTextViewText(R.id.widget_daily_score, "--")
+            views.setImageViewBitmap(
+                R.id.widget_daily_ring,
+                WidgetRings.drawScoreRing(context, 0, WidgetRings.isNight(context))
+            )
+            views.setTextViewText(
+                R.id.widget_daily_duration,
+                localized.getString(R.string.widget_no_data)
+            )
+            views.setTextViewText(R.id.widget_daily_legend, "")
+            views.setViewVisibility(R.id.widget_daily_legend, View.GONE)
+            views.setViewVisibility(R.id.widget_daily_stages, View.GONE)
+            views.setImageViewBitmap(
+                R.id.widget_daily_stages,
+                WidgetCharts.drawStageBar(context, 0f, 0f, 0f, 0f)
+            )
+        }
+        is DailyWidgetState.Content -> {
+            views.setTextViewText(
+                R.id.widget_daily_score,
+                if (state.showScores) "${state.sleepScore}" else ""
+            )
+            views.setImageViewBitmap(
+                R.id.widget_daily_ring,
+                WidgetRings.drawScoreRing(
+                    context,
+                    if (state.showScores) state.sleepScore else 0,
+                    WidgetRings.isNight(context)
+                )
+            )
+            val efficiencyText = if (state.efficiencyEstimated) "${state.efficiencyPercent}%" else "—"
+            views.setTextViewText(
+                R.id.widget_daily_duration,
+                "${DailyStatsWidget.formatDuration(localized, state.durationMinutes)} · $efficiencyText"
+            )
+            if (state.stagesEstimated) {
+                val wake = (100f - state.deepPercent - state.lightPercent - state.remPercent)
+                    .coerceAtLeast(0f)
+                views.setViewVisibility(R.id.widget_daily_stages, View.VISIBLE)
+                views.setImageViewBitmap(
+                    R.id.widget_daily_stages,
+                    WidgetCharts.drawStageBar(
+                        context,
+                        state.deepPercent,
+                        state.lightPercent,
+                        state.remPercent,
+                        wake
+                    )
+                )
+                views.setViewVisibility(R.id.widget_daily_legend, View.VISIBLE)
+                views.setTextViewText(
+                    R.id.widget_daily_legend,
+                    localized.getString(
+                        R.string.widget_daily_legend,
+                        state.deepPercent.toInt(),
+                        state.remPercent.toInt()
+                    )
+                )
+            } else {
+                views.setViewVisibility(R.id.widget_daily_stages, View.GONE)
+                views.setImageViewBitmap(
+                    R.id.widget_daily_stages,
+                    WidgetCharts.drawStageBar(context, 0f, 0f, 0f, 0f)
+                )
+                views.setTextViewText(R.id.widget_daily_legend, "")
+                views.setViewVisibility(R.id.widget_daily_legend, View.GONE)
+            }
         }
     }
 }

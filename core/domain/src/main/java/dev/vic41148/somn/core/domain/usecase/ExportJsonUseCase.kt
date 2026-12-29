@@ -11,22 +11,27 @@ import org.json.JSONObject
  */
 class ExportJsonUseCase {
 
-    operator fun invoke(sessions: List<SleepSession>): String {
+    operator fun invoke(
+        sessions: List<SleepSession>,
+        sessionIdsWithEpochs: Set<Long> = emptySet()
+    ): String {
         val array = JSONArray()
 
         for (session in sessions) {
             val obj = JSONObject()
+            val effUnestimated = session.hasUnestimatedEfficiency(session.id in sessionIdsWithEpochs)
+            val stagesEstimated = session.hasEstimatedStages()
             obj.put("id", session.id)
             obj.put("startTimeMillis", session.startTimeMillis)
             obj.put("endTimeMillis", session.endTimeMillis)
             obj.put("sleepDurationMinutes", session.sleepDurationMinutes)
             obj.put("timeInBedMinutes", session.timeInBedMinutes)
-            obj.put("sleepEfficiency", session.sleepEfficiency.toDouble())
+            obj.put("sleepEfficiency", if (effUnestimated) NOT_ESTIMATED else session.sleepEfficiency.toDouble())
             obj.put("sleepOnsetMinutes", session.sleepOnsetMinutes)
             obj.put("wakeEvents", session.wakeEvents)
-            obj.put("deepSleepPercent", session.deepSleepPercent.toDouble())
-            obj.put("lightSleepPercent", session.lightSleepPercent.toDouble())
-            obj.put("remSleepPercent", session.remSleepPercent.toDouble())
+            obj.put("deepSleepPercent", if (stagesEstimated) session.deepSleepPercent.toDouble() else NOT_ESTIMATED)
+            obj.put("lightSleepPercent", if (stagesEstimated) session.lightSleepPercent.toDouble() else NOT_ESTIMATED)
+            obj.put("remSleepPercent", if (stagesEstimated) session.remSleepPercent.toDouble() else NOT_ESTIMATED)
             obj.put("sleepScore", session.sleepScore)
             obj.put("moodRating", session.moodRating)
             obj.put("notes", session.notes)
@@ -46,5 +51,9 @@ class ExportJsonUseCase {
         }
 
         return array.toString(2)
+    }
+
+    private companion object {
+        const val NOT_ESTIMATED = "Not estimated"
     }
 }
