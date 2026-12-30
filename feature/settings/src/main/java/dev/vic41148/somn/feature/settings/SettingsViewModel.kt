@@ -1361,7 +1361,7 @@ class SettingsViewModel @Inject constructor(
                             sleepScore = calculateScore.scoreForSession(
                                 session = session,
                                 profile = profile,
-                                efficiencyAndStagesEstimated = true,
+                                efficiencyAndStagesEstimated = dev.vic41148.somn.core.domain.usecase.scoreIncludesEfficiencyAndStages(session, emptyList()),
                                 cyclePhase = cyclePhase
                             )
                         )

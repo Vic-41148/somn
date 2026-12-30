@@ -344,4 +344,153 @@ class CalculateSleepScoreUseCaseTest {
         assertThat(details.consistencyScore).isEqualTo(0)
         assertThat(details.totalScore).isEqualTo(expectedUnest)
     }
+
+    // ---- Short-night duration cap, thin-history consistency, explanations & DIARY ----
+
+    @Test
+    fun shortUnestimatedNight_111m_staysBelow45WithAndWithoutProfile() {
+        val shortFlat = session(
+            sleepDurationMinutes = 111,
+            sleepEfficiency = 0f,
+            deepSleepPercent = 0f,
+            wakeEvents = 1
+        )
+
+        // Thin history (null variance), no profile -> raw 43 capped to 33.
+        val noProfile = useCase(shortFlat, efficiencyAndStagesEstimated = false, averageBedtimeVarianceMinutes = null)
+        assertThat(noProfile.consistencyScore).isEqualTo(0)
+        assertThat(noProfile.totalScore).isEqualTo(33)
+        assertThat(noProfile.totalScore).isLessThan(45)
+
+        // ADHD + evening chronotype (+3 scaled by 111/480 -> +0) -> 33.
+        val adhdEvening = profile(chronotype = Chronotype.DEFINITE_EVENING, adhdMode = true)
+        val withAdhd = useCase.scoreDetailsForSession(
+            shortFlat, adhdEvening, efficiencyAndStagesEstimated = false, averageBedtimeVarianceMinutes = 30f
+        )
+        assertThat(withAdhd.totalScore).isEqualTo(33)
+        assertThat(withAdhd.totalScore).isLessThan(45)
+
+        // Menstrual phase (+8 scaled by 111/480 -> +1) -> 34.
+        val withMenstrual = useCase.calculateWithProfile(
+            shortFlat,
+            profile(),
+            efficiencyAndStagesEstimated = false,
+            cyclePhase = MenstrualCyclePhase.MENSTRUAL,
+            averageBedtimeVarianceMinutes = 30f
+        )
+        assertThat(withMenstrual.rawScore).isEqualTo(33)
+        assertThat(withMenstrual.adjustedScore).isEqualTo(34)
+        assertThat(withMenstrual.adjustedScore).isLessThan(45)
+    }
+
+    @Test
+    fun shortEstimatedNight_120m_isCappedBelow45EvenWithPerfectOtherFactors() {
+        val twoHours = session(
+            sleepDurationMinutes = 120,
+            sleepEfficiency = 95f,
+            deepSleepPercent = 20f,
+            wakeEvents = 0
+        )
+        val adhdEvening = profile(chronotype = Chronotype.DEFINITE_EVENING, adhdMode = true)
+
+        val result = useCase.calculateWithProfile(
+            twoHours,
+            adhdEvening,
+            efficiencyAndStagesEstimated = true,
+            averageBedtimeVarianceMinutes = 0f
+        )
+        assertThat(result.rawScore).isEqualTo(35)
+        assertThat(result.adjustedScore).isEqualTo(35)
+        assertThat(result.adjustedScore).isLessThan(45)
+    }
+
+    @Test
+    fun normalAndOversleepNights_6hTo11h_areUnchangedByDurationCap() {
+        val expectations = listOf(
+            360 to 86,
+            420 to 93,
+            450 to 94,
+            480 to 94,
+            540 to 93,
+            660 to 87
+        )
+        for ((mins, expectedEst) in expectations) {
+            val s = session(sleepDurationMinutes = mins, sleepEfficiency = 90f, deepSleepPercent = 20f, wakeEvents = 1)
+            val est = useCase(s, efficiencyAndStagesEstimated = true, averageBedtimeVarianceMinutes = 30f)
+            assertThat(est.totalScore).isEqualTo(expectedEst)
+        }
+    }
+
+    @Test
+    fun thinHistory_nullVariance_omitsConsistencyAndExcludesItFromExplanations() {
+        val s = session(sleepDurationMinutes = 360, sleepEfficiency = 90f, deepSleepPercent = 20f, wakeEvents = 1)
+
+        val est = useCase(s, efficiencyAndStagesEstimated = true, averageBedtimeVarianceMinutes = null)
+        assertThat(est.consistencyScore).isEqualTo(0)
+        assertThat(est.totalScore).isEqualTo((est.durationScore * 25 + est.efficiencyScore * 20 + est.deepSleepScore * 20 + est.wakeEventsScore * 15) / 80)
+        assertThat(est.explanation.lowercase()).doesNotContain("consistency")
+        assertThat(est.russianExplanation.lowercase()).doesNotContain("регулярность")
+
+        val unest = useCase(s, efficiencyAndStagesEstimated = false, averageBedtimeVarianceMinutes = null)
+        assertThat(unest.consistencyScore).isEqualTo(0)
+        assertThat(unest.totalScore).isEqualTo((unest.durationScore * 25 + unest.wakeEventsScore * 15) / 40)
+        assertThat(unest.explanation.lowercase()).doesNotContain("consistency")
+        assertThat(unest.russianExplanation.lowercase()).doesNotContain("регулярность")
+    }
+
+    @Test
+    fun adjustedExplanation_keepsWeakestFactorAndBelow40TierInEnAndRu() {
+        // Empty adjustments branch still names weakest factor.
+        val noAdj = useCase.calculateWithProfile(
+            session(sleepDurationMinutes = 111, wakeEvents = 1),
+            profile(),
+            efficiencyAndStagesEstimated = false,
+            averageBedtimeVarianceMinutes = null
+        )
+        assertThat(noAdj.adjustedScore).isLessThan(40)
+        assertThat(noAdj.explanation.lowercase()).contains("sleep duration")
+        assertThat(noAdj.russianExplanation.lowercase()).contains("длительность сна")
+
+        // Non-empty adjustment branch keeps < 40 tier and names weakest factor.
+        val withAdj = useCase.calculateWithProfile(
+            session(sleepDurationMinutes = 111, wakeEvents = 1),
+            profile(),
+            efficiencyAndStagesEstimated = false,
+            cyclePhase = MenstrualCyclePhase.MENSTRUAL,
+            averageBedtimeVarianceMinutes = null
+        )
+        assertThat(withAdj.adjustedScore).isLessThan(40)
+        assertThat(withAdj.explanation.lowercase()).contains("sleep duration")
+        assertThat(withAdj.explanation).contains("${withAdj.rawScore}")
+        assertThat(withAdj.explanation).contains("${withAdj.adjustedScore}")
+        assertThat(withAdj.russianExplanation.lowercase()).contains("длительность сна")
+        assertThat(withAdj.russianExplanation.lowercase()).contains("восстановления")
+    }
+
+    @Test
+    fun diaryScoreDetails_preservesStoredScoreAndNeverNamesSensorComponents() {
+        val diary = session(
+            sleepDurationMinutes = 420,
+            sleepEfficiency = 90f,
+            deepSleepPercent = 0f,
+            wakeEvents = 1
+        ).copy(
+            sessionType = dev.vic41148.somn.core.domain.model.SessionType.DIARY,
+            sleepScore = 72,
+            moodRating = 4
+        )
+        val details = useCase.diaryScoreDetails(diary, targetHours = 8.0f)
+        assertThat(details.totalScore).isEqualTo(72)
+        assertThat(details.efficiencyScore).isEqualTo(0)
+        assertThat(details.deepSleepScore).isEqualTo(0)
+        assertThat(details.consistencyScore).isEqualTo(0)
+        assertThat(details.explanation.lowercase()).contains("diary")
+        assertThat(details.explanation.lowercase()).contains("4/5")
+        assertThat(details.explanation.lowercase()).doesNotContain("efficiency")
+        assertThat(details.explanation.lowercase()).doesNotContain("deep sleep")
+        assertThat(details.explanation.lowercase()).doesNotContain("consistency")
+        assertThat(details.russianExplanation.lowercase()).contains("дневника")
+        assertThat(details.russianExplanation.lowercase()).doesNotContain("эффективность")
+        assertThat(details.russianExplanation.lowercase()).doesNotContain("глубокий сон")
+    }
 }

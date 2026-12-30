@@ -9,6 +9,8 @@ import dev.vic41148.somn.core.domain.model.SessionType
 import dev.vic41148.somn.core.domain.model.TimeFormatPreference
 import dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase
 import dev.vic41148.somn.core.domain.usecase.ManualSessionUseCase
+import dev.vic41148.somn.core.domain.usecase.bedtimeVarianceMinutes
+import dev.vic41148.somn.core.domain.usecase.scoreIncludesEfficiencyAndStages
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -60,11 +62,14 @@ class ManualSessionViewModel @Inject constructor(
                 val profile = runCatching { userProfileRepository.getProfile() }.getOrNull()
                 val cyclePhase = runCatching { userProfileRepository.getCurrentCyclePhase() }.getOrNull()
                 val score = if (session.sessionType.isOvernightScored()) {
+                    val recent = runCatching { sleepRepository.getRecentMainSleepSessions(14) }
+                        .getOrDefault(emptyList())
                     calculateSleepScoreUseCase.scoreForSession(
                         session = session,
                         profile = profile,
-                        efficiencyAndStagesEstimated = true,
-                        cyclePhase = cyclePhase
+                        efficiencyAndStagesEstimated = scoreIncludesEfficiencyAndStages(session, emptyList()),
+                        cyclePhase = cyclePhase,
+                        averageBedtimeVarianceMinutes = bedtimeVarianceMinutes(recent, currentSession = session)
                     )
                 } else {
                     0

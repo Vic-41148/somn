@@ -15,7 +15,8 @@ import dev.vic41148.somn.core.domain.usecase.ManualSessionUseCase
 import dev.vic41148.somn.core.domain.usecase.ReportSummary
 import dev.vic41148.somn.core.domain.usecase.WeeklyConsistency
 import dev.vic41148.somn.core.domain.usecase.computeConsistency
-import dev.vic41148.somn.core.domain.usecase.efficiencyNotEstimated
+import dev.vic41148.somn.core.domain.usecase.bedtimeVarianceMinutes
+import dev.vic41148.somn.core.domain.usecase.scoreIncludesEfficiencyAndStages
 import dev.vic41148.somn.core.domain.usecase.mainSleepByWakeDay
 import dev.vic41148.somn.core.domain.usecase.spentDatesForMonth
 import dev.vic41148.somn.core.domain.usecase.spentDatesToCsv
@@ -364,13 +365,26 @@ class AnalyticsViewModel @Inject constructor(
                         subjectiveQuality = if (edited.session.moodRating in 1..5) edited.session.moodRating else 3,
                         targetMinutes = targetSleepMinutes
                     )
-                edited.session.sessionType.isOvernightScored() ->
+                edited.session.sessionType.isOvernightScored() -> {
+                    val recent = runCatching { sleepRepository.getRecentMainSleepSessions(14) }
+                        .getOrDefault(emptyList())
+                    val placement = runCatching { preferencesRepository.phonePlacement.first() }
+                        .getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
+                    val mode = runCatching { preferencesRepository.trackingMode.first() }
+                        .getOrDefault(dev.vic41148.somn.core.domain.model.TrackingMode.ACCELEROMETER)
                     calculateSleepScoreUseCase.scoreForSession(
                         session = edited.session,
                         profile = profile,
-                        efficiencyAndStagesEstimated = !efficiencyNotEstimated(edited.keptEpochs),
-                        cyclePhase = cyclePhase
+                        efficiencyAndStagesEstimated = scoreIncludesEfficiencyAndStages(
+                            edited.session,
+                            edited.keptEpochs,
+                            mode = mode,
+                            placement = placement
+                        ),
+                        cyclePhase = cyclePhase,
+                        averageBedtimeVarianceMinutes = bedtimeVarianceMinutes(recent, currentSession = edited.session)
                     )
+                }
                 else -> 0
             }
             val finalSession = edited.session.copy(sleepScore = updatedScore)

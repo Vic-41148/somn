@@ -24,8 +24,8 @@ import dev.vic41148.somn.core.domain.usecase.LUTEAL_EXTRA_MINUTES
 import dev.vic41148.somn.core.domain.usecase.PostpartumFragmentationUseCase
 import dev.vic41148.somn.core.domain.usecase.VitalsDeviation
 import dev.vic41148.somn.core.domain.usecase.countsAsPrimaryNight
-import dev.vic41148.somn.core.domain.usecase.efficiencyNotEstimated
 import dev.vic41148.somn.core.domain.usecase.hasEstimatedStages
+import dev.vic41148.somn.core.domain.usecase.scoreIncludesEfficiencyAndStages
 import dev.vic41148.somn.core.domain.usecase.vitalsDeviation
 import dev.vic41148.somn.core.domain.usecase.lutealCoaching
 import dev.vic41148.somn.core.domain.usecase.refinePhase
@@ -383,7 +383,7 @@ class SleepTrackingViewModel @Inject constructor(
             calculateScore.scoreDetailsForSession(
                 session = partialSession,
                 profile = profile,
-                efficiencyAndStagesEstimated = !efficiencyNotEstimated(epochs, mode, placement),
+                efficiencyAndStagesEstimated = scoreIncludesEfficiencyAndStages(partialSession, epochs, mode, placement),
                 cyclePhase = cyclePhase,
                 averageBedtimeVarianceMinutes = computeBedtimeVarianceMinutes(partialSession)
             ).totalScore
@@ -407,18 +407,9 @@ class SleepTrackingViewModel @Inject constructor(
                     _lastSession.value = session
                     // Do not overwrite detail state once MorningReviewScreen explicitly loaded a session.
                     if (!detailLoaded) {
-                        if (session != null && session.sleepScore > 0 && session.sessionType.isOvernightScored()) {
+                        if (session != null) {
                             val sessionEpochs = sleepRepository.getEpochs(session.id)
-                            val placement = runCatching { preferencesRepository.phonePlacement.first() }
-                                .getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
-                            _lastScore.value = calculateScore(
-                                session = session,
-                                efficiencyAndStagesEstimated = !efficiencyNotEstimated(
-                                    sessionEpochs,
-                                    placement = placement
-                                ),
-                                averageBedtimeVarianceMinutes = computeBedtimeVarianceMinutes(session)
-                            )
+                            _lastScore.value = scoreDetailsForDisplay(session, sessionEpochs)
                         } else {
                             _lastScore.value = null
                         }
@@ -593,7 +584,7 @@ class SleepTrackingViewModel @Inject constructor(
             calculateScore.scoreDetailsForSession(
                 session = completedSession,
                 profile = profile,
-                efficiencyAndStagesEstimated = !efficiencyNotEstimated(finalizedEpochs, mode, placement),
+                efficiencyAndStagesEstimated = scoreIncludesEfficiencyAndStages(completedSession, finalizedEpochs, mode, placement),
                 cyclePhase = cyclePhase,
                 averageBedtimeVarianceMinutes = computeBedtimeVarianceMinutes(completedSession)
             )
@@ -692,18 +683,7 @@ class SleepTrackingViewModel @Inject constructor(
             val session = sleepRepository.getSession(sessionId) ?: return@launch
             val sessionEpochs = sleepRepository.getEpochs(sessionId)
             _epochs.value = sessionEpochs
-            _lastScore.value = if (session.sleepScore > 0 && session.sessionType.isOvernightScored()) {
-                val placement = runCatching { preferencesRepository.phonePlacement.first() }
-                    .getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
-                calculateScore(
-                    session = session,
-                    efficiencyAndStagesEstimated = !efficiencyNotEstimated(
-                        sessionEpochs,
-                        placement = placement
-                    ),
-                    averageBedtimeVarianceMinutes = computeBedtimeVarianceMinutes(session)
-                )
-            } else null
+            _lastScore.value = scoreDetailsForDisplay(session, sessionEpochs)
             _audioEvents.value = sleepRepository.getAudioEvents(sessionId)
         }
     }
@@ -807,7 +787,38 @@ class SleepTrackingViewModel @Inject constructor(
         }
     }
 
-    private suspend fun computeBedtimeVarianceMinutes(session: SleepSession): Float {
+    private suspend fun scoreDetailsForDisplay(
+        session: SleepSession,
+        sessionEpochs: List<SleepEpoch>
+    ): SleepScore? {
+        if (!session.sessionType.isOvernightScored() || session.sleepScore <= 0) return null
+        val profile = userProfileRepository.getProfile()
+        if (session.sessionType == SessionType.DIARY) {
+            return calculateScore.diaryScoreDetails(
+                session = session,
+                targetHours = profile?.targetSleepHours ?: 8.0f
+            )
+        }
+        val cyclePhase = userProfileRepository.getCurrentCyclePhase()
+        val placement = runCatching { preferencesRepository.phonePlacement.first() }
+            .getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
+        val mode = runCatching { preferencesRepository.trackingMode.first() }
+            .getOrDefault(TrackingMode.ACCELEROMETER)
+        return calculateScore.scoreDetailsForSession(
+            session = session,
+            profile = profile,
+            efficiencyAndStagesEstimated = scoreIncludesEfficiencyAndStages(
+                session = session,
+                epochs = sessionEpochs,
+                mode = mode,
+                placement = placement
+            ),
+            cyclePhase = cyclePhase,
+            averageBedtimeVarianceMinutes = computeBedtimeVarianceMinutes(session)
+        )
+    }
+
+    private suspend fun computeBedtimeVarianceMinutes(session: SleepSession): Float? {
         val recent = runCatching { sleepRepository.getRecentMainSleepSessions(14) }
             .getOrDefault(emptyList())
         return dev.vic41148.somn.core.domain.usecase.bedtimeVarianceMinutes(

@@ -1301,7 +1301,8 @@ class SleepTrackingService : Service() {
                 .scoreForSession(
                     session = completedSession,
                     profile = profile,
-                    efficiencyAndStagesEstimated = !dev.vic41148.somn.core.domain.usecase.efficiencyNotEstimated(
+                    efficiencyAndStagesEstimated = dev.vic41148.somn.core.domain.usecase.scoreIncludesEfficiencyAndStages(
+                        completedSession,
                         epochs,
                         mode,
                         placement

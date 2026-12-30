@@ -34,6 +34,27 @@ fun efficiencyNotEstimated(
 }
 
 /**
+ * True when [CalculateSleepScoreUseCase] should include the Efficiency (0.20)
+ * and Deep Sleep % (0.20) subscores.
+ * - Tracked sessions (with epochs): true unless [efficiencyNotEstimated] flags
+ *   flat/unestimated epochs for the given [mode] and [placement].
+ * - Epoch-less sessions (manual, diary, imported): true only when the session
+ *   carries estimated stages ([SleepSession.hasEstimatedStages]); manual entries
+ *   have 0% stages by construction and must not be penalized for missing deep
+ *   sleep or blamed for it in score explanations.
+ */
+fun scoreIncludesEfficiencyAndStages(
+    session: SleepSession,
+    epochs: List<SleepEpoch>,
+    mode: TrackingMode = TrackingMode.ACCELEROMETER,
+    placement: PhonePlacement = PhonePlacement.MATTRESS
+): Boolean = if (epochs.isNotEmpty()) {
+    !efficiencyNotEstimated(epochs, mode, placement)
+} else {
+    session.hasEstimatedStages()
+}
+
+/**
  * Lightweight check used where full epoch lists are not loaded (widgets, Trends, Reports,
  * History, CSV/JSON/PDF summaries). Manual, diary, and imported sessions have [hasEpochs] = false
  * and keep their existing efficiency behavior.

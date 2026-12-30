@@ -8,8 +8,11 @@ import dev.vic41148.somn.core.domain.model.SleepStage
 /** Mirrors the ~30s epoch-write cadence in sleep tracking collectors (REL-02 heartbeat). */
 const val EPOCH_DURATION_MS = 30_000L
 
-/** Fallback bedtime variance when fewer than 2 historical main-sleep/diary nights exist. */
+/** Fallback reference variance constant (kept for compatibility; thin histories omit consistency). */
 const val DEFAULT_BEDTIME_VARIANCE_MINUTES = 30f
+
+/** Minimum completed primary nights required before scoring bedtime consistency. */
+const val MIN_CONSISTENCY_NIGHTS = 3
 private const val TERMINAL_STOP_LIFT_WINDOW_MS = 60_000L
 private const val LIFT_INSERT_MIN_MAGNITUDE = 1.5f
 private const val LIFT_INSERT_VARIABILITY_SENTINEL = 1.0f
@@ -17,14 +20,15 @@ private const val LIFT_INSERT_VARIABILITY_SENTINEL = 1.0f
 /**
  * Computes circular standard deviation (in minutes) of recent main-sleep/diary
  * bedtimes (up to [maxNights]), including [currentSession] when it is main sleep
- * or diary. Falls back to [fallbackMinutes] when fewer than 2 nights exist.
+ * or diary. Returns `null` when fewer than [minNights] completed primary nights exist
+ * so scoring omits and renormalizes consistency instead of fabricating a baseline.
  */
 fun bedtimeVarianceMinutes(
     sessions: List<SleepSession>,
     currentSession: SleepSession? = null,
     maxNights: Int = 14,
-    fallbackMinutes: Float = DEFAULT_BEDTIME_VARIANCE_MINUTES
-): Float {
+    minNights: Int = MIN_CONSISTENCY_NIGHTS
+): Float? {
     val combined = buildList {
         if (currentSession != null &&
             (currentSession.sessionType == SessionType.MAIN_SLEEP || currentSession.sessionType == SessionType.DIARY)
@@ -40,7 +44,7 @@ fun bedtimeVarianceMinutes(
             .forEach { add(it) }
     }.take(maxNights)
 
-    if (combined.size < 2) return fallbackMinutes
+    if (combined.size < minNights) return null
 
     val minutesOfDay = combined.map { s ->
         val zone = runCatching { java.time.ZoneId.of(s.timezoneId) }

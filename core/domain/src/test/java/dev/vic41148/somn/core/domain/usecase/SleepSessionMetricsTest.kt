@@ -380,24 +380,38 @@ class SleepSessionMetricsTest {
                 timezoneId = "UTC"
             )
 
-        // Fewer than 2 nights -> fallback 30f.
-        assertEquals(DEFAULT_BEDTIME_VARIANCE_MINUTES, bedtimeVarianceMinutes(listOf(mainAt(0, 23, 0, 1L))), 0.001f)
+        // Fewer than 3 primary nights -> null (consistency omitted and renormalized).
+        org.junit.Assert.assertNull(bedtimeVarianceMinutes(listOf(mainAt(0, 23, 0, 1L))))
+        org.junit.Assert.assertNull(bedtimeVarianceMinutes(listOf(mainAt(0, 23, 0, 1L), mainAt(1, 23, 10, 2L))))
 
-        // Consistent midnight-crossing bedtimes (23:50 and 00:10 -> stdev = 10 min).
-        val midnightConsistent = listOf(mainAt(0, 23, 50, 1L), mainAt(1, 0, 10, 2L))
-        assertEquals(10f, bedtimeVarianceMinutes(midnightConsistent), 0.1f)
+        // Consistent midnight-crossing bedtimes across 3+ nights (23:50, 00:10, 00:00 -> stdev ~ 8.2 min).
+        val midnightConsistent = listOf(
+            mainAt(0, 23, 50, 1L),
+            mainAt(1, 0, 10, 2L),
+            mainAt(2, 0, 0, 3L)
+        )
+        assertEquals(8.2f, bedtimeVarianceMinutes(midnightConsistent)!!, 0.2f)
 
         // Ignores NAP and zero-duration rows.
         val filtered = listOf(
             mainAt(0, 23, 0, 1L),
             mainAt(1, 23, 0, 2L),
-            mainAt(2, 14, 0, 3L, type = SessionType.NAP),
-            mainAt(3, 4, 0, 4L, duration = 0)
+            mainAt(2, 23, 0, 5L),
+            mainAt(3, 14, 0, 3L, type = SessionType.NAP),
+            mainAt(4, 4, 0, 4L, duration = 0)
         )
-        assertEquals(0f, bedtimeVarianceMinutes(filtered), 0.001f)
+        assertEquals(0f, bedtimeVarianceMinutes(filtered)!!, 0.001f)
+
+        // Two primary nights plus a NAP still stays null (< 3 primary nights).
+        val twoPlusNap = listOf(
+            mainAt(0, 23, 0, 1L),
+            mainAt(1, 23, 0, 2L),
+            mainAt(2, 14, 0, 3L, type = SessionType.NAP)
+        )
+        org.junit.Assert.assertNull(bedtimeVarianceMinutes(twoPlusNap))
 
         // Erratic bedtimes yield high variance.
-        val erratic = listOf(mainAt(0, 22, 0, 1L), mainAt(1, 2, 0, 2L))
-        assertTrue(bedtimeVarianceMinutes(erratic) > 100f)
+        val erratic = listOf(mainAt(0, 22, 0, 1L), mainAt(1, 2, 0, 2L), mainAt(2, 5, 0, 3L))
+        assertTrue(bedtimeVarianceMinutes(erratic)!! > 100f)
     }
 }

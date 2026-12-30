@@ -377,4 +377,115 @@ class SleepTrackingViewModelStopAndDetailTest {
         assertThat(sleepRepository.getSession(napId)!!.sleepScore).isEqualTo(0)
         assertThat(vm.lastScore.value).isNull()
     }
+
+    @Test
+    fun `observeLastSession and loadSessionDetail match persisted profile-adjusted score`() = runBlocking {
+        database.userProfileDao().upsert(
+            dev.vic41148.somn.core.data.database.entity.UserProfileEntity(
+                targetSleepHours = 8.0f,
+                lifeStage = dev.vic41148.somn.core.domain.model.LifeStage.PREGNANT.name,
+                pregnancyTrimester = 3,
+                onboardingCompleted = true
+            )
+        )
+        val now = System.currentTimeMillis()
+        val start = now - 6 * 3600_000L
+        val sessionId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = start,
+                endTimeMillis = 0L,
+                isCompleted = false,
+                sessionType = SessionType.MAIN_SLEEP.name,
+                timezoneId = "UTC"
+            )
+        )
+        for (i in 0 until 720) {
+            database.sleepEpochDao().insert(
+                SleepEpochEntity(
+                    sessionId = sessionId,
+                    timestampMillis = start + i * 30_000L,
+                    stage = SleepStage.LIGHT.name,
+                    movementMagnitude = if (i % 2 == 0) 0.02f else 0.05f,
+                    movementVariability = if (i % 2 == 0) 0.01f else 0.03f
+                )
+            )
+        }
+
+        val stopVm = newViewModel()
+        var stopped = false
+        stopVm.stopTracking(context, onStopped = { stopped = true })
+        val stopDeadline = System.currentTimeMillis() + 3_000L
+        while (System.currentTimeMillis() < stopDeadline && !stopped) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(20)
+        }
+        assertThat(stopped).isTrue()
+        val persisted = sleepRepository.getSession(sessionId)!!
+
+        val homeVm = newViewModel()
+        val homeDeadline = System.currentTimeMillis() + 2_000L
+        while (System.currentTimeMillis() < homeDeadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            if (homeVm.lastScore.value != null) break
+            Thread.sleep(20)
+        }
+        assertThat(homeVm.lastScore.value).isNotNull()
+        assertThat(homeVm.lastScore.value!!.totalScore).isEqualTo(persisted.sleepScore)
+        assertThat(homeVm.lastScore.value!!.explanation).contains("${persisted.sleepScore}")
+
+        val detailVm = newViewModel()
+        detailVm.loadSessionDetail(sessionId)
+        val detailDeadline = System.currentTimeMillis() + 2_000L
+        while (System.currentTimeMillis() < detailDeadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            if (detailVm.lastScore.value != null) break
+            Thread.sleep(20)
+        }
+        assertThat(detailVm.lastScore.value).isNotNull()
+        assertThat(detailVm.lastScore.value!!.totalScore).isEqualTo(persisted.sleepScore)
+        assertThat(detailVm.lastScore.value!!.explanation).isEqualTo(homeVm.lastScore.value!!.explanation)
+    }
+
+    @Test
+    fun `observeLastSession and loadSessionDetail use diary explanation for DIARY sessions`() = runBlocking {
+        val now = System.currentTimeMillis()
+        val diaryId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = now - 8 * 3600_000L,
+                endTimeMillis = now - 3600_000L,
+                sleepDurationMinutes = 420,
+                timeInBedMinutes = 420,
+                sleepEfficiency = 100f,
+                sleepScore = 76,
+                moodRating = 4,
+                isCompleted = true,
+                sessionType = SessionType.DIARY.name,
+                timezoneId = "UTC"
+            )
+        )
+
+        val homeVm = newViewModel()
+        val homeDeadline = System.currentTimeMillis() + 2_000L
+        while (System.currentTimeMillis() < homeDeadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            if (homeVm.lastScore.value != null) break
+            Thread.sleep(20)
+        }
+        val homeScore = homeVm.lastScore.value!!
+        assertThat(homeScore.totalScore).isEqualTo(76)
+        assertThat(homeScore.explanation.lowercase()).contains("diary")
+        assertThat(homeScore.explanation.lowercase()).doesNotContain("efficiency")
+        assertThat(homeScore.explanation.lowercase()).doesNotContain("deep sleep")
+        assertThat(homeScore.explanation.lowercase()).doesNotContain("consistency")
+
+        val detailVm = newViewModel()
+        detailVm.loadSessionDetail(diaryId)
+        val detailDeadline = System.currentTimeMillis() + 2_000L
+        while (System.currentTimeMillis() < detailDeadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            if (detailVm.lastScore.value != null) break
+            Thread.sleep(20)
+        }
+        assertThat(detailVm.lastScore.value!!.explanation).isEqualTo(homeScore.explanation)
+    }
 }

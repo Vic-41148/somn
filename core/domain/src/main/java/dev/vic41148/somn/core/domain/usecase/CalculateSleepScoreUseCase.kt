@@ -40,24 +40,28 @@ class CalculateSleepScoreUseCase {
         session: SleepSession,
         efficiencyAndStagesEstimated: Boolean,
         targetHours: Float = DEFAULT_TARGET_HOURS,
-        averageBedtimeVarianceMinutes: Float = 30f
+        averageBedtimeVarianceMinutes: Float? = DEFAULT_BEDTIME_VARIANCE_MINUTES
     ): SleepScore {
-        val includeConsistency = session.sessionType != SessionType.SHIFT
+        val includeConsistency = session.sessionType != SessionType.SHIFT && averageBedtimeVarianceMinutes != null
         val durationScore = calculateDurationScore(session.sleepDurationMinutes, targetHours)
         val efficiencyScore = if (efficiencyAndStagesEstimated) calculateEfficiencyScore(session.sleepEfficiency) else 0
         val deepSleepScore = if (efficiencyAndStagesEstimated) calculateDeepSleepScore(session.deepSleepPercent, DEFAULT_DEEP_TARGET) else 0
         val consistencyScore = if (includeConsistency) calculateConsistencyScore(averageBedtimeVarianceMinutes) else 0
         val wakeEventsScore = calculateWakeEventsScore(session.wakeEvents)
 
-        val totalScore = weightedScore(
-            durationScore = durationScore,
-            efficiencyScore = efficiencyScore,
-            deepSleepScore = deepSleepScore,
-            consistencyScore = consistencyScore,
-            wakeEventsScore = wakeEventsScore,
-            efficiencyAndStagesEstimated = efficiencyAndStagesEstimated,
-            includeConsistency = includeConsistency
-        )
+        val cap = durationCap(session.sleepDurationMinutes, targetHours)
+        val totalScore = min(
+            weightedScore(
+                durationScore = durationScore,
+                efficiencyScore = efficiencyScore,
+                deepSleepScore = deepSleepScore,
+                consistencyScore = consistencyScore,
+                wakeEventsScore = wakeEventsScore,
+                efficiencyAndStagesEstimated = efficiencyAndStagesEstimated,
+                includeConsistency = includeConsistency
+            ),
+            cap
+        ).coerceIn(0, 100)
 
         val explanation = generateExplanation(
             totalScore, durationScore, efficiencyScore,
@@ -92,7 +96,7 @@ class CalculateSleepScoreUseCase {
         profile: UserProfile,
         efficiencyAndStagesEstimated: Boolean,
         cyclePhase: MenstrualCyclePhase? = null,
-        averageBedtimeVarianceMinutes: Float = 30f
+        averageBedtimeVarianceMinutes: Float? = DEFAULT_BEDTIME_VARIANCE_MINUTES
     ): SleepScoreAdjustment {
         // Use profile-calibrated targets
         val targetHours = profile.targetSleepHours
@@ -108,7 +112,7 @@ class CalculateSleepScoreUseCase {
         val deepSleepScore = if (efficiencyAndStagesEstimated) {
             calculateDeepSleepScore(session.deepSleepPercent, deepTarget)
         } else 0
-        val includeConsistency = session.sessionType != SessionType.SHIFT
+        val includeConsistency = session.sessionType != SessionType.SHIFT && averageBedtimeVarianceMinutes != null
         val consistencyScore = if (includeConsistency) {
             calculateConsistencyScore(
                 averageBedtimeVarianceMinutes,
@@ -120,15 +124,19 @@ class CalculateSleepScoreUseCase {
             adjustWakeExpectation(profile)
         )
 
-        val rawScore = weightedScore(
-            durationScore = durationScore,
-            efficiencyScore = efficiencyScore,
-            deepSleepScore = deepSleepScore,
-            consistencyScore = consistencyScore,
-            wakeEventsScore = wakeEventsScore,
-            efficiencyAndStagesEstimated = efficiencyAndStagesEstimated,
-            includeConsistency = includeConsistency
-        )
+        val cap = durationCap(session.sleepDurationMinutes, targetHours)
+        val rawScore = min(
+            weightedScore(
+                durationScore = durationScore,
+                efficiencyScore = efficiencyScore,
+                deepSleepScore = deepSleepScore,
+                consistencyScore = consistencyScore,
+                wakeEventsScore = wakeEventsScore,
+                efficiencyAndStagesEstimated = efficiencyAndStagesEstimated,
+                includeConsistency = includeConsistency
+            ),
+            cap
+        ).coerceIn(0, 100)
 
         // Calculate biological adjustments
         val adjustments = mutableListOf<AdjustmentReason>()
@@ -234,10 +242,25 @@ class CalculateSleepScoreUseCase {
         }
 
         val totalAdjustment = adjustments.sumOf { it.adjustment }.coerceAtMost(20) // Cap at +20
-        val adjustedScore = (rawScore + totalAdjustment).coerceIn(0, 100)
+        val ratio = session.sleepDurationMinutes / (targetHours * 60f)
+        val effectiveAdjustment = if (ratio < 0.75f) (totalAdjustment * ratio).toInt() else totalAdjustment
+        val adjustedScore = (rawScore + effectiveAdjustment).coerceIn(0, 100)
 
         // Generate explanation
-        val explanation = buildAdjustedExplanation(rawScore, adjustedScore, adjustments, session)
+        val explanation = buildAdjustedExplanation(
+            rawScore = rawScore,
+            adjustedScore = adjustedScore,
+            adjustments = adjustments,
+            effectiveAdjustment = effectiveAdjustment,
+            duration = durationScore,
+            efficiency = efficiencyScore,
+            deep = deepSleepScore,
+            consistency = consistencyScore,
+            wake = wakeEventsScore,
+            session = session,
+            efficiencyAndStagesEstimated = efficiencyAndStagesEstimated,
+            includeConsistency = includeConsistency
+        )
 
         return SleepScoreAdjustment(
             rawScore = rawScore,
@@ -245,8 +268,46 @@ class CalculateSleepScoreUseCase {
             adjustmentReasons = adjustments,
             explanation = explanation,
             russianExplanation = buildAdjustedExplanation(
-                rawScore, adjustedScore, adjustments, session, russian = true
+                rawScore = rawScore,
+                adjustedScore = adjustedScore,
+                adjustments = adjustments,
+                effectiveAdjustment = effectiveAdjustment,
+                duration = durationScore,
+                efficiency = efficiencyScore,
+                deep = deepSleepScore,
+                consistency = consistencyScore,
+                wake = wakeEventsScore,
+                session = session,
+                efficiencyAndStagesEstimated = efficiencyAndStagesEstimated,
+                includeConsistency = includeConsistency,
+                russian = true
             )
+        )
+    }
+
+    /**
+     * Builds display details for a self-reported [SessionType.DIARY] session using its stored
+     * [DiarySessionUseCase] duration-and-quality score instead of running sensor scoring.
+     */
+    fun diaryScoreDetails(
+        session: SleepSession,
+        targetHours: Float = DEFAULT_TARGET_HOURS
+    ): SleepScore {
+        val total = session.sleepScore.coerceIn(0, 100)
+        val durationScore = calculateDurationScore(session.sleepDurationMinutes, targetHours)
+        val wakeScore = calculateWakeEventsScore(session.wakeEvents)
+        val quality = session.moodRating.takeIf { it in 1..5 }
+        val enExplanation = buildDiaryExplanation(total, session.sleepDurationMinutes, quality, russian = false)
+        val ruExplanation = buildDiaryExplanation(total, session.sleepDurationMinutes, quality, russian = true)
+        return SleepScore(
+            totalScore = total,
+            durationScore = durationScore,
+            efficiencyScore = 0,
+            deepSleepScore = 0,
+            consistencyScore = 0,
+            wakeEventsScore = wakeScore,
+            explanation = enExplanation,
+            russianExplanation = ruExplanation
         )
     }
 
@@ -255,7 +316,7 @@ class CalculateSleepScoreUseCase {
         profile: UserProfile?,
         efficiencyAndStagesEstimated: Boolean,
         cyclePhase: MenstrualCyclePhase? = null,
-        averageBedtimeVarianceMinutes: Float = 30f
+        averageBedtimeVarianceMinutes: Float? = DEFAULT_BEDTIME_VARIANCE_MINUTES
     ): SleepScore {
         if (profile == null) {
             return invoke(
@@ -271,7 +332,7 @@ class CalculateSleepScoreUseCase {
             cyclePhase = cyclePhase,
             averageBedtimeVarianceMinutes = averageBedtimeVarianceMinutes
         )
-        val includeConsistency = session.sessionType != SessionType.SHIFT
+        val includeConsistency = session.sessionType != SessionType.SHIFT && averageBedtimeVarianceMinutes != null
         val consistencyScore = if (includeConsistency) {
             calculateConsistencyScore(
                 averageBedtimeVarianceMinutes,
@@ -295,7 +356,7 @@ class CalculateSleepScoreUseCase {
         profile: UserProfile?,
         efficiencyAndStagesEstimated: Boolean,
         cyclePhase: MenstrualCyclePhase? = null,
-        averageBedtimeVarianceMinutes: Float = 30f
+        averageBedtimeVarianceMinutes: Float? = DEFAULT_BEDTIME_VARIANCE_MINUTES
     ): Int = scoreDetailsForSession(
         session = session,
         profile = profile,
@@ -331,6 +392,21 @@ class CalculateSleepScoreUseCase {
     }
 
     // ---- Sub-score calculations ----
+
+    /**
+     * Smooth piecewise-linear dominance ceiling for severely short sleeps so default/low
+     * bedtime variance or few wake events cannot inflate a < 4h night into "Good" (60+).
+     * Leaves >= 75% of target (>= 6h on an 8h target) completely untouched.
+     */
+    private fun durationCap(actualMinutes: Int, targetHours: Float): Int {
+        val ratio = actualMinutes / (targetHours * 60f)
+        return when {
+            ratio >= 0.75f -> 100
+            ratio >= 0.50f -> (55 + (ratio - 0.50f) * 140f).toInt()
+            ratio >= 0.25f -> (35 + (ratio - 0.25f) * 80f).toInt()
+            else -> (10 + ratio * 100f).toInt()
+        }.coerceIn(0, 100)
+    }
 
     private fun calculateDurationScore(actualMinutes: Int, targetHours: Float): Int {
         val targetMinutes = targetHours * 60
@@ -456,15 +532,15 @@ class CalculateSleepScoreUseCase {
 
     // ---- Explanation generation ----
 
-    private fun generateExplanation(
-        total: Int, duration: Int, efficiency: Int,
-        deep: Int, consistency: Int, wake: Int,
-        session: SleepSession,
+    private fun weakestActiveFactor(
+        duration: Int,
+        efficiency: Int,
+        deep: Int,
+        consistency: Int,
+        wake: Int,
         efficiencyAndStagesEstimated: Boolean,
-        includeConsistency: Boolean = true,
-        russian: Boolean = false
-    ): String {
-        // Find the weakest factor among components that were actually scored.
+        includeConsistency: Boolean
+    ): String? {
         val scores = buildMap {
             put("sleep duration", duration)
             if (efficiencyAndStagesEstimated) {
@@ -476,29 +552,45 @@ class CalculateSleepScoreUseCase {
             }
             put("wake events", wake)
         }
-        val weakest = scores.minByOrNull { it.value }
+        return scores.minByOrNull { it.value }?.key
+    }
+
+    private fun factorRuLabel(factorKey: String?): String = when (factorKey) {
+        "sleep duration" -> "длительность сна"
+        "sleep efficiency" -> "эффективность сна"
+        "deep sleep" -> "глубокий сон"
+        "schedule consistency" -> "регулярность режима"
+        else -> "число пробуждений"
+    }
+
+    private fun generateExplanation(
+        total: Int, duration: Int, efficiency: Int,
+        deep: Int, consistency: Int, wake: Int,
+        session: SleepSession,
+        efficiencyAndStagesEstimated: Boolean,
+        includeConsistency: Boolean = true,
+        russian: Boolean = false
+    ): String {
+        val weakestKey = weakestActiveFactor(
+            duration, efficiency, deep, consistency, wake,
+            efficiencyAndStagesEstimated, includeConsistency
+        )
 
         if (russian) {
-            val factor = when (weakest?.key) {
-                "sleep duration" -> "длительность сна"
-                "sleep efficiency" -> "эффективность сна"
-                "deep sleep" -> "глубокий сон"
-                "schedule consistency" -> "регулярность режима"
-                else -> "число пробуждений"
-            }
+            val factor = factorRuLabel(weakestKey)
             return when {
                 total >= 80 -> "Отличная ночь! Все показатели сна в норме."
-                total >= 60 -> "Хороший сон. Можно улучшить: $factor."
-                total >= 40 -> "Сон ниже среднего. Сильнее всего повлияло: $factor. Стоит скорректировать режим."
-                else -> "Тяжёлая ночь. Показатель «$factor» заметно ниже вашей нормы."
+                total >= 60 -> "Хорошая ночь. Можно улучшить: $factor."
+                total >= 40 -> "Средняя ночь. Сильнее всего повлияло: $factor. Стоит скорректировать режим."
+                else -> "Ночь восстановления. Показатель «$factor» заметно ниже цели. Постарайтесь отдохнуть."
             }
         }
 
         return when {
             total >= 80 -> "Great night! All your sleep metrics look healthy."
-            total >= 60 -> "Decent sleep. Your ${weakest?.key} could use some improvement."
-            total >= 40 -> "Below average night. Your ${weakest?.key} was the biggest factor. Consider adjusting your routine."
-            else -> "Rough night. Your ${weakest?.key} was significantly below your normal baseline."
+            total >= 60 -> "Solid night. Your $weakestKey could use some improvement."
+            total >= 40 -> "Fair night. Your $weakestKey was the biggest factor. Consider adjusting your routine."
+            else -> "Recovering night. Your $weakestKey was significantly below your target. Prioritize rest tonight."
         }
     }
 
@@ -506,43 +598,90 @@ class CalculateSleepScoreUseCase {
         rawScore: Int,
         adjustedScore: Int,
         adjustments: List<AdjustmentReason>,
+        effectiveAdjustment: Int,
+        duration: Int,
+        efficiency: Int,
+        deep: Int,
+        consistency: Int,
+        wake: Int,
         session: SleepSession,
+        efficiencyAndStagesEstimated: Boolean,
+        includeConsistency: Boolean,
         russian: Boolean = false
     ): String {
-        if (adjustments.isEmpty()) {
-            if (russian) {
-                return when {
-                    rawScore >= 80 -> "Отличная ночь! Все показатели сна в норме."
-                    rawScore >= 60 -> "В целом сон хороший."
-                    rawScore >= 40 -> "Сон ниже среднего. Стоит скорректировать режим."
-                    else -> "Тяжёлая ночь. Постарайтесь сегодня отдохнуть."
-                }
-            }
-            return when {
-                rawScore >= 80 -> "Great night! All your sleep metrics look healthy."
-                rawScore >= 60 -> "Decent sleep overall."
-                rawScore >= 40 -> "Below average night. Consider adjusting your routine."
-                else -> "Rough night. Try to prioritise rest tonight."
-            }
+        if (adjustments.isEmpty() || effectiveAdjustment <= 0) {
+            return generateExplanation(
+                total = adjustedScore,
+                duration = duration,
+                efficiency = efficiency,
+                deep = deep,
+                consistency = consistency,
+                wake = wake,
+                session = session,
+                efficiencyAndStagesEstimated = efficiencyAndStagesEstimated,
+                includeConsistency = includeConsistency,
+                russian = russian
+            )
         }
 
+        val weakestKey = weakestActiveFactor(
+            duration, efficiency, deep, consistency, wake,
+            efficiencyAndStagesEstimated, includeConsistency
+        )
         val adjustmentSummary = adjustments.joinToString("; ") {
             if (russian) factorRu(it.factor) else it.factor
         }
         if (russian) {
+            val factor = factorRuLabel(weakestKey)
             return when {
                 adjustedScore >= 80 ->
-                    "Оценка $rawScore, с поправками — $adjustedScore. Учтено: $adjustmentSummary. Отличный сон для ваших условий!"
+                    "Оценка $rawScore, с поправками — $adjustedScore. Учтено: $adjustmentSummary. Отличная ночь для ваших условий!"
                 adjustedScore >= 60 ->
-                    "Оценка $rawScore, с поправками — $adjustedScore ($adjustmentSummary). Сон в целом хороший. Ваш организм восстанавливается."
+                    "Оценка $rawScore, с поправками — $adjustedScore ($adjustmentSummary). Хорошая ночь. Можно улучшить: $factor."
+                adjustedScore >= 40 ->
+                    "Оценка $rawScore, с поправками — $adjustedScore ($adjustmentSummary). Средняя ночь. Сильнее всего повлияло: $factor."
                 else ->
-                    "Оценка $rawScore, с поправками — $adjustedScore ($adjustmentSummary). Постарайтесь больше отдыхать."
+                    "Оценка $rawScore, с поправками — $adjustedScore ($adjustmentSummary). Ночь восстановления. Показатель «$factor» заметно ниже цели."
             }
         }
         return when {
-            adjustedScore >= 80 -> "You scored $rawScore, adjusted to $adjustedScore. Accounting for: $adjustmentSummary. Great sleep given your circumstances!"
-            adjustedScore >= 60 -> "You scored $rawScore, adjusted to $adjustedScore ($adjustmentSummary). Decent sleep. Your body is doing its best."
-            else -> "You scored $rawScore, adjusted to $adjustedScore ($adjustmentSummary). Consider prioritizing rest."
+            adjustedScore >= 80 ->
+                "You scored $rawScore, adjusted to $adjustedScore. Accounting for: $adjustmentSummary. Great night given your circumstances!"
+            adjustedScore >= 60 ->
+                "You scored $rawScore, adjusted to $adjustedScore ($adjustmentSummary). Solid night. Your $weakestKey could use some improvement."
+            adjustedScore >= 40 ->
+                "You scored $rawScore, adjusted to $adjustedScore ($adjustmentSummary). Fair night. Your $weakestKey was the biggest factor."
+            else ->
+                "You scored $rawScore, adjusted to $adjustedScore ($adjustmentSummary). Recovering night. Your $weakestKey was significantly below your target. Prioritize rest tonight."
+        }
+    }
+
+    private fun buildDiaryExplanation(
+        total: Int,
+        durationMinutes: Int,
+        quality: Int?,
+        russian: Boolean
+    ): String {
+        val hours = durationMinutes / 60
+        val mins = durationMinutes % 60
+        return if (russian) {
+            val qualityPart = quality?.let { " и оценке качества $it/5" } ?: ""
+            val opener = when {
+                total >= 80 -> "Отличная ночь!"
+                total >= 60 -> "Хорошая ночь."
+                total >= 40 -> "Средняя ночь."
+                else -> "Ночь восстановления."
+            }
+            "$opener Оценка дневника по длительности (${hours} ч ${mins} мин)$qualityPart."
+        } else {
+            val qualityPart = quality?.let { " and quality $it/5" } ?: ""
+            val opener = when {
+                total >= 80 -> "Great night!"
+                total >= 60 -> "Solid night."
+                total >= 40 -> "Fair night."
+                else -> "Recovering night."
+            }
+            "$opener Diary score based on your logged duration (${hours}h ${mins}m)$qualityPart."
         }
     }
 
