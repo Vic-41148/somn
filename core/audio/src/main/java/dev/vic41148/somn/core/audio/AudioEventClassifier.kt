@@ -65,6 +65,13 @@ class AudioEventClassifier(
     private var epochMarginDbSum = 0.0
     private var epochMarginDbCount = 0
 
+    @Volatile
+    var lastBufferWasLoud: Boolean = false
+        private set
+
+    val isInOpenEpisode: Boolean
+        get() = loudBufferCount > 0
+
     /**
      * Clears any in-progress open episode buffer and counters after an audio
      * capture buffer drop (v0.2.9 Item 1.4), while keeping the warmed-up
@@ -81,6 +88,7 @@ class AudioEventClassifier(
         bufferedSampleCount = 0
         epochMarginDbSum = 0.0
         epochMarginDbCount = 0
+        lastBufferWasLoud = false
     }
 
     /**
@@ -100,7 +108,10 @@ class AudioEventClassifier(
      * Processes an audio buffer and returns an AudioEvent if an event just finished.
      */
     fun processBuffer(buffer: ShortArray, sessionId: Long, timestampMillis: Long): Pair<AudioEvent, ShortArray>? {
-        if (buffer.isEmpty()) return null
+        if (buffer.isEmpty()) {
+            lastBufferWasLoud = false
+            return null
+        }
         val rms = calculateRMS(buffer)
         val db = calculateDecibels(rms)
         val zcr = calculateZCR(buffer)
@@ -114,6 +125,7 @@ class AudioEventClassifier(
         } else {
             db > (LOUD_THRESHOLD_DB - clampedOffsetDb)
         }
+        lastBufferWasLoud = isLoud
 
         // Freeze the ambient floor during open episodes once warm-up has completed,
         // and during warm-up itself if the input is far louder than any plausible

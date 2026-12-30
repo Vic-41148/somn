@@ -2,6 +2,7 @@ package dev.vic41148.somn.core.audio
 
 import dev.vic41148.somn.core.domain.model.AudioEventType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
@@ -357,5 +358,36 @@ class AudioEventClassifierTest {
             }
         }
         assertEquals(listOf(AudioEventType.SNORE, AudioEventType.TALK), emitted)
+    }
+
+    @Test
+    fun `lastBufferWasLoud tracks live loudness and clears on close or reset`() {
+        val loud = toneWithAmp(150.0, 0.5)
+        val c = AudioEventClassifier()
+        // Loud buffer 1 & 2: episode is open, processBuffer still returns null, lastBufferWasLoud is true.
+        assertEquals(null, c.processBuffer(loud, sessionId = 1, timestampMillis = 0L))
+        assertTrue(c.lastBufferWasLoud)
+        assertTrue(c.isInOpenEpisode)
+        assertEquals(null, c.processBuffer(loud, sessionId = 1, timestampMillis = 1000L))
+        assertTrue(c.lastBufferWasLoud)
+
+        // Quiet buffers 1..3: still open, but current buffer is quiet so lastBufferWasLoud is false.
+        for (sec in 2..4) {
+            assertEquals(null, c.processBuffer(quietBuffer(), sessionId = 1, timestampMillis = sec * 1000L))
+            assertFalse(c.lastBufferWasLoud)
+            assertTrue(c.isInOpenEpisode)
+        }
+        // Quiet buffer 4 closes and emits the event, while lastBufferWasLoud stays false.
+        val emitted = c.processBuffer(quietBuffer(), sessionId = 1, timestampMillis = 5000L)
+        assertTrue(emitted != null)
+        assertFalse(c.lastBufferWasLoud)
+        assertFalse(c.isInOpenEpisode)
+
+        // Loud followed by resetStreamingState clears both flags.
+        c.processBuffer(loud, sessionId = 1, timestampMillis = 6000L)
+        assertTrue(c.lastBufferWasLoud)
+        c.resetStreamingState()
+        assertFalse(c.lastBufferWasLoud)
+        assertFalse(c.isInOpenEpisode)
     }
 }

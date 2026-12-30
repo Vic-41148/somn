@@ -69,6 +69,8 @@ internal suspend fun finalizeEpochsAdaptively(
                     "shadow_p90_settled" to gate.p90Settled,
                     "shadow_ratio" to gate.ratio,
                     "shadow_movement_epochs" to gate.movementEpochs,
+                    "shadow_interior_bouts" to gate.interiorBouts,
+                    "shadow_interior_movement_epochs" to gate.interiorMovementEpochs,
                     "shadow_3state_awake" to threeState.awakeEpochs,
                     "shadow_3state_restless" to threeState.restlessEpochs,
                     "shadow_3state_still" to threeState.stillEpochs

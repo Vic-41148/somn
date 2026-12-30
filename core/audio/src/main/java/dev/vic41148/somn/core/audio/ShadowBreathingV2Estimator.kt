@@ -9,7 +9,6 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
-import kotlin.math.tan
 
 data class ShadowBreathingV2WindowResult(
     val brpm: Double?,
@@ -296,10 +295,52 @@ class ShadowBreathingV2Estimator(
         )
     }
 
+    private fun interpolateMasked(raw: DoubleArray, masked: BooleanArray): DoubleArray? {
+        val firstUnmasked = masked.indexOfFirst { !it }
+        if (firstUnmasked < 0) return null
+        if (masked.none { it }) return raw
+        val filled = raw.copyOf()
+        for (i in 0 until firstUnmasked) {
+            filled[i] = raw[firstUnmasked]
+        }
+        var prev = firstUnmasked
+        var i = firstUnmasked + 1
+        while (i < filled.size) {
+            if (!masked[i]) {
+                prev = i
+                i++
+                continue
+            }
+            var next = i + 1
+            while (next < filled.size && masked[next]) {
+                next++
+            }
+            if (next >= filled.size) {
+                for (j in i until filled.size) {
+                    filled[j] = raw[prev]
+                }
+                break
+            }
+            val span = (next - prev).toDouble()
+            val v0 = raw[prev]
+            val v1 = raw[next]
+            for (j in i until next) {
+                val frac = (j - prev) / span
+                filled[j] = v0 + (v1 - v0) * frac
+            }
+            prev = next
+            i = next + 1
+        }
+        return filled
+    }
+
     private fun evaluateBand(raw: DoubleArray, masked: BooleanArray): Double? {
+        // 0. Linearly interpolate masked frames before moving-average filters to prevent spike leakage.
+        val filled = interpolateMasked(raw, masked) ?: return null
+
         // 1. Reflect-padded 81-frame centred moving average detrend.
-        val trend = reflectMovingAverage(raw, DETREND_WINDOW)
-        val detrended = DoubleArray(raw.size) { i -> raw[i] - trend[i] }
+        val trend = reflectMovingAverage(filled, DETREND_WINDOW)
+        val detrended = DoubleArray(filled.size) { i -> filled[i] - trend[i] }
 
         // 2. 5-frame centred smoothing.
         val smoothed = reflectMovingAverage(detrended, SMOOTH_WINDOW)

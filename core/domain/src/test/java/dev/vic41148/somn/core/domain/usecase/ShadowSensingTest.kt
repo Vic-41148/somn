@@ -227,4 +227,108 @@ class ShadowSensingTest {
         assertTrue(summary.stillEpochs > 0)
         assertEquals(epochs.size, summary.awakeEpochs + summary.restlessEpochs + summary.stillEpochs)
     }
+
+    // S-1 regression: sparse v2 active night (~2% single-epoch turns, p90/p25 < 1.5) passes BTA.
+    @Test
+    fun `sparse v2 active night passes BTA gate despite low p90 over p25 ratio`() {
+        val turnIndices = setOf(30, 80, 130, 180, 230, 280, 330, 380, 430, 480, 530, 570)
+        val epochs = List(600) { i ->
+            if (i in turnIndices) {
+                epoch(i, vecRms = 0.04f, deltaThetaMaxDeg = 1.2f)
+            } else {
+                epoch(i, vecRms = 0.004f, deltaThetaMaxDeg = 0.05f)
+            }
+        }
+        val gate = AdaptiveStageClassifier.evaluateShadowVectorSettlingGate(epochs)
+        assertTrue("Expected low p90/p25 ratio < 1.5, got ${gate.ratio}", gate.ratio < 1.5f)
+        assertTrue("Expected interiorBouts >= 4, got ${gate.interiorBouts}", gate.interiorBouts >= 4)
+        assertTrue("Expected sparse v2 active night to pass BTA gate, got $gate", gate.passed)
+    }
+
+    // S-1 regression: Pause-2 in handling collapses into 1 interior bout and fails BTA.
+    @Test
+    fun `pause-2 handling burst followed by stillness fails BTA gate`() {
+        val epochs = List(400) { i ->
+            when {
+                i < 10 -> epoch(i, vecRms = 0.25f, deltaThetaMaxDeg = 4.0f) // initial handling
+                i in 10..11 -> epoch(i, vecRms = 0.004f, deltaThetaMaxDeg = 0.05f) // K=2 settle
+                i in 12..26 -> epoch(i, vecRms = 0.25f, deltaThetaMaxDeg = 4.0f) // 1 interior bout
+                else -> epoch(i, vecRms = 0.004f, deltaThetaMaxDeg = 0.05f) // long stillness
+            }
+        }
+        val gate = AdaptiveStageClassifier.evaluateShadowVectorSettlingGate(epochs)
+        assertTrue("Expected settledCount >= 240, got ${gate.settledCount}", gate.settledCount >= 240)
+        assertTrue("Expected interiorMovementEpochs >= 15, got ${gate.interiorMovementEpochs}", gate.interiorMovementEpochs >= 15)
+        assertEquals(1, gate.interiorBouts)
+        assertFalse("Expected pause-2 handling splice to fail BTA gate, got $gate", gate.passed)
+    }
+
+    // S-1 regression: 800-epoch tail-45 splice leaves only 1 interior bout and fails BTA.
+    @Test
+    fun `tail-45 splice on 800-epoch quiet night fails BTA gate`() {
+        val epochs = List(800) { i ->
+            if (i >= 755) {
+                epoch(i, vecRms = 0.20f, deltaThetaMaxDeg = 3.5f)
+            } else {
+                epoch(i, vecRms = 0.004f, deltaThetaMaxDeg = 0.05f)
+            }
+        }
+        val gate = AdaptiveStageClassifier.evaluateShadowVectorSettlingGate(epochs)
+        assertTrue("Expected settledCount >= 240, got ${gate.settledCount}", gate.settledCount >= 240)
+        assertEquals(1, gate.interiorBouts)
+        assertFalse("Expected tail-45 splice to fail BTA gate, got $gate", gate.passed)
+    }
+
+    // Audit M01: tilt-only movement epochs satisfy the BTA gate above threshold and fail below.
+    @Test
+    fun `tilt-only movement epochs gate on SHADOW_TILT_DEG_THRESHOLD`() {
+        val tiltIndices = setOf(40, 100, 160, 220, 280, 340, 400, 460)
+        val above = List(600) { i ->
+            epoch(i, vecRms = 0.004f, deltaThetaMaxDeg = if (i in tiltIndices) 0.8f else 0.05f)
+        }
+        val aboveGate = AdaptiveStageClassifier.evaluateShadowVectorSettlingGate(above)
+        assertEquals(8, aboveGate.movementEpochs)
+        assertEquals(8, aboveGate.interiorBouts)
+        assertTrue("Expected tilt-only 0.8 deg epochs to pass BTA gate, got $aboveGate", aboveGate.passed)
+
+        val below = List(600) { i ->
+            epoch(i, vecRms = 0.004f, deltaThetaMaxDeg = if (i in tiltIndices) 0.4f else 0.05f)
+        }
+        val belowGate = AdaptiveStageClassifier.evaluateShadowVectorSettlingGate(below)
+        assertEquals(0, belowGate.movementEpochs)
+        assertFalse("Expected tilt-only 0.4 deg epochs to fail BTA gate, got $belowGate", belowGate.passed)
+    }
+
+    // Audit M02: exact 6-of-8 vs 5-of-8 consensus boundary on CausalSmartWakeDetector.
+    @Test
+    fun `causal smart wake detector requires 6 of 8 movement epochs for fired6of8`() {
+        val detector = CausalSmartWakeDetector()
+        // 10 epochs settle + 40 epochs baseline history
+        repeat(50) { i ->
+            val d = detector.onEpoch(baseTs + i * 30_000L, 0.004f, 0.05f)
+            assertFalse(d.fired6of8)
+        }
+        // Feed 5 movement epochs followed by 3 quiet epochs -> 5-of-8 must NOT fire.
+        var last = detector.onEpoch(baseTs + 50 * 30_000L, 0.05f, 0.8f)
+        assertFalse(last.fired6of8)
+        repeat(4) { k ->
+            last = detector.onEpoch(baseTs + (51 + k) * 30_000L, 0.05f, 0.8f)
+            assertFalse("5-of-8 window must not fire at move #${k + 2}", last.fired6of8)
+        }
+        repeat(3) { k ->
+            last = detector.onEpoch(baseTs + (55 + k) * 30_000L, 0.004f, 0.05f)
+            assertFalse("5-of-8 window must not fire on quiet epoch ${k + 1}", last.fired6of8)
+        }
+        // Next epoch pushes out the oldest movement epoch if quiet; reset cleanly with a fresh detector for 6-of-8.
+        val d2 = CausalSmartWakeDetector()
+        repeat(50) { i ->
+            d2.onEpoch(baseTs + i * 30_000L, 0.004f, 0.05f)
+        }
+        var d2Last = d2.onEpoch(baseTs + 50 * 30_000L, 0.05f, 0.8f)
+        repeat(5) { k ->
+            d2Last = d2.onEpoch(baseTs + (51 + k) * 30_000L, 0.05f, 0.8f)
+            if (k < 4) assertFalse("Should not fire before 6th movement epoch", d2Last.fired6of8)
+        }
+        assertTrue("Expected 6-of-8 movement epochs to fire", d2Last.fired6of8)
+    }
 }

@@ -40,7 +40,9 @@ data class ShadowVectorGateResult(
     val p25Settled: Float,
     val p90Settled: Float,
     val ratio: Float,
-    val movementEpochs: Int
+    val movementEpochs: Int,
+    val interiorBouts: Int = 0,
+    val interiorMovementEpochs: Int = 0
 )
 
 /**
@@ -56,6 +58,9 @@ class AdaptiveStageClassifier {
         const val SHADOW_GATE_MIN_SETTLED_EPOCHS = 240
         const val SHADOW_GATE_MIN_RATIO = 3.0f
         const val SHADOW_GATE_MIN_MOVEMENT_EPOCHS = 4
+        const val SHADOW_GATE_MIN_INTERIOR_BOUTS = 4
+        const val SHADOW_GATE_TAIL_TRIM_EPOCHS = 10
+        const val SHADOW_GATE_BOUT_GAP_EPOCHS = 2
         const val SHADOW_MOVEMENT_MULTIPLIER = 4.0f
         const val SHADOW_TILT_DEG_THRESHOLD = 0.5f
         private const val SHADOW_VEC_FLOOR = 1e-6f
@@ -232,9 +237,35 @@ class AdaptiveStageClassifier {
                 epoch.vecRms!! > movementThreshold ||
                     (epoch.deltaThetaMaxDeg?.takeIf(Float::isFinite) ?: 0f) > SHADOW_TILT_DEG_THRESHOLD
             }
+            val interiorEpochs = if (settledEpochs.size > 2 * SHADOW_GATE_TAIL_TRIM_EPOCHS) {
+                settledEpochs.dropLast(SHADOW_GATE_TAIL_TRIM_EPOCHS)
+            } else {
+                settledEpochs
+            }
+            var interiorMovementEpochs = 0
+            var interiorBouts = 0
+            var lastMoveIdx = -1
+            var interiorMaxVec = 0f
+            var interiorMaxTiltDeg = 0f
+            for (idx in interiorEpochs.indices) {
+                val epoch = interiorEpochs[idx]
+                val v = epoch.vecRms!!
+                val tilt = epoch.deltaThetaMaxDeg?.takeIf(Float::isFinite) ?: 0f
+                if (v > interiorMaxVec) interiorMaxVec = v
+                if (tilt > interiorMaxTiltDeg) interiorMaxTiltDeg = tilt
+                if (v > movementThreshold || tilt > SHADOW_TILT_DEG_THRESHOLD) {
+                    interiorMovementEpochs++
+                    if (lastMoveIdx < 0 || idx - lastMoveIdx > SHADOW_GATE_BOUT_GAP_EPOCHS) {
+                        interiorBouts++
+                    }
+                    lastMoveIdx = idx
+                }
+            }
+            val interiorMaxRatio = interiorMaxVec / denom
             val passed = settledEpochs.size >= SHADOW_GATE_MIN_SETTLED_EPOCHS &&
-                ratio >= SHADOW_GATE_MIN_RATIO &&
-                movementEpochs >= SHADOW_GATE_MIN_MOVEMENT_EPOCHS
+                interiorBouts >= SHADOW_GATE_MIN_INTERIOR_BOUTS &&
+                interiorMovementEpochs >= SHADOW_GATE_MIN_MOVEMENT_EPOCHS &&
+                (interiorMaxRatio >= SHADOW_GATE_MIN_RATIO || interiorMaxTiltDeg > SHADOW_TILT_DEG_THRESHOLD)
             return ShadowVectorGateResult(
                 passed = passed,
                 settledCount = settledEpochs.size,
@@ -243,7 +274,9 @@ class AdaptiveStageClassifier {
                 p25Settled = p25Settled,
                 p90Settled = p90Settled,
                 ratio = ratio,
-                movementEpochs = movementEpochs
+                movementEpochs = movementEpochs,
+                interiorBouts = interiorBouts,
+                interiorMovementEpochs = interiorMovementEpochs
             )
         }
 

@@ -67,4 +67,25 @@ class ShadowBreathingV2EstimatorTest {
         }
         assertEquals(0, estimator.sessionSummary().acceptedWindows)
     }
+
+    @Test
+    fun `detects 15 bpm breathing despite periodic full-scale masked spikes`() {
+        val estimator = ShadowBreathingV2Estimator()
+        val pcm = synthBreathingPcm(seconds = 150, brpm = 15.0)
+        val chunk = AudioCollector.SAMPLE_RATE
+        var lastEmitted: Double? = null
+        for (sec in 0 until 150) {
+            val offset = sec * chunk
+            val isSpike = sec > 0 && sec % 25 == 0
+            val buf = if (isSpike) {
+                ShortArray(chunk) { i -> if (i % 2 == 0) Short.MAX_VALUE else (-Short.MAX_VALUE).toShort() }
+            } else {
+                pcm.copyOfRange(offset, offset + chunk)
+            }
+            val res = estimator.processBuffer(buf, masked = isSpike)
+            if (res?.brpm != null) lastEmitted = res.brpm
+        }
+        assertNotNull("Expected 15 bpm emission despite masked +40 dB spikes", lastEmitted)
+        assertEquals(15.0, lastEmitted!!, 1.5)
+    }
 }

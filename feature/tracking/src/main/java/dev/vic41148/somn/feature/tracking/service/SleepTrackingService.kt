@@ -856,7 +856,7 @@ class SleepTrackingService : Service() {
         }
         val buffer = chunk.samples
         val result = audioEventClassifier.processBuffer(buffer, sessionId, chunk.captureTimestampMillis)
-        val hasRecentMotionOrAudio = result != null ||
+        val hasRecentMotionOrAudio = audioEventClassifier.lastBufferWasLoud ||
             overlapsMotionSpike(
                 chunk.captureTimestampMillis,
                 chunk.captureTimestampMillis + (buffer.size * 1000L / AudioCollector.SAMPLE_RATE),
@@ -871,6 +871,7 @@ class SleepTrackingService : Service() {
             val eventEndMs = event.timestampMillis + event.durationSeconds * 1_000L
             if (overlapsMotionSpike(event.timestampMillis, eventEndMs, motionSpikeSnapshot())) {
                 _droppedBumpAudioEvents.update { it + 1 }
+                rejectedAudioCounts.merge("motion_spike", 1) { a, b -> a + b }
                 android.util.Log.i(
                     "SleepTrackingService",
                     "Suppressed ${event.type} audio event overlapping a motion spike " +
