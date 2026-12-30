@@ -145,14 +145,20 @@ fun assessReadiness(
 
     val contributors = mutableListOf<ReadinessContributor>()
 
-    // Last night (weight 0.35), the score Somn already computes, reused directly.
+    // Last night (weight 0.30), sensor-backed sleep score only (Diary uses duration/debt/consistency).
+    val lastHasSensorScore = last.countsTowardStageBaselines()
     contributors.add(
         ReadinessContributor(
             label = if (russian) "Прошлая ночь" else "Last night",
-            detail = if (russian) "Оценка ${last.sleepScore} · ${duration(last.sleepDurationMinutes, russian)}"
-                else "Score ${last.sleepScore} · ${formatDurationShort(last.sleepDurationMinutes)}",
-            score = last.sleepScore,
-            hasData = true,
+            detail = if (!lastHasSensorScore) {
+                duration(last.sleepDurationMinutes, russian)
+            } else if (russian) {
+                "Оценка ${last.sleepScore} · ${duration(last.sleepDurationMinutes, russian)}"
+            } else {
+                "Score ${last.sleepScore} · ${formatDurationShort(last.sleepDurationMinutes)}"
+            },
+            score = if (lastHasSensorScore) last.sleepScore else 0,
+            hasData = lastHasSensorScore,
             weight = 0.30f
         )
     )
@@ -244,8 +250,8 @@ fun assessReadiness(
     else (available.sumOf { it.score * it.weight.toDouble() } / totalWeight).toInt()
 
     // Debt dominance: a very short last night caps the verdict, good vitals cannot
-    // offset lost sleep.
-    if (last.sleepScore < 45) score = minOf(score, 59)
+    // offset lost sleep. Skip synthetic Diary scores (no sensor-backed score).
+    if (lastHasSensorScore && last.sleepScore < 45) score = minOf(score, 59)
 
     return ReadinessResult(
         score = score.coerceIn(0, 100),

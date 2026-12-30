@@ -252,4 +252,48 @@ class TrendsHonestyTest {
         assertThat(viewModel.rangedAllSessions.value.map { it.id }).containsExactly(mainId, napId, commuteId).inOrder()
         jobs.forEach { it.cancel() }
     }
+
+    @Test
+    fun trends_excludesDiarySyntheticScoreFromScoreMetric_keepsDuration() = runBlocking {
+        val now = System.currentTimeMillis()
+        val mainId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = now - 48 * 3600_000L,
+                endTimeMillis = now - 40 * 3600_000L,
+                sleepDurationMinutes = 480,
+                sleepScore = 88,
+                isCompleted = true,
+                sessionType = SessionType.MAIN_SLEEP.name
+            )
+        )
+        val diaryId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = now - 24 * 3600_000L,
+                endTimeMillis = now - 16 * 3600_000L,
+                sleepDurationMinutes = 450,
+                sleepScore = 52,
+                isCompleted = true,
+                sessionType = SessionType.DIARY.name
+            )
+        )
+
+        val jobs = listOf(
+            launch { viewModel.sessions.collect {} },
+            launch { viewModel.rangedSessions.collect {} },
+            launch { viewModel.metricSessions.collect {} },
+            launch { viewModel.trendStats.collect {} }
+        )
+        drain()
+
+        viewModel.selectMetric(TrendMetric.SCORE)
+        drain()
+        assertThat(viewModel.metricSessions.value.map { it.id }).containsExactly(mainId)
+        assertThat(viewModel.trendStats.value!!.average).isEqualTo("88")
+
+        viewModel.selectMetric(TrendMetric.DURATION_HOURS)
+        drain()
+        assertThat(viewModel.metricSessions.value.map { it.id }).containsExactly(mainId, diaryId).inOrder()
+
+        jobs.forEach { it.cancel() }
+    }
 }

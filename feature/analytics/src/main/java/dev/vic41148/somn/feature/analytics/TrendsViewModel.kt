@@ -8,6 +8,7 @@ import dev.vic41148.somn.core.data.repository.UserProfileRepository
 import dev.vic41148.somn.core.domain.model.MenstrualCyclePhase
 import dev.vic41148.somn.core.domain.model.SleepSession
 import dev.vic41148.somn.core.domain.usecase.cappedDurationMinutes
+import dev.vic41148.somn.core.domain.usecase.countsTowardStageBaselines
 import dev.vic41148.somn.core.domain.usecase.formatDurationShort
 import dev.vic41148.somn.core.domain.usecase.hasEstimatedStages
 import dev.vic41148.somn.core.domain.usecase.hasUnestimatedEfficiency
@@ -144,7 +145,7 @@ class TrendsViewModel @Inject constructor(
         metric: TrendMetric,
         sessionIdsWithEpochs: Set<Long>
     ): List<SleepSession> = when (metric) {
-        TrendMetric.SCORE,
+        TrendMetric.SCORE -> sessions.filter { it.countsTowardStageBaselines() }
         TrendMetric.DURATION_HOURS -> sessions
         TrendMetric.EFFICIENCY -> sessions.filter { !it.hasUnestimatedEfficiency(it.id in sessionIdsWithEpochs) }
         TrendMetric.DEEP_PERCENT,

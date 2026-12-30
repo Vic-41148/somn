@@ -345,15 +345,21 @@ class AnalyticsViewModel @Inject constructor(
                 oversleepThresholdMinutes = oversleepThresholdMinutes
             ) ?: return@withContext EditSessionTimeError.END_NOT_AFTER_START
 
-            val updatedScore = if (edited.session.sessionType.isOvernightScored()) {
-                calculateSleepScoreUseCase.scoreForSession(
-                    session = edited.session,
-                    profile = profile,
-                    efficiencyAndStagesEstimated = !efficiencyNotEstimated(edited.keptEpochs),
-                    cyclePhase = cyclePhase
-                )
-            } else {
-                0
+            val updatedScore = when {
+                edited.session.sessionType == dev.vic41148.somn.core.domain.model.SessionType.DIARY ->
+                    dev.vic41148.somn.core.domain.usecase.DiarySessionUseCase().scoreForDuration(
+                        sleepMinutes = edited.session.sleepDurationMinutes,
+                        subjectiveQuality = if (edited.session.moodRating in 1..5) edited.session.moodRating else 3,
+                        targetMinutes = targetSleepMinutes
+                    )
+                edited.session.sessionType.isOvernightScored() ->
+                    calculateSleepScoreUseCase.scoreForSession(
+                        session = edited.session,
+                        profile = profile,
+                        efficiencyAndStagesEstimated = !efficiencyNotEstimated(edited.keptEpochs),
+                        cyclePhase = cyclePhase
+                    )
+                else -> 0
             }
             val finalSession = edited.session.copy(sleepScore = updatedScore)
             val previousHcId = sleepRepository.updateEditedSession(finalSession)

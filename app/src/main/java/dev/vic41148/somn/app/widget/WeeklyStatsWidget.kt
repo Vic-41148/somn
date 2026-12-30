@@ -15,7 +15,9 @@ import dagger.hilt.components.SingletonComponent
 import dev.vic41148.somn.app.MainActivity
 import dev.vic41148.somn.app.R
 import dev.vic41148.somn.core.data.database.dao.SleepSessionDao
+import dev.vic41148.somn.core.data.database.entity.SleepSessionEntity
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
+import dev.vic41148.somn.core.domain.model.SessionType
 import kotlinx.coroutines.flow.first
 import dev.vic41148.somn.feature.tracking.service.SleepTrackingService
 import kotlinx.coroutines.CoroutineScope
@@ -84,34 +86,40 @@ class WeeklyStatsWidget : AppWidgetProvider() {
                     entryPoint.preferencesRepository().showStreaksScores.first()
                 }.getOrDefault(true)
 
-                if (sessions.isNotEmpty()) {
-                    val avgScore = sessions.map { it.sleepScore }.average().toInt()
-                    val avgMinutes = sessions.map { it.sleepDurationMinutes }.average().toInt()
-                    val best = sessions.maxOf { it.sleepScore }
+                val stats = computeWeeklyWidgetStats(sessions)
+                if (stats != null) {
+                    val avgScore = stats.avgScore
                     views.setTextViewText(
                         R.id.widget_weekly_score,
-                        if (showScores) "$avgScore" else ""
+                        when {
+                            !showScores -> ""
+                            avgScore != null -> "$avgScore"
+                            else -> "—"
+                        }
                     )
                     views.setImageViewBitmap(
                         R.id.widget_weekly_ring,
                         WidgetRings.drawScoreRing(
                             context,
-                            if (showScores) avgScore else 0,
+                            if (showScores && avgScore != null) avgScore else 0,
                             WidgetRings.isNight(context)
                         )
                     )
                     views.setTextViewText(
                         R.id.widget_weekly_avg,
-                        localized.getString(R.string.widget_weekly_average, DailyStatsWidget.formatDuration(localized, avgMinutes))
+                        localized.getString(R.string.widget_weekly_average, DailyStatsWidget.formatDuration(localized, stats.avgMinutes))
                     )
-                    val nights = sessions.size
                     views.setTextViewText(
                         R.id.widget_weekly_nights,
-                        localized.getString(R.string.widget_weekly_count, nights)
+                        localized.getString(R.string.widget_weekly_count, stats.nights)
                     )
                     views.setTextViewText(
                         R.id.widget_weekly_best,
-                        if (showScores) localized.getString(R.string.widget_weekly_best, best) else ""
+                        if (showScores && stats.bestScore != null) {
+                            localized.getString(R.string.widget_weekly_best, stats.bestScore)
+                        } else {
+                            ""
+                        }
                     )
                 } else {
                     views.setTextViewText(R.id.widget_weekly_score, "--")
@@ -148,4 +156,25 @@ class WeeklyStatsWidget : AppWidgetProvider() {
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
     }
+}
+
+internal data class WeeklyWidgetStats(
+    val nights: Int,
+    val avgMinutes: Int,
+    val avgScore: Int?,
+    val bestScore: Int?
+)
+
+internal fun computeWeeklyWidgetStats(sessions: List<SleepSessionEntity>): WeeklyWidgetStats? {
+    if (sessions.isEmpty()) return null
+    val avgMinutes = sessions.map { it.sleepDurationMinutes }.average().toInt()
+    val scored = sessions.filter {
+        it.sleepDurationMinutes > 0 && it.sessionType != SessionType.DIARY.name
+    }
+    return WeeklyWidgetStats(
+        nights = sessions.size,
+        avgMinutes = avgMinutes,
+        avgScore = scored.takeIf { it.isNotEmpty() }?.map { it.sleepScore }?.average()?.toInt(),
+        bestScore = scored.maxOfOrNull { it.sleepScore }
+    )
 }

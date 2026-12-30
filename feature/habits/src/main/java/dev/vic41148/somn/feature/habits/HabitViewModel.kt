@@ -23,6 +23,7 @@ import dev.vic41148.somn.core.domain.usecase.CaffeinePkUseCase
 import dev.vic41148.somn.core.domain.usecase.CaffeineProfile
 import dev.vic41148.somn.core.domain.usecase.CorrelationReport
 import dev.vic41148.somn.core.domain.usecase.CorrelationUseCase
+import dev.vic41148.somn.core.domain.usecase.countsTowardStageBaselines
 import dev.vic41148.somn.core.domain.usecase.ShiftFlag
 import dev.vic41148.somn.core.domain.usecase.TagImpact
 import dev.vic41148.somn.core.domain.usecase.TaggedNight
@@ -200,7 +201,9 @@ class HabitViewModel @Inject constructor(
 
     /** Groups the last 90 completed nights by tag and runs each through [tagImpact]. */
     private suspend fun computeTagImpacts(sessions: List<SleepSession>): List<TagImpact> {
-        val nights = sessions.filter { it.isCompleted }.sortedBy { it.startTimeMillis }.takeLast(90)
+        val nights = sessions.filter { it.isCompleted && it.countsTowardStageBaselines() }
+            .sortedBy { it.startTimeMillis }
+            .takeLast(90)
         if (nights.isEmpty()) return emptyList()
         val tagsBySession = nights.associate { session ->
             session.id to runCatching { tagRepository.getTagsForSession(session.id) }

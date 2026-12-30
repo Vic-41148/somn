@@ -166,4 +166,41 @@ class AnalyticsViewModelEditTest {
         assertThat(err).isEqualTo(EditSessionTimeError.IN_FUTURE)
         assertThat(sleepRepository.getSession(id)!!.editedAtMillis).isNull()
     }
+
+    @Test
+    fun editSessionTimes_forDiarySession_preservesDiaryScoringAndMetadata() = runBlocking {
+        database.userProfileDao().upsert(UserProfileEntity(targetSleepHours = 8.0f, onboardingCompleted = true))
+        val now = System.currentTimeMillis()
+        val start = now - 8 * 3_600_000L
+        val end = now - 1 * 3_600_000L
+        val diaryId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = start,
+                endTimeMillis = end,
+                sleepDurationMinutes = 420,
+                timeInBedMinutes = 420,
+                sleepEfficiency = 100f,
+                sleepOnsetMinutes = 15,
+                wakeEvents = 2,
+                moodRating = 4,
+                sleepScore = 85,
+                isCompleted = true,
+                sessionType = dev.vic41148.somn.core.domain.model.SessionType.DIARY.name,
+                timezoneId = "UTC"
+            )
+        )
+
+        val newEnd = start + 6 * 3_600_000L // 360 min = 0.75 of 480 min target
+        val err = viewModel.editSessionTimes(diaryId, start, newEnd)
+        assertThat(err).isNull()
+
+        val updated = sleepRepository.getSession(diaryId)!!
+        val expectedDiaryScore = dev.vic41148.somn.core.domain.usecase.DiarySessionUseCase()
+            .scoreForDuration(sleepMinutes = 360, subjectiveQuality = 4, targetMinutes = 480)
+        assertThat(updated.sessionType).isEqualTo(dev.vic41148.somn.core.domain.model.SessionType.DIARY)
+        assertThat(updated.sleepScore).isEqualTo(expectedDiaryScore)
+        assertThat(updated.moodRating).isEqualTo(4)
+        assertThat(updated.sleepOnsetMinutes).isEqualTo(15)
+        assertThat(updated.wakeEvents).isEqualTo(2)
+    }
 }

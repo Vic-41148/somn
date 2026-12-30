@@ -137,6 +137,21 @@ class ReadinessUseCaseTest {
     }
 
     @Test
+    fun `diary night counts toward nightsUsed without score contributor or 45 cap`() {
+        val today = LocalDate.now()
+        val diary = sessionOn(today, score = 30, durationMinutes = 420)
+            .copy(sessionType = dev.vic41148.somn.core.domain.model.SessionType.DIARY)
+
+        val result = assessReadiness(listOf(diary), noDebt(), nowMillis = nowMillis())!!
+        assertThat(result.nightsUsed).isEqualTo(1)
+        val lastNight = result.contributors.first { it.label == "Last night" }
+        assertThat(lastNight.hasData).isFalse()
+        assertThat(lastNight.detail).doesNotContain("Score")
+        // Debt score is 100 (zero debt); Diary synthetic score 30 must not cap readiness at 59.
+        assertThat(result.score).isEqualTo(100)
+    }
+
+    @Test
     fun `zone boundaries match spec`() {
         assertThat(ReadinessZone.from(67)).isEqualTo(ReadinessZone.READY)
         assertThat(ReadinessZone.from(66)).isEqualTo(ReadinessZone.STEADY)

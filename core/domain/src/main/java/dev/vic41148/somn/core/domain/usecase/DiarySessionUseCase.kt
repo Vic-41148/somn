@@ -36,10 +36,11 @@ class DiarySessionUseCase {
         val sleepMinutes = timeInBedMinutes - latency - waso
         if (timeInBedMinutes <= 0 || sleepMinutes <= 0) return null
 
-        val safeTarget = targetMinutes.coerceAtLeast(1)
-        val durationRatio = (sleepMinutes.toFloat() / safeTarget).coerceAtMost(1.1f)
-        val score = (durationRatio * 70f + subjectiveQuality * 6f)
-            .toInt().coerceIn(5, 95)
+        val score = scoreForDuration(
+            sleepMinutes = sleepMinutes,
+            subjectiveQuality = subjectiveQuality,
+            targetMinutes = targetMinutes
+        )
 
         return SleepSession(
             startTimeMillis = startMillis + latency * 60_000L,
@@ -58,6 +59,18 @@ class DiarySessionUseCase {
             alarmUsed = false,
             sessionType = SessionType.DIARY
         )
+    }
+
+    /** Duration-and-quality sub-score shared by initial Diary build and retroactive time edits. */
+    fun scoreForDuration(
+        sleepMinutes: Int,
+        subjectiveQuality: Int,
+        targetMinutes: Int
+    ): Int {
+        val safeTarget = targetMinutes.coerceAtLeast(1)
+        val durationRatio = (sleepMinutes.toFloat() / safeTarget).coerceAtMost(1.1f)
+        val quality = subjectiveQuality.coerceIn(1, 5)
+        return (durationRatio * 70f + quality * 6f).toInt().coerceIn(5, 95)
     }
 }
 
