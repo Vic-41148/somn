@@ -946,9 +946,14 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.updateUseDynamicColor(it) }
                     )
                     SettingToggle(
-                        title = "Morning Ready Card",
+                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.home_card_readiness_today),
                         checked = settings.showReadinessCard,
                         onCheckedChange = { viewModel.updateShowReadinessCard(it) }
+                    )
+                    Text(
+                        text = stringResource(dev.vic41148.somn.feature.settings.R.string.home_card_readiness_today_description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     SettingToggle(
                         title = stringResource(dev.vic41148.somn.feature.settings.R.string.home_card_weekly_rhythm),

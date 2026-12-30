@@ -23,6 +23,7 @@ import dev.vic41148.somn.core.domain.usecase.DiarySessionUseCase
 import dev.vic41148.somn.core.domain.usecase.LUTEAL_EXTRA_MINUTES
 import dev.vic41148.somn.core.domain.usecase.PostpartumFragmentationUseCase
 import dev.vic41148.somn.core.domain.usecase.VitalsDeviation
+import dev.vic41148.somn.core.domain.usecase.countsAsPrimaryNight
 import dev.vic41148.somn.core.domain.usecase.efficiencyNotEstimated
 import dev.vic41148.somn.core.domain.usecase.hasEstimatedStages
 import dev.vic41148.somn.core.domain.usecase.vitalsDeviation
@@ -199,11 +200,16 @@ class SleepTrackingViewModel @Inject constructor(
      * has nothing, the engine degrades to sleep signals instead of scoring zeros.
      * Suspended Room reads run on Default so the flow never blocks the main thread.
      */
-    val readinessVitals: StateFlow<VitalsDeviation?> = recentSessions.mapLatest { sessions ->
+    val readinessVitals: StateFlow<VitalsDeviation?> = kotlinx.coroutines.flow.combine(
+        recentSessions,
+        restModeSince
+    ) { sessions, excludeSince ->
         withContext(Dispatchers.Default) {
             val cutoff = System.currentTimeMillis() - 14 * 24 * 60 * 60 * 1000L
-            val window = sessions.filter { it.isCompleted && it.startTimeMillis >= cutoff }
-                .sortedBy { it.startTimeMillis }
+            val window = sessions.filter {
+                it.isCompleted && it.countsAsPrimaryNight() && it.startTimeMillis >= cutoff &&
+                    (excludeSince == null || it.startTimeMillis < excludeSince)
+            }.sortedBy { it.startTimeMillis }
             if (window.isEmpty()) return@withContext null
             val snaps = window.mapNotNull { session ->
                 runCatching { sleepRepository.getExternalVitals(session.id) }.getOrNull()

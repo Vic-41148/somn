@@ -18,9 +18,9 @@
     <string name="tracking_home_verdict_steady">A steady day. Normal load is fine, save max efforts.</string>
     <string name="tracking_home_verdict_rest">Take it easy. Rest beats training today.</string>
     <string name="tracking_home_rest_mode">Rest Mode is on. Sick nights do not count.</string>
-    <string name="tracking_home_baseline_pending_one">%1$d/3 night, settling your baseline</string>
-    <string name="tracking_home_baseline_pending_few">%1$d/3 nights, settling your baseline</string>
-    <string name="tracking_home_baseline_pending_other">%1$d/3 nights, settling your baseline</string>
+    <string name="tracking_home_baseline_pending_one">%1$d of 3 nights, settling your baseline</string>
+    <string name="tracking_home_baseline_pending_few">%1$d of 3 nights, settling your baseline</string>
+    <string name="tracking_home_baseline_pending_other">%1$d of 3 nights, settling your baseline</string>
     <string name="tracking_home_baseline_done">Nights in your baseline: %1$d</string>
     <string name="tracking_home_debt_more">Tap for your 14-day breakdown and recovery plan →</string>
     <string name="tracking_home_debt_none">No deficit</string>
@@ -67,6 +67,11 @@
     <string name="tracking_home_night_label_few">Nights</string>
     <string name="tracking_home_night_label_other">Nights</string>
     <string name="tracking_home_morning_ready">Morning Ready</string>
+    <string name="tracking_home_todays_readiness">Today\'s Readiness</string>
+    <string name="tracking_home_contributor_weight">%1$s · %2$d%%</string>
+    <string name="tracking_home_readiness_cap_very_short">Capped to Rest because last night was very short.</string>
+    <string name="tracking_home_readiness_cap_short">Capped to Steady because last night was shorter than usual.</string>
+    <string name="tracking_home_readiness_cap_low_score">Capped to Steady because last night\'s sleep score was low.</string>
     <string name="tracking_home_readiness_ready">Ready</string>
     <string name="tracking_home_readiness_steady">Steady</string>
     <string name="tracking_home_readiness_rest">Rest</string>

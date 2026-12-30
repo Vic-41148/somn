@@ -1,8 +1,12 @@
 package dev.vic41148.somn.core.domain.usecase
 
+import dev.vic41148.somn.core.domain.model.DebtTrend
 import dev.vic41148.somn.core.domain.model.ExternalVitalsSnapshot
+import dev.vic41148.somn.core.domain.model.SessionType
 import dev.vic41148.somn.core.domain.model.SleepDebt
 import dev.vic41148.somn.core.domain.model.SleepSession
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.sqrt
 
@@ -48,13 +52,21 @@ data class ReadinessContributor(
     val weight: Float = 0f
 )
 
+enum class ReadinessCapReason {
+    VERY_SHORT_SLEEP,
+    SHORT_SLEEP,
+    LOW_SLEEP_SCORE
+}
+
 data class ReadinessResult(
     val score: Int,
     val zone: ReadinessZone,
     val contributors: List<ReadinessContributor>,
     /** Completed nights inside the 14-day window, drives the n/14 calibration counter. */
     val nightsUsed: Int,
-    val isCalibrated: Boolean
+    val isCalibrated: Boolean,
+    /** Explicit reason when a short-night or low-score cap limited the displayed score. */
+    val capReason: ReadinessCapReason? = null
 )
 
 /**
@@ -120,8 +132,15 @@ private fun List<Float>.median(): Float {
 
 private const val WINDOW_DAYS = 14
 private const val CALIBRATED_NIGHTS = 3
+private const val STALE_LAST_NIGHT_MILLIS = 36L * 60 * 60 * 1000L
+private const val VERY_SHORT_SLEEP_MINUTES = 180
+private const val VERY_SHORT_SLEEP_RATIO = 0.40f
+private const val SHORT_SLEEP_MINUTES = 270
+private const val SHORT_SLEEP_RATIO = 0.60f
+private const val VERY_SHORT_SCORE_CAP = 33
+private const val SHORT_SCORE_CAP = 59
 
-/** Null when there is nothing to assess, callers render calibration/empty state. */
+/** Null when there is nothing fresh to assess, callers render calibration/empty state. */
 fun assessReadiness(
     sessions: List<SleepSession>,
     debt: SleepDebt?,
@@ -131,17 +150,27 @@ fun assessReadiness(
     nowMillis: Long = System.currentTimeMillis(),
     /** Rest Mode boundary: sick nights leave the window entirely. */
     excludeSinceMillis: Long? = null,
-    locale: Locale = Locale.ENGLISH
+    locale: Locale = Locale.ENGLISH,
+    targetSleepMinutes: Int = 480,
+    showScores: Boolean = true,
+    zone: ZoneId = ZoneId.systemDefault()
 ): ReadinessResult? {
     val russian = locale.language == "ru"
     val cutoff = nowMillis - WINDOW_DAYS * 24 * 60 * 60 * 1000L
+    val longestFirst = compareBy<SleepSession> { it.sleepDurationMinutes }
+        .thenBy { it.endTimeMillis }
     val window = sessions.filter {
         // Primary-night blocks only (excludes naps/commutes and zero-duration accidental taps).
         it.isCompleted && it.countsAsPrimaryNight() && it.startTimeMillis >= cutoff &&
             (excludeSinceMillis == null || it.startTimeMillis < excludeSinceMillis)
-    }.sortedBy { it.startTimeMillis }
+    }.groupBy { it.wakeDay(zone) }
+        .mapValues { (_, daySessions) -> daySessions.maxWithOrNull(longestFirst)!! }
+        .values
+        .sortedBy { it.startTimeMillis }
     if (window.isEmpty()) return null
     val last = window.last()
+    val lastEndMillis = if (last.endTimeMillis > 0L) last.endTimeMillis else last.startTimeMillis
+    if (nowMillis - lastEndMillis > STALE_LAST_NIGHT_MILLIS) return null
 
     val contributors = mutableListOf<ReadinessContributor>()
 
@@ -150,7 +179,7 @@ fun assessReadiness(
     contributors.add(
         ReadinessContributor(
             label = if (russian) "Прошлая ночь" else "Last night",
-            detail = if (!lastHasSensorScore) {
+            detail = if (!lastHasSensorScore || !showScores) {
                 duration(last.sleepDurationMinutes, russian)
             } else if (russian) {
                 "Оценка ${last.sleepScore} · ${duration(last.sleepDurationMinutes, russian)}"
@@ -169,8 +198,8 @@ fun assessReadiness(
         contributors.add(
             ReadinessContributor(
                 label = if (russian) "Дефицит сна" else "Sleep debt",
-                detail = if (russian) "${duration(debt.totalDebtMinutes, true)} за 14 ночей · ${trend(debt.trend.displayName, true)}"
-                    else "${formatDurationShort(debt.totalDebtMinutes)} over 14 nights · ${debt.trend.displayName}",
+                detail = if (russian) "${duration(debt.totalDebtMinutes, true)} за 14 ночей · ${trend(debt.trend, true)}"
+                    else "${formatDurationShort(debt.totalDebtMinutes)} over 14 nights · ${trend(debt.trend, false)}",
                 score = debtScore,
                 hasData = true,
                 weight = 0.25f
@@ -178,8 +207,9 @@ fun assessReadiness(
         )
     }
 
-    // Consistency (weight 0.20), bedtime variance across the window. Needs 3+ nights.
-    val bedtimes = window.map { millisToMinutesOfDay(it.startTimeMillis) }
+    // Consistency (weight 0.15), bedtime variance across non-shift nights. Needs 3+ nights.
+    val consistencySessions = window.filter { it.sessionType != SessionType.SHIFT }
+    val bedtimes = consistencySessions.map { millisToMinutesOfDay(it.startTimeMillis, it.timezoneId, zone) }
     if (bedtimes.size >= CALIBRATED_NIGHTS) {
         val stdev = circularStdevMinutes(bedtimes)
         val consistencyScore = ((1f - (stdev - 30f) / 150f).coerceIn(0f, 1f) * 100).toInt()
@@ -194,10 +224,17 @@ fun assessReadiness(
             )
         )
     } else {
+        val shiftSkipped = window.size >= CALIBRATED_NIGHTS &&
+            window.any { it.sessionType == SessionType.SHIFT }
         contributors.add(
             ReadinessContributor(
                 label = if (russian) "Регулярность" else "Consistency",
-                detail = if (russian) "Нужно не менее $CALIBRATED_NIGHTS ночей" else "Needs $CALIBRATED_NIGHTS+ nights",
+                detail = when {
+                    shiftSkipped && russian -> "Не применяется для сменного графика"
+                    shiftSkipped -> "Skipped for shift schedules"
+                    russian -> "Нужно не менее $CALIBRATED_NIGHTS ночей"
+                    else -> "Needs $CALIBRATED_NIGHTS+ nights"
+                },
                 score = 0,
                 hasData = false,
                 weight = 0.15f
@@ -246,25 +283,50 @@ fun assessReadiness(
 
     val available = contributors.filter { it.hasData }
     val totalWeight = available.sumOf { it.weight.toDouble() }.toFloat()
-    var score = if (totalWeight <= 0f) 0
-    else (available.sumOf { it.score * it.weight.toDouble() } / totalWeight).toInt()
+    if (totalWeight <= 0f) return null
+    var score = (available.sumOf { it.score * it.weight.toDouble() } / totalWeight).toInt()
 
-    // Debt dominance: a very short last night caps the verdict, good vitals cannot
-    // offset lost sleep. Skip synthetic Diary scores (no sensor-backed score).
-    if (lastHasSensorScore && last.sleepScore < 45) score = minOf(score, 59)
+    // Debt dominance: a very short or low-scoring last night caps the verdict,
+    // regardless of whether sleepScore tripped < 45 (flat/unestimated nights and Diary).
+    val safeTarget = targetSleepMinutes.coerceAtLeast(1)
+    val veryShort = last.sleepDurationMinutes < VERY_SHORT_SLEEP_MINUTES ||
+        last.sleepDurationMinutes < (safeTarget * VERY_SHORT_SLEEP_RATIO).toInt()
+    val short = last.sleepDurationMinutes < SHORT_SLEEP_MINUTES ||
+        last.sleepDurationMinutes < (safeTarget * SHORT_SLEEP_RATIO).toInt()
+    var capReason: ReadinessCapReason? = null
+    when {
+        veryShort -> if (score > VERY_SHORT_SCORE_CAP) {
+            score = VERY_SHORT_SCORE_CAP
+            capReason = ReadinessCapReason.VERY_SHORT_SLEEP
+        }
+        short -> if (score > SHORT_SCORE_CAP) {
+            score = SHORT_SCORE_CAP
+            capReason = ReadinessCapReason.SHORT_SLEEP
+        }
+        lastHasSensorScore && last.sleepScore < 45 -> if (score > SHORT_SCORE_CAP) {
+            score = SHORT_SCORE_CAP
+            capReason = ReadinessCapReason.LOW_SLEEP_SCORE
+        }
+    }
 
+    val finalScore = score.coerceIn(0, 100)
     return ReadinessResult(
-        score = score.coerceIn(0, 100),
-        zone = ReadinessZone.from(score.coerceIn(0, 100)),
+        score = finalScore,
+        zone = ReadinessZone.from(finalScore),
         contributors = contributors,
         nightsUsed = window.size,
-        isCalibrated = window.size >= CALIBRATED_NIGHTS
+        isCalibrated = window.size >= CALIBRATED_NIGHTS,
+        capReason = capReason
     )
 }
 
-private fun millisToMinutesOfDay(millis: Long): Int {
-    val zone = java.time.ZoneId.systemDefault()
-    val t = java.time.Instant.ofEpochMilli(millis).atZone(zone).toLocalTime()
+private fun millisToMinutesOfDay(
+    millis: Long,
+    timezoneId: String,
+    fallbackZone: ZoneId
+): Int {
+    val zone = runCatching { ZoneId.of(timezoneId) }.getOrDefault(fallbackZone)
+    val t = Instant.ofEpochMilli(millis).atZone(zone).toLocalTime()
     return t.hour * 60 + t.minute
 }
 
@@ -337,10 +399,11 @@ private fun stepsWord(n: Int): String = when {
     else -> "шагов"
 }
 
-private fun trend(value: String, russian: Boolean): String = if (!russian) value else when (value) {
-    "Improving" -> "Улучшается"
-    "Worsening" -> "Ухудшается"
-    else -> "Без изменений"
+private fun trend(value: DebtTrend, russian: Boolean): String = if (!russian) value.displayName else when (value) {
+    DebtTrend.IMPROVING -> "Улучшается"
+    DebtTrend.WORSENING -> "Ухудшается"
+    DebtTrend.STABLE -> "Стабильно"
+    DebtTrend.INSUFFICIENT_DATA -> "Недостаточно данных"
 }
 
 private fun localeFor(russian: Boolean): Locale = if (russian) Locale("ru") else Locale.ENGLISH

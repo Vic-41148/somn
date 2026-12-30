@@ -182,14 +182,17 @@ fun HomeScreen(
     val locale = LocalConfiguration.current.locales[0]
     val timeFormatPref by viewModel.timeFormatPreference.collectAsState()
     val use24h = resolve24h(timeFormatPref, locale, DateFormat.is24HourFormat(context))
-    val readiness = remember(locale, recentSessions, sleepDebt, readinessVitals, readinessActivity, restModeSince) {
+    val targetSleepMinutes by viewModel.targetSleepMinutes.collectAsState()
+    val readiness = remember(locale, recentSessions, sleepDebt, readinessVitals, readinessActivity, restModeSince, targetSleepMinutes, showScores, currentDateKey, currentHour) {
         assessReadiness(
             recentSessions,
             sleepDebt,
             readinessVitals,
             activity = readinessActivity,
             excludeSinceMillis = restModeSince,
-            locale = locale
+            locale = locale,
+            targetSleepMinutes = targetSleepMinutes,
+            showScores = showScores
         )
     }
     // Outlook sentence, strongest settled correlation + debt-plan hint, template-built.
@@ -233,7 +236,6 @@ fun HomeScreen(
     }
     // 4.12 F14: tonight's target estimate (personal need + debt plan - today's
     // naps - oversleep risk), labelled as an estimate wherever it shows.
-    val targetSleepMinutes by viewModel.targetSleepMinutes.collectAsState()
     val tonightNeedUseCase = remember { TonightNeedUseCase() }
     val tonightNeed = remember(recentSessions, recoveryPlan, targetSleepMinutes) {
         tonightNeedUseCase.tonightNeed(
@@ -511,6 +513,7 @@ fun HomeScreen(
                 readiness = readiness,
                 hasAnySessions = recentSessions.isNotEmpty(),
                 restMode = restMode,
+                isMorning = currentHour in 4..11,
                 showScores = showScores,
                 onRingClick = onNavigateToTrends
             )
@@ -1244,13 +1247,18 @@ private fun MorningReadyCard(
     readiness: ReadinessResult?,
     hasAnySessions: Boolean,
     restMode: Boolean,
+    isMorning: Boolean = true,
     showScores: Boolean = true,
     onRingClick: () -> Unit
 ) {
+    val cardTitle = stringResource(
+        if (isMorning) R.string.tracking_home_morning_ready
+        else R.string.tracking_home_todays_readiness
+    )
     Spacer(modifier = Modifier.height(16.dp))
     if (readiness == null) {
         if (!hasAnySessions) return
-        SleepCard(title = stringResource(R.string.tracking_home_morning_ready)) {
+        SleepCard(title = cardTitle) {
             Text(
                 text = stringResource(R.string.tracking_home_verdict_empty),
                 style = MaterialTheme.typography.bodyMedium,
@@ -1271,7 +1279,7 @@ private fun MorningReadyCard(
         dev.vic41148.somn.core.domain.usecase.ReadinessZone.REST ->
             stringResource(R.string.tracking_home_verdict_rest)
     }
-    SleepCard(title = stringResource(R.string.tracking_home_morning_ready)) {
+    SleepCard(title = cardTitle) {
         if (restMode) {
             Text(
                 text = stringResource(R.string.tracking_home_rest_mode),
@@ -1335,8 +1343,16 @@ private fun MorningReadyCard(
             }
         }
         AnimatedVisibility(visible = expanded, enter = fadeIn(), exit = fadeOut()) {
+            val activeWeight = readiness.contributors.filter { it.hasData }
+                .sumOf { it.weight.toDouble() }.toFloat()
             Column(modifier = Modifier.padding(top = 12.dp)) {
                 readiness.contributors.forEach { c ->
+                    val labelText = if (c.hasData && activeWeight > 0f) {
+                        val pct = kotlin.math.round(c.weight / activeWeight * 100f).toInt()
+                        stringResource(R.string.tracking_home_contributor_weight, c.label, pct)
+                    } else {
+                        c.label
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1346,13 +1362,13 @@ private fun MorningReadyCard(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = c.label,
+                                text = labelText,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = if (c.hasData) c.detail else stringResource(R.string.tracking_home_not_enough_data),
+                                text = c.detail.ifBlank { stringResource(R.string.tracking_home_not_enough_data) },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1365,6 +1381,23 @@ private fun MorningReadyCard(
                             else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+                readiness.capReason?.let { reason ->
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(
+                            when (reason) {
+                                dev.vic41148.somn.core.domain.usecase.ReadinessCapReason.VERY_SHORT_SLEEP ->
+                                    R.string.tracking_home_readiness_cap_very_short
+                                dev.vic41148.somn.core.domain.usecase.ReadinessCapReason.SHORT_SLEEP ->
+                                    R.string.tracking_home_readiness_cap_short
+                                dev.vic41148.somn.core.domain.usecase.ReadinessCapReason.LOW_SLEEP_SCORE ->
+                                    R.string.tracking_home_readiness_cap_low_score
+                            }
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

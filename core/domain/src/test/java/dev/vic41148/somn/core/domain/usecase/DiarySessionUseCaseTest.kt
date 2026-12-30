@@ -178,10 +178,16 @@ class DiarySessionUseCaseTest {
     @Test
     fun diaryNightCountsTowardReadinessNightsUsed() {
         val diary = build()!!.copy(sleepScore = 70)
+        val noDebt = dev.vic41148.somn.core.domain.model.SleepDebt(
+            totalDebtMinutes = 0,
+            trend = dev.vic41148.somn.core.domain.model.DebtTrend.INSUFFICIENT_DATA,
+            level = dev.vic41148.somn.core.domain.model.DebtLevel.NONE,
+            dailyBreakdown = emptyList()
+        )
 
         val result = assessReadiness(
             sessions = listOf(diary),
-            debt = null,
+            debt = noDebt,
             nowMillis = stopMillis
         )
 
