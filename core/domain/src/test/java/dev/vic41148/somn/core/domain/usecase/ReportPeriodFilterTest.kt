@@ -14,9 +14,9 @@ class ReportPeriodFilterTest {
         val sickId = 3L
         val restSince = now - 1 * 86_400_000L
         val sessions = listOf(
-            SleepSession(id = oldId, startTimeMillis = now - 40 * 86_400_000L, endTimeMillis = now - 40 * 86_400_000L + 28_800_000L, isCompleted = true),
-            SleepSession(id = inWeekId, startTimeMillis = now - 3 * 86_400_000L, endTimeMillis = now - 3 * 86_400_000L + 28_800_000L, isCompleted = true),
-            SleepSession(id = sickId, startTimeMillis = now - 12 * 3600_000L, endTimeMillis = now - 4 * 3600_000L, isCompleted = true)
+            SleepSession(id = oldId, startTimeMillis = now - 40 * 86_400_000L, endTimeMillis = now - 40 * 86_400_000L + 28_800_000L, sleepDurationMinutes = 480, isCompleted = true),
+            SleepSession(id = inWeekId, startTimeMillis = now - 3 * 86_400_000L, endTimeMillis = now - 3 * 86_400_000L + 28_800_000L, sleepDurationMinutes = 480, isCompleted = true),
+            SleepSession(id = sickId, startTimeMillis = now - 12 * 3600_000L, endTimeMillis = now - 4 * 3600_000L, sleepDurationMinutes = 480, isCompleted = true)
         )
 
         val report = buildPeriodReport(

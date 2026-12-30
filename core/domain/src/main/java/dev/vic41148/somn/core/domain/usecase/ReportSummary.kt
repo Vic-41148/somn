@@ -56,7 +56,8 @@ fun summarizeSessions(
     sessionIdsWithEpochs: Set<Long> = emptySet()
 ): ReportSummary? {
     val completed = sessions.filter {
-        it.isCompleted && (excludeSinceMillis == null || it.startTimeMillis < excludeSinceMillis)
+        it.isCompleted && it.countsAsPrimaryNight() &&
+            (excludeSinceMillis == null || it.startTimeMillis < excludeSinceMillis)
     }
     if (completed.isEmpty()) return null
     val zone = ZoneId.systemDefault()

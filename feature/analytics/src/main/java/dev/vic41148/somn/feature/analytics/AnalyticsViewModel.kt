@@ -345,12 +345,16 @@ class AnalyticsViewModel @Inject constructor(
                 oversleepThresholdMinutes = oversleepThresholdMinutes
             ) ?: return@withContext EditSessionTimeError.END_NOT_AFTER_START
 
-            val updatedScore = calculateSleepScoreUseCase.scoreForSession(
-                session = edited.session,
-                profile = profile,
-                efficiencyAndStagesEstimated = !efficiencyNotEstimated(edited.keptEpochs),
-                cyclePhase = cyclePhase
-            )
+            val updatedScore = if (edited.session.sessionType.isOvernightScored()) {
+                calculateSleepScoreUseCase.scoreForSession(
+                    session = edited.session,
+                    profile = profile,
+                    efficiencyAndStagesEstimated = !efficiencyNotEstimated(edited.keptEpochs),
+                    cyclePhase = cyclePhase
+                )
+            } else {
+                0
+            }
             val finalSession = edited.session.copy(sleepScore = updatedScore)
             val previousHcId = sleepRepository.updateEditedSession(finalSession)
             if (previousHcId != null) {

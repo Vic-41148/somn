@@ -113,5 +113,6 @@ class ManualSessionViewModelTest {
         val stored = sleepRepository.observeCompletedSessions().first().single()
         assertThat(stored.sessionType).isEqualTo(SessionType.NAP)
         assertThat(stored.sleepDurationMinutes).isEqualTo(120)
+        assertThat(stored.sleepScore).isEqualTo(0)
     }
 }

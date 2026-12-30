@@ -369,14 +369,18 @@ class SleepTrackingViewModel @Inject constructor(
 
         val profile = userProfileRepository.getProfile()
         val cyclePhase = userProfileRepository.getCurrentCyclePhase()
-        val score = calculateScore.scoreDetailsForSession(
-            session = partialSession,
-            profile = profile,
-            efficiencyAndStagesEstimated = !efficiencyNotEstimated(epochs, mode, placement),
-            cyclePhase = cyclePhase,
-            averageBedtimeVarianceMinutes = computeBedtimeVarianceMinutes(partialSession)
-        )
-        sleepRepository.completeSession(partialSession.copy(sleepScore = score.totalScore))
+        val score = if (partialSession.sessionType.isOvernightScored()) {
+            calculateScore.scoreDetailsForSession(
+                session = partialSession,
+                profile = profile,
+                efficiencyAndStagesEstimated = !efficiencyNotEstimated(epochs, mode, placement),
+                cyclePhase = cyclePhase,
+                averageBedtimeVarianceMinutes = computeBedtimeVarianceMinutes(partialSession)
+            ).totalScore
+        } else {
+            0
+        }
+        sleepRepository.completeSession(partialSession.copy(sleepScore = score))
         // PR 2: stale-recovered nights take the same single sync path as every other
         // completion (this path previously never reached Health Connect at all).
         syncToHealthConnect(partialSession)
@@ -393,11 +397,16 @@ class SleepTrackingViewModel @Inject constructor(
                     _lastSession.value = session
                     // Do not overwrite detail state once MorningReviewScreen explicitly loaded a session.
                     if (!detailLoaded) {
-                        if (session != null && session.sleepScore > 0) {
+                        if (session != null && session.sleepScore > 0 && session.sessionType.isOvernightScored()) {
                             val sessionEpochs = sleepRepository.getEpochs(session.id)
+                            val placement = runCatching { preferencesRepository.phonePlacement.first() }
+                                .getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
                             _lastScore.value = calculateScore(
                                 session = session,
-                                efficiencyAndStagesEstimated = !efficiencyNotEstimated(sessionEpochs),
+                                efficiencyAndStagesEstimated = !efficiencyNotEstimated(
+                                    sessionEpochs,
+                                    placement = placement
+                                ),
                                 averageBedtimeVarianceMinutes = computeBedtimeVarianceMinutes(session)
                             )
                         } else {
@@ -570,14 +579,18 @@ class SleepTrackingViewModel @Inject constructor(
 
         val profile = userProfileRepository.getProfile()
         val cyclePhase = userProfileRepository.getCurrentCyclePhase()
-        val score = calculateScore.scoreDetailsForSession(
-            session = completedSession,
-            profile = profile,
-            efficiencyAndStagesEstimated = !efficiencyNotEstimated(finalizedEpochs, mode, placement),
-            cyclePhase = cyclePhase,
-            averageBedtimeVarianceMinutes = computeBedtimeVarianceMinutes(completedSession)
-        )
-        val scoredSession = completedSession.copy(sleepScore = score.totalScore)
+        val score = if (completedSession.sessionType.isOvernightScored()) {
+            calculateScore.scoreDetailsForSession(
+                session = completedSession,
+                profile = profile,
+                efficiencyAndStagesEstimated = !efficiencyNotEstimated(finalizedEpochs, mode, placement),
+                cyclePhase = cyclePhase,
+                averageBedtimeVarianceMinutes = computeBedtimeVarianceMinutes(completedSession)
+            )
+        } else {
+            null
+        }
+        val scoredSession = completedSession.copy(sleepScore = score?.totalScore ?: 0)
 
         sleepRepository.completeSession(scoredSession)
         _lastSession.value = scoredSession
@@ -669,10 +682,15 @@ class SleepTrackingViewModel @Inject constructor(
             val session = sleepRepository.getSession(sessionId) ?: return@launch
             val sessionEpochs = sleepRepository.getEpochs(sessionId)
             _epochs.value = sessionEpochs
-            _lastScore.value = if (session.sleepScore > 0) {
+            _lastScore.value = if (session.sleepScore > 0 && session.sessionType.isOvernightScored()) {
+                val placement = runCatching { preferencesRepository.phonePlacement.first() }
+                    .getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
                 calculateScore(
                     session = session,
-                    efficiencyAndStagesEstimated = !efficiencyNotEstimated(sessionEpochs),
+                    efficiencyAndStagesEstimated = !efficiencyNotEstimated(
+                        sessionEpochs,
+                        placement = placement
+                    ),
                     averageBedtimeVarianceMinutes = computeBedtimeVarianceMinutes(session)
                 )
             } else null

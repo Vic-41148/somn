@@ -582,11 +582,13 @@ private fun SessionRow(
 
             Column(horizontalAlignment = Alignment.End) {
                 if (showScores) {
+                    val hasOvernightScore = session.sessionType.isOvernightScored() && session.sleepScore > 0
                     Text(
-                        text = "${session.sleepScore}",
+                        text = if (hasOvernightScore) "${session.sleepScore}" else "—",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
-                        color = scoreColor(session.sleepScore)
+                        color = if (hasOvernightScore) scoreColor(session.sleepScore)
+                        else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 if (session.moodRating > 0) {

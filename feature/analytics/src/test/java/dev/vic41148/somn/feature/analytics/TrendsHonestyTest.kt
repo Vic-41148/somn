@@ -205,4 +205,51 @@ class TrendsHonestyTest {
 
         jobs.forEach { it.cancel() }
     }
+
+    @Test
+    fun trends_rangedAllSessionsIncludesNapAndCommuteForEveningChart() = runBlocking {
+        val now = System.currentTimeMillis()
+        val mainId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = now - 24 * 3600_000L,
+                endTimeMillis = now - 16 * 3600_000L,
+                sleepDurationMinutes = 480,
+                sleepScore = 85,
+                isCompleted = true,
+                sessionType = SessionType.MAIN_SLEEP.name
+            )
+        )
+        val napId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = now - 10 * 3600_000L,
+                endTimeMillis = now - 9 * 3600_000L,
+                sleepDurationMinutes = 60,
+                sleepScore = 0,
+                isCompleted = true,
+                sessionType = SessionType.NAP.name
+            )
+        )
+        val commuteId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = now - 6 * 3600_000L,
+                endTimeMillis = now - 5 * 3600_000L,
+                sleepDurationMinutes = 45,
+                sleepScore = 0,
+                isCompleted = true,
+                sessionType = SessionType.COMMUTE.name
+            )
+        )
+
+        val jobs = listOf(
+            launch { viewModel.sessions.collect {} },
+            launch { viewModel.allCompletedSessions.collect {} },
+            launch { viewModel.rangedSessions.collect {} },
+            launch { viewModel.rangedAllSessions.collect {} }
+        )
+        drain()
+
+        assertThat(viewModel.rangedSessions.value.map { it.id }).containsExactly(mainId)
+        assertThat(viewModel.rangedAllSessions.value.map { it.id }).containsExactly(mainId, napId, commuteId).inOrder()
+        jobs.forEach { it.cancel() }
+    }
 }

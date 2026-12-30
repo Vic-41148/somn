@@ -61,7 +61,10 @@ fun buildPeriodReport(
     )
     val nights = summary?.nights ?: 0
     val activeInWindow = inWindow
-        .filter { excludeSinceMillis == null || it.startTimeMillis < excludeSinceMillis }
+        .filter {
+            it.countsAsPrimaryNight() &&
+                (excludeSinceMillis == null || it.startTimeMillis < excludeSinceMillis)
+        }
         .sortedBy { it.startTimeMillis }
     return PeriodReport(
         window = window,
@@ -70,7 +73,7 @@ fun buildPeriodReport(
         calibration = if (locale.language == "ru") "$nights/${window.days} ночей"
         else "$nights/${window.days} nights",
         summary = summary,
-        scoreTrend = activeInWindow.map { it.sleepScore },
+        scoreTrend = activeInWindow.filter { it.countsTowardStageBaselines() }.map { it.sleepScore },
         sessionIds = activeInWindow.map { it.id }
     )
 }

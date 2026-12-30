@@ -120,6 +120,23 @@ class ReadinessUseCaseTest {
     }
 
     @Test
+    fun `nap and commute sessions are excluded from readiness window and cap`() {
+        val today = LocalDate.now()
+        val mainNights = (1..4).map { sessionOn(today.minusDays(it.toLong()), score = 88) }
+        val lowNap = sessionOn(today, hour = 14, score = 0, durationMinutes = 30)
+            .copy(sessionType = dev.vic41148.somn.core.domain.model.SessionType.NAP)
+        val lowCommute = sessionOn(today, hour = 17, score = 20, durationMinutes = 40)
+            .copy(sessionType = dev.vic41148.somn.core.domain.model.SessionType.COMMUTE)
+
+        val baseline = assessReadiness(mainNights, noDebt(), nowMillis = nowMillis())!!
+        val withShortRest = assessReadiness(mainNights + lowNap + lowCommute, noDebt(), nowMillis = nowMillis())!!
+
+        assertThat(withShortRest.nightsUsed).isEqualTo(baseline.nightsUsed)
+        assertThat(withShortRest.score).isEqualTo(baseline.score)
+        assertThat(withShortRest.zone).isEqualTo(baseline.zone)
+    }
+
+    @Test
     fun `zone boundaries match spec`() {
         assertThat(ReadinessZone.from(67)).isEqualTo(ReadinessZone.READY)
         assertThat(ReadinessZone.from(66)).isEqualTo(ReadinessZone.STEADY)

@@ -1291,23 +1291,27 @@ class SleepTrackingService : Service() {
             return
         }
 
-        val bedtimeVariance = dev.vic41148.somn.core.domain.usecase.bedtimeVarianceMinutes(
-            sessions = runCatching { sleepRepository.getRecentMainSleepSessions(14) }
-                .getOrDefault(emptyList()),
-            currentSession = completedSession
-        )
-        val score = dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase()
-            .scoreForSession(
-                session = completedSession,
-                profile = profile,
-                efficiencyAndStagesEstimated = !dev.vic41148.somn.core.domain.usecase.efficiencyNotEstimated(
-                    epochs,
-                    mode,
-                    placement
-                ),
-                cyclePhase = cyclePhase,
-                averageBedtimeVarianceMinutes = bedtimeVariance
+        val score = if (completedSession.sessionType.isOvernightScored()) {
+            val bedtimeVariance = dev.vic41148.somn.core.domain.usecase.bedtimeVarianceMinutes(
+                sessions = runCatching { sleepRepository.getRecentMainSleepSessions(14) }
+                    .getOrDefault(emptyList()),
+                currentSession = completedSession
             )
+            dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase()
+                .scoreForSession(
+                    session = completedSession,
+                    profile = profile,
+                    efficiencyAndStagesEstimated = !dev.vic41148.somn.core.domain.usecase.efficiencyNotEstimated(
+                        epochs,
+                        mode,
+                        placement
+                    ),
+                    cyclePhase = cyclePhase,
+                    averageBedtimeVarianceMinutes = bedtimeVariance
+                )
+        } else {
+            0
+        }
         sleepRepository.completeSession(completedSession.copy(sleepScore = score))
 
         // PR 2: notification-stop nights take the same single sync path as the ViewModel

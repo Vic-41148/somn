@@ -180,27 +180,29 @@ fun MorningReviewScreen(
             Spacer(modifier = Modifier.height(16.dp))
         }
 
-        // Sleep Score (hidden when streaks/scores kill-switch is off, F-49)
+        // Sleep Score (hidden when streaks/scores kill-switch is off, F-49, or for unscored naps/commutes)
         if (showScores) {
-            SleepScoreRing(
-                score = session.sleepScore,
-                size = 140.dp,
-                strokeWidth = 10.dp
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Score explanation
-            lastScore?.let { score ->
-                Text(
-                    text = score.explanationFor(LocalConfiguration.current.locales[0]),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
+            if (session.sessionType.isOvernightScored() && session.sleepScore > 0) {
+                SleepScoreRing(
+                    score = session.sleepScore,
+                    size = 140.dp,
+                    strokeWidth = 10.dp
                 )
-            }
 
-            Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Score explanation
+                lastScore?.let { score ->
+                    Text(
+                        text = score.explanationFor(LocalConfiguration.current.locales[0]),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(24.dp))
+            }
         }
 
         // Hypnogram

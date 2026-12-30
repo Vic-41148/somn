@@ -65,6 +65,10 @@ class TrendsViewModel @Inject constructor(
     val sessions: StateFlow<List<SleepSession>> = sleepRepository.observeMainSleepSessions()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** All completed sessions including naps/commutes so [EveningAnchoredCard] can render short rest blocks. */
+    val allCompletedSessions: StateFlow<List<SleepSession>> = sleepRepository.observeCompletedSessions()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     /** Session IDs that have at least one recorded epoch row (distinguishes flat tracked vs manual/diary). */
     val sessionIdsWithEpochs: StateFlow<Set<Long>> = sleepRepository.observeSessionIdsWithEpochs()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
@@ -116,6 +120,16 @@ class TrendsViewModel @Inject constructor(
 
     /** Sessions inside the selected range, oldest first for charting. */
     val rangedSessions: StateFlow<List<SleepSession>> = combine(sessions, rangeDays) { list, days ->
+        val filtered = if (days == null) list
+        else {
+            val cutoff = System.currentTimeMillis() - days * 24 * 60 * 60 * 1000L
+            list.filter { it.startTimeMillis >= cutoff }
+        }
+        filtered.sortedBy { it.startTimeMillis }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** All completed sessions (including naps/commutes) inside the selected range for evening-anchored bars. */
+    val rangedAllSessions: StateFlow<List<SleepSession>> = combine(allCompletedSessions, rangeDays) { list, days ->
         val filtered = if (days == null) list
         else {
             val cutoff = System.currentTimeMillis() - days * 24 * 60 * 60 * 1000L

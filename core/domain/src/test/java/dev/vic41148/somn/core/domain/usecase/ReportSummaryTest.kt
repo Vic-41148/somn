@@ -135,4 +135,23 @@ class ReportSummaryTest {
         assertThat(summary.graceUsed).isEqualTo(0)
         assertThat(summary.bankedNights).isEqualTo(4)
     }
+
+    @Test
+    fun `nap and commute sessions are excluded from summary and period reports`() {
+        val today = LocalDate.now()
+        val main = sessionOn(today.minusDays(1), score = 85, durationMinutes = 480, efficiency = 92f)
+        val nap = sessionOn(today, score = 0, durationMinutes = 30, efficiency = 90f)
+            .copy(sessionType = dev.vic41148.somn.core.domain.model.SessionType.NAP)
+        val commute = sessionOn(today, score = 20, durationMinutes = 45, efficiency = 80f)
+            .copy(sessionType = dev.vic41148.somn.core.domain.model.SessionType.COMMUTE)
+
+        val summary = summarizeSessions(listOf(main, nap, commute), today = today)!!
+        assertThat(summary.nights).isEqualTo(1)
+        assertThat(summary.avgDurationMinutes).isEqualTo(480)
+        assertThat(summary.avgScore).isEqualTo(85)
+
+        val period = buildPeriodReport(listOf(main, nap, commute), ReportWindow.WEEK)
+        assertThat(period.nightsTracked).isEqualTo(1)
+        assertThat(period.scoreTrend).containsExactly(85)
+    }
 }

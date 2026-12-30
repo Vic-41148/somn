@@ -102,9 +102,13 @@ class SleepRasterProjectionTest {
             LocalDateTime.of(2026, 1, 6, 14, 0), LocalDateTime.of(2026, 1, 6, 15, 0),
             type = SessionType.NAP, id = 3L
         )
+        val commute = session(
+            LocalDateTime.of(2026, 1, 6, 17, 0), LocalDateTime.of(2026, 1, 6, 17, 45),
+            type = SessionType.COMMUTE, id = 4L
+        )
 
         val rows = rasterRows(
-            sessions = listOf(natural, alarm, nap),
+            sessions = listOf(natural, alarm, nap, commute),
             zone = utc,
             spanHours = 24,
             rowCount = 3,
@@ -116,6 +120,7 @@ class SleepRasterProjectionTest {
         assertEquals(RasterKind.NATURAL, kindsById[1L])
         assertEquals(RasterKind.ALARM, kindsById[2L])
         assertEquals(RasterKind.NAP, kindsById[3L])
+        assertEquals(RasterKind.NAP, kindsById[4L])
     }
 
     @Test

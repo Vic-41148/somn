@@ -337,4 +337,44 @@ class SleepTrackingViewModelStopAndDetailTest {
         assertThat(vm.lastScore.value).isNotNull()
         assertThat(vm.lastScore.value!!.efficiencyScore).isGreaterThan(0)
     }
+
+    @Test
+    fun `stopTracking leaves NAP unscored with zero sleepScore and null lastScore`() = runBlocking {
+        val now = System.currentTimeMillis()
+        val start = now - 30 * 60_000L
+        val napId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = start,
+                endTimeMillis = 0L,
+                isCompleted = false,
+                sessionType = SessionType.NAP.name,
+                timezoneId = "UTC"
+            )
+        )
+        for (i in 0 until 20) {
+            database.sleepEpochDao().insert(
+                SleepEpochEntity(
+                    sessionId = napId,
+                    timestampMillis = start + i * 30_000L,
+                    stage = SleepStage.LIGHT.name,
+                    movementMagnitude = if (i % 2 == 0) 0.02f else 0.05f,
+                    movementVariability = if (i % 2 == 0) 0.01f else 0.03f
+                )
+            )
+        }
+
+        val vm = newViewModel()
+        var stopped = false
+        vm.stopTracking(context, onStopped = { stopped = true })
+        val deadline = System.currentTimeMillis() + 3_000L
+        while (System.currentTimeMillis() < deadline && !stopped) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(20)
+        }
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        assertThat(stopped).isTrue()
+        assertThat(sleepRepository.getSession(napId)!!.sleepScore).isEqualTo(0)
+        assertThat(vm.lastScore.value).isNull()
+    }
 }

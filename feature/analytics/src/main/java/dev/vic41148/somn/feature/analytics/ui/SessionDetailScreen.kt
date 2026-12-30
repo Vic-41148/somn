@@ -312,8 +312,10 @@ fun SessionDetailScreen(
         ) {
             // Score
             if (showScores) {
-                SleepScoreRing(score = session.sleepScore, size = 120.dp, strokeWidth = 10.dp)
-                Spacer(modifier = Modifier.height(8.dp))
+                if (session.sessionType.isOvernightScored() && session.sleepScore > 0) {
+                    SleepScoreRing(score = session.sleepScore, size = 120.dp, strokeWidth = 10.dp)
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
             }
 
             val timeRangeLabel = "${timeFormat.format(Date(session.startTimeMillis))} → ${timeFormat.format(Date(session.endTimeMillis))}"

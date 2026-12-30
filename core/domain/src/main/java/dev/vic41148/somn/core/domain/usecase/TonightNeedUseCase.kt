@@ -50,7 +50,9 @@ class TonightNeedUseCase {
         val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
         val total = sessions
             .filter {
-                it.isCompleted && it.sessionType == SessionType.NAP && it.wakeDay(zone) == today
+                it.isCompleted &&
+                    (it.sessionType == SessionType.NAP || it.sessionType == SessionType.COMMUTE) &&
+                    it.wakeDay(zone) == today
             }
             .sumOf { it.sleepDurationMinutes }
         return total.coerceIn(0, MAX_NAP_CREDIT_MINUTES)
