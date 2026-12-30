@@ -178,8 +178,8 @@ fun summarizeEpochsIntoSession(
         coughEventCount = coughCount,
         isCompleted = true,
         isPartial = isPartial,
-        // SESS-03: only main-sleep sessions are compared against the full-night target.
-        isOversleep = session.sessionType == SessionType.MAIN_SLEEP &&
+        // SESS-03: primary sleep blocks (main sleep and shift work) are compared against the full-night target.
+        isOversleep = (session.sessionType == SessionType.MAIN_SLEEP || session.sessionType == SessionType.SHIFT) &&
             sleepDuration > (targetSleepMinutes + oversleepThresholdMinutes)
     )
 }

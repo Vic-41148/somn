@@ -47,7 +47,7 @@ interface SleepSessionDao {
     suspend fun getAllCompletedSessions(): List<SleepSessionEntity>
 
     @Query(
-        "SELECT * FROM sleep_sessions WHERE isCompleted = 1 AND sessionType IN ('MAIN_SLEEP', 'DIARY') " +
+        "SELECT * FROM sleep_sessions WHERE isCompleted = 1 AND sessionType IN ('MAIN_SLEEP', 'DIARY', 'SHIFT') " +
             "ORDER BY startTimeMillis DESC LIMIT :limit"
     )
     suspend fun getRecentMainSleepSessions(limit: Int): List<SleepSessionEntity>
@@ -60,13 +60,13 @@ interface SleepSessionDao {
     suspend fun getSessionsOlderThan(cutoffMillis: Long): List<SleepSessionEntity>
 
     @Query(
-        "SELECT * FROM sleep_sessions WHERE isCompleted = 1 AND sessionType IN ('MAIN_SLEEP', 'DIARY') " +
+        "SELECT * FROM sleep_sessions WHERE isCompleted = 1 AND sessionType IN ('MAIN_SLEEP', 'DIARY', 'SHIFT') " +
             "AND startTimeMillis >= :fromMillis ORDER BY startTimeMillis DESC"
     )
     suspend fun getMainSleepSessionsSince(fromMillis: Long): List<SleepSessionEntity>
 
     @Query(
-        "SELECT * FROM sleep_sessions WHERE isCompleted = 1 AND sessionType IN ('MAIN_SLEEP', 'DIARY') " +
+        "SELECT * FROM sleep_sessions WHERE isCompleted = 1 AND sessionType IN ('MAIN_SLEEP', 'DIARY', 'SHIFT') " +
             "ORDER BY startTimeMillis DESC"
     )
     fun observeMainSleepSessions(): Flow<List<SleepSessionEntity>>

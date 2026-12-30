@@ -62,14 +62,16 @@ class DiarySessionUseCase {
 }
 
 /**
- * D13 primary-night rule: diary nights are main overnight sleep blocks (unlike
- * naps/commute/shift sessions) for streaks, debt, readiness, and bedtime timing.
+ * D13 primary-night rule: diary and shift-work blocks count as primary sleeps
+ * (unlike naps and commute sessions) for streaks, debt, readiness, and Home.
  * Zero-duration rows (accidental start/stop taps saved by older builds) are
  * never nights: they carry no sleep and must not move any baseline.
  */
 fun SleepSession.countsAsPrimaryNight(): Boolean =
     sleepDurationMinutes > 0 &&
-        (sessionType == SessionType.MAIN_SLEEP || sessionType == SessionType.DIARY)
+        (sessionType == SessionType.MAIN_SLEEP ||
+            sessionType == SessionType.DIARY ||
+            sessionType == SessionType.SHIFT)
 
 /**
  * D13 baseline rule: diary nights feed duration totals (debt, readiness,

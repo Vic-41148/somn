@@ -162,7 +162,7 @@ class ManualSessionUseCase {
         } else {
             val scaled = adjustSessionTimes(session, newStartMillis = newStartMillis, newEndMillis = newEndMillis)
             val updated = scaled.copy(
-                isOversleep = scaled.sessionType == SessionType.MAIN_SLEEP &&
+                isOversleep = (scaled.sessionType == SessionType.MAIN_SLEEP || scaled.sessionType == SessionType.SHIFT) &&
                     scaled.sleepDurationMinutes > (targetSleepMinutes + oversleepThresholdMinutes),
                 editedAtMillis = editedAtMillis
             )

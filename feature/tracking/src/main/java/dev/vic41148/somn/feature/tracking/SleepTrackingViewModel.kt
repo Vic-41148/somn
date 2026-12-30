@@ -817,6 +817,9 @@ internal fun incompleteFinalizeMode(
     else -> IncompleteFinalizeMode.NONE
 }
 
-/** Defense-in-depth guard: sensor tracking must never persist a [SessionType.DIARY] session. */
-internal fun coerceTrackableSessionType(sessionType: SessionType): SessionType =
-    if (sessionType == SessionType.DIARY) SessionType.MAIN_SLEEP else sessionType
+/** Defense-in-depth guard: sensor tracking must never persist [SessionType.DIARY] or [SessionType.COMMUTE]. */
+internal fun coerceTrackableSessionType(sessionType: SessionType): SessionType = when (sessionType) {
+    SessionType.DIARY -> SessionType.MAIN_SLEEP
+    SessionType.COMMUTE -> SessionType.NAP
+    else -> sessionType
+}

@@ -310,4 +310,38 @@ class CalculateSleepScoreUseCaseTest {
         assertThat(score.deepSleepScore).isEqualTo(0)
         assertThat(score.efficiencyScore).isEqualTo(100)
     }
+
+    @Test
+    fun shiftWork_dropsConsistencyAndRenormalizesOverEightyAndForty() {
+        val shiftEstimated = session(
+            sleepDurationMinutes = 360,
+            sleepEfficiency = 90f,
+            deepSleepPercent = 20f,
+            wakeEvents = 2
+        ).copy(sessionType = dev.vic41148.somn.core.domain.model.SessionType.SHIFT)
+
+        // With 120m bedtime variance, consistency would be 0 if included.
+        val scoreEst = useCase(shiftEstimated, efficiencyAndStagesEstimated = true, averageBedtimeVarianceMinutes = 120f)
+        assertThat(scoreEst.consistencyScore).isEqualTo(0)
+        val expectedEst = (scoreEst.durationScore * 25 + scoreEst.efficiencyScore * 20 +
+            scoreEst.deepSleepScore * 20 + scoreEst.wakeEventsScore * 15) / 80
+        assertThat(scoreEst.totalScore).isEqualTo(expectedEst)
+        assertThat(scoreEst.explanation.lowercase()).doesNotContain("consistency")
+        assertThat(scoreEst.russianExplanation.lowercase()).doesNotContain("регулярность")
+
+        val scoreUnest = useCase(shiftEstimated, efficiencyAndStagesEstimated = false, averageBedtimeVarianceMinutes = 120f)
+        assertThat(scoreUnest.consistencyScore).isEqualTo(0)
+        val expectedUnest = (scoreUnest.durationScore * 25 + scoreUnest.wakeEventsScore * 15) / 40
+        assertThat(scoreUnest.totalScore).isEqualTo(expectedUnest)
+        assertThat(scoreUnest.explanation.lowercase()).doesNotContain("consistency")
+        assertThat(scoreUnest.russianExplanation.lowercase()).doesNotContain("регулярность")
+
+        // Profile path drops consistency identically for SHIFT.
+        val prof = profile(adhdMode = false)
+        val details = useCase.scoreDetailsForSession(
+            shiftEstimated, prof, efficiencyAndStagesEstimated = false, averageBedtimeVarianceMinutes = 120f
+        )
+        assertThat(details.consistencyScore).isEqualTo(0)
+        assertThat(details.totalScore).isEqualTo(expectedUnest)
+    }
 }

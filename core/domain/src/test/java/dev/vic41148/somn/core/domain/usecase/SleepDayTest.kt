@@ -101,10 +101,17 @@ class SleepDayTest {
     }
 
     @Test
-    fun `non main sleep types alone leave the day empty`() {
+    fun `nap and commute alone leave the day empty`() {
         val commute = session(1, at(12, 1, 8, 0), at(12, 1, 9, 0), type = SessionType.COMMUTE)
-        val shift = session(2, at(12, 1, 10, 0), at(12, 1, 12, 0), type = SessionType.SHIFT)
-        assertThat(mainSleepByWakeDay(listOf(commute, shift), utc)).isEmpty()
+        val nap = session(2, at(12, 1, 10, 0), at(12, 1, 12, 0), type = SessionType.NAP)
+        assertThat(mainSleepByWakeDay(listOf(commute, nap), utc)).isEmpty()
+    }
+
+    @Test
+    fun `shift work fills mainSleepByWakeDay as a primary sleep`() {
+        val shift = session(7, at(12, 1, 8, 0), at(12, 1, 15, 0), type = SessionType.SHIFT)
+        val byDay = mainSleepByWakeDay(listOf(shift), utc)
+        assertThat(byDay[LocalDate.of(2026, 12, 1)]?.id).isEqualTo(7L)
     }
 
     @Test

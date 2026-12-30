@@ -1,0 +1,68 @@
+package dev.vic41148.somn.core.data.database
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.google.common.truth.Truth.assertThat
+import dev.vic41148.somn.core.data.database.entity.SleepSessionEntity
+import dev.vic41148.somn.core.domain.model.SessionType
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class SleepSessionDaoPrimaryQueriesTest {
+
+    private lateinit var database: SleepDatabase
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        database = Room.inMemoryDatabaseBuilder(context, SleepDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+    }
+
+    @After
+    fun tearDown() {
+        database.close()
+    }
+
+    @Test
+    fun primaryQueries_includeMainDiaryAndShift_excludeNapAndCommute() = runBlocking {
+        val base = 1_767_841_200_000L
+        val dao = database.sleepSessionDao()
+        suspend fun insertType(type: SessionType, offsetHours: Long): Long = dao.insert(
+            SleepSessionEntity(
+                startTimeMillis = base + offsetHours * 3_600_000L,
+                endTimeMillis = base + (offsetHours + 7) * 3_600_000L,
+                sleepDurationMinutes = 420,
+                timeInBedMinutes = 420,
+                isCompleted = true,
+                sessionType = type.name,
+                timezoneId = "UTC"
+            )
+        )
+
+        val mainId = insertType(SessionType.MAIN_SLEEP, 0)
+        val diaryId = insertType(SessionType.DIARY, 24)
+        val shiftId = insertType(SessionType.SHIFT, 48)
+        val napId = insertType(SessionType.NAP, 72)
+        val commuteId = insertType(SessionType.COMMUTE, 96)
+
+        val recent = dao.getRecentMainSleepSessions(10).map { it.id }
+        val since = dao.getMainSleepSessionsSince(base - 1_000L).map { it.id }
+        val observed = dao.observeMainSleepSessions().first().map { it.id }
+
+        assertThat(recent).containsExactly(shiftId, diaryId, mainId).inOrder()
+        assertThat(since).containsExactly(shiftId, diaryId, mainId).inOrder()
+        assertThat(observed).containsExactly(shiftId, diaryId, mainId).inOrder()
+        assertThat(recent).containsNoneOf(napId, commuteId)
+    }
+}

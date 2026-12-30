@@ -96,7 +96,9 @@ class TwoProcessAlertnessUseCase(
         val usable = sessions
             .filter {
                 it.isCompleted &&
-                    (it.sessionType == SessionType.MAIN_SLEEP || it.sessionType == SessionType.DIARY) &&
+                    (it.sessionType == SessionType.MAIN_SLEEP ||
+                        it.sessionType == SessionType.DIARY ||
+                        it.sessionType == SessionType.SHIFT) &&
                     it.sleepDurationMinutes >= MIN_DURATION_MINUTES &&
                     it.endTimeMillis > it.startTimeMillis
             }

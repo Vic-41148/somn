@@ -18,7 +18,10 @@ enum class SessionType(val displayName: String) {
     DIARY("Diary");
 
     companion object {
-        /** Sleep kinds selectable for tracked or manual sleep sessions (excludes [DIARY]). */
-        val sleepKinds: List<SessionType> = listOf(MAIN_SLEEP, NAP, COMMUTE, SHIFT)
+        /** Sleep kinds selectable for tracked or manual sleep sessions (excludes [COMMUTE] and [DIARY]). */
+        val sleepKinds: List<SessionType> = listOf(MAIN_SLEEP, NAP, SHIFT)
     }
+
+    /** True when this session type uses overnight scoring (excludes short rest like NAP/COMMUTE). */
+    fun isOvernightScored(): Boolean = this != NAP && this != COMMUTE
 }
