@@ -209,39 +209,55 @@ fun HomeScreen(
     }
     val lutealExtra by viewModel.lutealExtraMinutes.collectAsState()
     val chronotypeMidpointMinutes by viewModel.chronotypeMidpointMinutes.collectAsState()
-    val twoProcessPrediction = remember(recentSessions) {
-        dev.vic41148.somn.core.domain.usecase.TwoProcessAlertnessUseCase()
-            .predict(recentSessions, freeRunning = false, zone = java.time.ZoneId.systemDefault())
+    val freeRunningSchedule by viewModel.freeRunningSchedule.collectAsState()
+    // 4.12 F14: tonight's target estimate (personal need + debt plan + luteal - today's
+    // naps - oversleep risk), computed before outlook so both lines always agree.
+    val tonightNeedUseCase = remember { TonightNeedUseCase() }
+    val tonightNeed = remember(recentSessions, recoveryPlan, targetSleepMinutes, lutealExtra, currentDateKey) {
+        tonightNeedUseCase.tonightNeed(
+            sessions = recentSessions,
+            personalNeedMinutes = targetSleepMinutes,
+            debtPlanExtraMinutes = recoveryPlan?.additionalMinutesPerNight ?: 0,
+            lutealExtraMinutes = lutealExtra
+        )
     }
-    val outlook = remember(locale, currentDateKey, readiness, sleepDebt, correlationReport, recoveryPlan, restMode, cycleCoachingText, lutealExtra, readinessActivity, lastSession, chronotypeMidpointMinutes, twoProcessPrediction) {
+    val twoProcessPrediction = remember(
+        recentSessions, freeRunningSchedule, targetSleepMinutes, sleepDebt, currentDateKey, currentHour
+    ) {
+        dev.vic41148.somn.core.domain.usecase.TwoProcessAlertnessUseCase()
+            .predict(
+                sessions = recentSessions,
+                freeRunning = freeRunningSchedule,
+                zone = java.time.ZoneId.systemDefault(),
+                targetSleepMinutes = targetSleepMinutes,
+                sleepDebtMinutes = sleepDebt?.totalDebtMinutes ?: 0,
+                nowMillis = System.currentTimeMillis(),
+                maxAnchorAgeHours = 36
+            )
+    }
+    val outlook = remember(
+        locale, currentDateKey, currentHour, readiness, sleepDebt, correlationReport,
+        tonightNeed, targetSleepMinutes, restMode, cycleCoachingText,
+        readinessActivity, lastSession, chronotypeMidpointMinutes, twoProcessPrediction
+    ) {
         val topInsight = correlationReport?.availableCorrelations
             ?.maxByOrNull { kotlin.math.abs(it.correlation) }?.insightFor(locale)
-        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-        val baseHint = recoveryPlan?.additionalMinutesPerNight?.takeIf { it > 0 }
+        val nowMillis = System.currentTimeMillis()
+        val extraHint = (tonightNeed.targetMinutes - targetSleepMinutes).takeIf { it > 0 }
         buildOutlook(
             readiness = readiness,
             debt = sleepDebt,
             correlationInsight = topInsight,
-            recoveryMinutesHint = if (baseHint != null) baseHint + lutealExtra else null,
-            isMorning = hour in 4..16,
+            recoveryMinutesHint = extraHint,
+            isMorning = dev.vic41148.somn.core.domain.usecase.isMorningBriefingHour(currentHour),
             restMode = restMode,
             cycleCoaching = cycleCoachingText,
             activity = readinessActivity,
-            grogginessMinutes = dev.vic41148.somn.core.domain.usecase.inertiaWindowMinutes(lastSession),
+            grogginessMinutes = dev.vic41148.somn.core.domain.usecase.inertiaWindowMinutes(lastSession, nowMillis),
             chronotypeMidpointMinutes = chronotypeMidpointMinutes,
             twoProcessPrediction = twoProcessPrediction,
             zone = java.time.ZoneId.systemDefault(),
             locale = locale
-        )
-    }
-    // 4.12 F14: tonight's target estimate (personal need + debt plan - today's
-    // naps - oversleep risk), labelled as an estimate wherever it shows.
-    val tonightNeedUseCase = remember { TonightNeedUseCase() }
-    val tonightNeed = remember(recentSessions, recoveryPlan, targetSleepMinutes) {
-        tonightNeedUseCase.tonightNeed(
-            sessions = recentSessions,
-            personalNeedMinutes = targetSleepMinutes,
-            debtPlanExtraMinutes = recoveryPlan?.additionalMinutesPerNight ?: 0
         )
     }
 
@@ -528,14 +544,44 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(8.dp))
+                var showTonightBreakdown by remember { mutableStateOf(false) }
                 Text(
                     text = stringResource(
                         R.string.tonight_need_estimate,
                         trackingDuration(tonightNeed.targetMinutes)
                     ),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showTonightBreakdown = !showTonightBreakdown }
                 )
+                AnimatedVisibility(visible = showTonightBreakdown, enter = fadeIn(), exit = fadeOut()) {
+                    val parts = buildList {
+                        add(stringResource(R.string.tracking_home_tonight_goal, trackingDuration(tonightNeed.personalNeedMinutes)))
+                        if (tonightNeed.debtPlanExtraMinutes > 0) {
+                            add(stringResource(R.string.tracking_home_tonight_debt, trackingDuration(tonightNeed.debtPlanExtraMinutes)))
+                        }
+                        if (tonightNeed.lutealExtraMinutes > 0) {
+                            add(stringResource(R.string.tracking_home_tonight_luteal, trackingDuration(tonightNeed.lutealExtraMinutes)))
+                        }
+                        if (tonightNeed.napCreditMinutes > 0) {
+                            add(stringResource(R.string.tracking_home_tonight_nap, trackingDuration(tonightNeed.napCreditMinutes)))
+                        }
+                        if (tonightNeed.oversleepRiskMinutes > 0) {
+                            add(stringResource(R.string.tracking_home_tonight_oversleep, trackingDuration(tonightNeed.oversleepRiskMinutes)))
+                        }
+                        if (tonightNeed.wasClamped) {
+                            add(stringResource(R.string.tracking_home_tonight_clamped))
+                        }
+                    }
+                    Text(
+                        text = parts.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
                 // 4.12 F15: caffeine curve at tonight's typical bedtime.
                 val caffeineOutlook by habitViewModel.caffeineOutlook.collectAsState()
                 caffeineOutlook?.let { outlook ->
@@ -798,7 +844,7 @@ fun HomeScreen(
                     StatRing(
                         label = stringResource(R.string.tracking_home_sleep),
                         value = trackingDuration(summary.avgDurationMinutes),
-                        fraction = (summary.avgDurationMinutes / 480f).coerceIn(0f, 1f),
+                        fraction = (summary.avgDurationMinutes / targetSleepMinutes.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f),
                         color = MaterialTheme.colorScheme.primary,
                         size = 72.dp,
                         strokeWidth = 8.dp,
@@ -828,6 +874,7 @@ fun HomeScreen(
                 days = rhythmDays,
                 showScores = showScores,
                 locale = locale,
+                targetSleepMinutes = targetSleepMinutes,
                 onDayClick = onNavigateToMorningReview,
                 onRingClick = onNavigateToTrends
             )
@@ -1163,6 +1210,7 @@ private fun WeeklyRhythmCard(
     days: List<Pair<java.time.LocalDate, SleepSession?>>,
     showScores: Boolean,
     locale: java.util.Locale,
+    targetSleepMinutes: Int = 480,
     onDayClick: (Long) -> Unit,
     onRingClick: () -> Unit
 ) {
@@ -1205,7 +1253,7 @@ private fun WeeklyRhythmCard(
                             modifier = Modifier.height(72.dp)
                         ) {
                             val fraction = session
-                                ?.let { (it.cappedDurationMinutes() / 480f).coerceIn(0f, 1f) }
+                                ?.let { (it.cappedDurationMinutes() / targetSleepMinutes.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f) }
                                 ?: 0f
                             Box(
                                 modifier = Modifier
@@ -1419,16 +1467,19 @@ private fun MorningReadyCard(
 
 @Composable
 private fun SleepDebtHomeCard(debt: SleepDebt, tip: String?, onClick: () -> Unit) {
-    val levelColor = when (debt.level) {
-        DebtLevel.NONE -> MaterialTheme.colorScheme.primary
-        DebtLevel.MILD -> DebtMild
-        DebtLevel.MODERATE -> DebtModerate
-        DebtLevel.SEVERE -> MaterialTheme.colorScheme.error
+    val hasAnyData = debt.dailyBreakdown.any { it.hasData }
+    val levelColor = when {
+        !hasAnyData -> MaterialTheme.colorScheme.onSurfaceVariant
+        debt.level == DebtLevel.NONE -> MaterialTheme.colorScheme.primary
+        debt.level == DebtLevel.MILD -> DebtMild
+        debt.level == DebtLevel.MODERATE -> DebtModerate
+        else -> MaterialTheme.colorScheme.error
     }
 
     val h = debt.totalDebtMinutes / 60
     val m = debt.totalDebtMinutes % 60
     val debtStr = when {
+        !hasAnyData -> stringResource(R.string.tracking_home_debt_no_data)
         debt.totalDebtMinutes == 0 -> debtLevelLabel(DebtLevel.NONE)
         else -> trackingDuration(h * 60 + m)
     }
@@ -1450,14 +1501,16 @@ private fun SleepDebtHomeCard(debt: SleepDebt, tip: String?, onClick: () -> Unit
                 Text(
                     text = buildString {
                         append(debtStr)
-                        append("  •  ")
-                        append(debt.trend.glyph).append(' ').append(stringResource(debtTrendLabelRes(debt.trend)))
-                        if (debt.level != DebtLevel.NONE) {
-                            append("  •  ").append(
-                                debtLevelLabel(debt.level).replaceFirstChar {
-                                    if (it.isUpperCase()) it.lowercaseChar() else it
-                                }
-                            )
+                        if (hasAnyData) {
+                            append("  •  ")
+                            append(debt.trend.glyph).append(' ').append(stringResource(debtTrendLabelRes(debt.trend)))
+                            if (debt.level != DebtLevel.NONE) {
+                                append("  •  ").append(
+                                    debtLevelLabel(debt.level).replaceFirstChar {
+                                        if (it.isUpperCase()) it.lowercaseChar() else it
+                                    }
+                                )
+                            }
                         }
                     },
                     style = MaterialTheme.typography.bodySmall,

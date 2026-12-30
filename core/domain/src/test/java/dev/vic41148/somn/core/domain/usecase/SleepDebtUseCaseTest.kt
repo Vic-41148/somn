@@ -44,11 +44,11 @@ class SleepDebtUseCaseTest {
         assertThat(debt.level).isEqualTo(DebtLevel.SEVERE)
         assertThat(debt.trend).isEqualTo(DebtTrend.STABLE)
 
-        // F-7: debt split exactly - ceil(344/90) = 4 nights at 86m = 344m, no overshoot.
-        assertThat(plan.additionalMinutesPerNight).isEqualTo(86)
+        // Monotonic capped pace: 344m at 90m/night cap -> 90m x 3 + 74m = 4 nights.
+        assertThat(plan.additionalMinutesPerNight).isEqualTo(90)
         assertThat(plan.estimatedRecoveryDays).isEqualTo(4)
-        assertThat(plan.suggestedBedtimeShiftMinutes).isEqualTo(86)
-        assertThat(plan.additionalMinutesPerNight * plan.estimatedRecoveryDays).isEqualTo(344)
+        assertThat(plan.suggestedBedtimeShiftMinutes).isEqualTo(90)
+        assertThat(plan.explanation).contains("final night needs only 1h 14m")
     }
 
     @Test
@@ -168,15 +168,79 @@ class SleepDebtUseCaseTest {
 
     @Test
     fun calculate_finalNightTakesOnlyTheRemainder() {
-        // 91m debt at the 90m cap: 46m + 45m, explained honestly.
+        // 91m debt at the monotonic 90m cap: 90m + 1m, never spikes upward when decaying to 90m.
         val (debt, plan) = useCase.calculate(
             listOf(sessionOnDate(today, durationMinutes = 389)), targetSleepMinutes = 480
         )
 
         assertThat(debt.totalDebtMinutes).isEqualTo(91)
         assertThat(plan.estimatedRecoveryDays).isEqualTo(2)
-        assertThat(plan.additionalMinutesPerNight).isEqualTo(46)
-        assertThat(plan.explanation).contains("final night needs only 45m")
+        assertThat(plan.additionalMinutesPerNight).isEqualTo(90)
+        assertThat(plan.explanation).contains("final night needs only 1m")
+        assertThat(plan.russianExplanation).contains("последнюю ночь")
+    }
+
+    @Test
+    fun calculate_recoveryRateIsMonotonicAcrossNinetyMinuteBoundaries() {
+        val observed = mutableListOf<Pair<Int, Int>>()
+        for (todayDur in 1..479) {
+            val (debt, plan) = useCase.calculate(
+                listOf(sessionOnDate(today, durationMinutes = todayDur)),
+                targetSleepMinutes = 480
+            )
+            observed.add(debt.totalDebtMinutes to plan.additionalMinutesPerNight)
+        }
+        for (yesterdayDur in 1..479) {
+            val (debt, plan) = useCase.calculate(
+                listOf(
+                    sessionOnDate(today, durationMinutes = 1),
+                    sessionOnDate(today.minusDays(1), durationMinutes = yesterdayDur)
+                ),
+                targetSleepMinutes = 480
+            )
+            observed.add(debt.totalDebtMinutes to plan.additionalMinutesPerNight)
+        }
+        val sorted = observed.distinctBy { it.first }.sortedBy { it.first }
+        for (i in 1 until sorted.size) {
+            val (prevDebt, prevExtra) = sorted[i - 1]
+            val (curDebt, curExtra) = sorted[i]
+            assertThat(curDebt).isGreaterThan(prevDebt)
+            assertThat(curExtra).isAtLeast(prevExtra)
+            assertThat(curExtra).isAtMost(90)
+        }
+        // Directly check 361m vs 360m and 91m vs 90m have zero upward jump as debt shrinks.
+        val (_, p361) = useCase.calculate(listOf(sessionOnDate(today, durationMinutes = 119)), targetSleepMinutes = 480)
+        val (_, p360) = useCase.calculate(listOf(sessionOnDate(today, durationMinutes = 120)), targetSleepMinutes = 480)
+        val (_, p91) = useCase.calculate(listOf(sessionOnDate(today, durationMinutes = 389)), targetSleepMinutes = 480)
+        val (_, p90) = useCase.calculate(listOf(sessionOnDate(today, durationMinutes = 390)), targetSleepMinutes = 480)
+        assertThat(p360.additionalMinutesPerNight).isAtMost(p361.additionalMinutesPerNight)
+        assertThat(p90.additionalMinutesPerNight).isAtMost(p91.additionalMinutesPerNight)
+    }
+
+    @Test
+    fun calculate_filtersNonPrimarySessionsAndRespectsRestModeExclusion() {
+        val zone = ZoneId.systemDefault()
+        val nap = SleepSession(
+            startTimeMillis = today.atTime(14, 0).atZone(zone).toInstant().toEpochMilli(),
+            endTimeMillis = today.atTime(14, 45).atZone(zone).toInstant().toEpochMilli(),
+            sleepDurationMinutes = 45,
+            isCompleted = true,
+            sessionType = dev.vic41148.somn.core.domain.model.SessionType.NAP
+        )
+        val commute = nap.copy(sessionType = dev.vic41148.somn.core.domain.model.SessionType.COMMUTE)
+        val sickNight = sessionOnDate(today, durationMinutes = 180)
+        val healthyNight = sessionOnDate(today.minusDays(1), durationMinutes = 480)
+        val restStart = today.atStartOfDay(zone).toInstant().toEpochMilli()
+
+        val (debt, _) = useCase.calculate(
+            sessions = listOf(nap, commute, sickNight, healthyNight),
+            targetSleepMinutes = 480,
+            zone = zone,
+            today = today,
+            excludeSinceMillis = restStart
+        )
+        assertThat(debt.totalDebtMinutes).isEqualTo(0)
+        assertThat(debt.dailyBreakdown.count { it.hasData }).isEqualTo(1)
     }
 
     @Test

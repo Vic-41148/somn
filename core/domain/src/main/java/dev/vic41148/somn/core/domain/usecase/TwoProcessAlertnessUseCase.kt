@@ -2,10 +2,13 @@ package dev.vic41148.somn.core.domain.usecase
 
 import dev.vic41148.somn.core.domain.model.SessionType
 import dev.vic41148.somn.core.domain.model.SleepSession
+import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.roundToLong
 import kotlin.math.sin
 
 data class AlertnessPoint(
@@ -75,10 +78,15 @@ class TwoProcessAlertnessUseCase(
     private val driftUseCase: FreeRunningDriftUseCase = FreeRunningDriftUseCase()
 ) {
 
-    fun homeostaticAlertness(hoursSinceWake: Double): Float =
-        exp(-hoursSinceWake.coerceAtLeast(0.0) / HOMEOSTATIC_DECAY_HOURS)
+    fun homeostaticAlertness(
+        hoursSinceWake: Double,
+        initialPressureS0: Double = 0.0
+    ): Float {
+        val base = (1.0 - initialPressureS0.coerceIn(0.0, 0.7))
+        return (base * exp(-hoursSinceWake.coerceAtLeast(0.0) / HOMEOSTATIC_DECAY_HOURS))
             .toFloat()
             .coerceIn(0f, 1f)
+    }
 
     fun circadianAlertness(hoursSinceWake: Double, tauHours: Double = 24.0): Float {
         val safeTau = tauHours.coerceIn(MIN_TAU_HOURS, MAX_TAU_HOURS)
@@ -91,7 +99,11 @@ class TwoProcessAlertnessUseCase(
     fun predict(
         sessions: List<SleepSession>,
         freeRunning: Boolean = false,
-        zone: ZoneId = ZoneId.systemDefault()
+        zone: ZoneId = ZoneId.systemDefault(),
+        targetSleepMinutes: Int = 480,
+        sleepDebtMinutes: Int = 0,
+        nowMillis: Long? = null,
+        maxAnchorAgeHours: Int? = null
     ): TwoProcessPrediction? {
         val usable = sessions
             .filter {
@@ -109,6 +121,11 @@ class TwoProcessAlertnessUseCase(
         // within the last 3 completed nights so an occasional alarm doesn't skew Phase 0.
         val anchorSession = usable.takeLast(3).lastOrNull { !it.alarmUsed } ?: usable.last()
         val anchorWakeMillis = anchorSession.endTimeMillis
+        if (nowMillis != null && maxAnchorAgeHours != null &&
+            nowMillis - anchorWakeMillis > maxAnchorAgeHours * HOUR_MS
+        ) {
+            return null
+        }
 
         val tauHours = if (freeRunning) {
             driftUseCase.fit(sessions, zone)?.tauHours?.coerceIn(MIN_TAU_HOURS, MAX_TAU_HOURS) ?: 24.0
@@ -117,15 +134,35 @@ class TwoProcessAlertnessUseCase(
         }
         val scale = tauHours / 24.0
 
+        // Seed initial homeostatic pressure S0 from last night's shortfall and rolling debt.
+        // Rested 8h night with 0 debt gives S0 = 0.0 (backward compatible baseline).
+        val safeTarget = targetSleepMinutes.coerceAtLeast(1)
+        val nightShortfall = ((safeTarget - anchorSession.sleepDurationMinutes).coerceAtLeast(0) / safeTarget.toDouble()) * 0.45
+        val debtLoad = (sleepDebtMinutes.coerceAtLeast(0) / 600.0) * 0.25
+        val initialPressureS0 = (nightShortfall + debtLoad).coerceIn(0.0, 0.60)
+
+        val anchorLocal = Instant.ofEpochMilli(anchorWakeMillis).atZone(zone).toLocalDateTime()
+        fun wallClockMillis(offsetHours: Double): Long =
+            anchorLocal.plusMinutes((offsetHours * 60.0).roundToLong())
+                .atZone(zone)
+                .toInstant()
+                .toEpochMilli()
+
+        fun combinedAt(hoursSinceWake: Double): Float {
+            val hVal = homeostaticAlertness(hoursSinceWake, initialPressureS0)
+            val cVal = circadianAlertness(hoursSinceWake, tauHours)
+            return (0.5f * hVal + 0.5f * cVal).coerceIn(0f, 1f)
+        }
+
         val curve = mutableListOf<AlertnessPoint>()
         var h = 0.0
         while (h <= tauHours + 1e-6) {
-            val hVal = homeostaticAlertness(h)
+            val hVal = homeostaticAlertness(h, initialPressureS0)
             val cVal = circadianAlertness(h, tauHours)
             curve.add(
                 AlertnessPoint(
                     hoursSinceWake = h,
-                    timestampMillis = anchorWakeMillis + (h * HOUR_MS).toLong(),
+                    timestampMillis = wallClockMillis(h),
                     homeostaticH = hVal,
                     circadianC = cVal,
                     combinedAlertness = (0.5f * hVal + 0.5f * cVal).coerceIn(0f, 1f)
@@ -138,28 +175,30 @@ class TwoProcessAlertnessUseCase(
             start = 1.0 * scale,
             end = 4.5 * scale,
             maximize = true
-        ) { circadianAlertness(it, tauHours) }
+        ) { combinedAt(it) }
         val siestaDipHour = bestHourIn(
             start = 5.5 * scale,
             end = 9.5 * scale,
             maximize = false
-        ) { circadianAlertness(it, tauHours) }
+        ) { combinedAt(it) }
         val eveningPeakHour = bestHourIn(
             start = 9.5 * scale,
             end = 14.0 * scale,
             maximize = true
-        ) { circadianAlertness(it, tauHours) }
+        ) { combinedAt(it) }
+        val bedtimeStartHours = (15.5 - initialPressureS0 * 2.5).coerceAtLeast(13.0) * scale
+        val bedtimeEndHours = bedtimeStartHours + 1.0 * scale
 
         return TwoProcessPrediction(
             anchorWakeMillis = anchorWakeMillis,
             tauHours = tauHours,
             curve = curve,
-            morningPeakWindow = windowAround(anchorWakeMillis, morningPeakHour, halfWidthHours = 1.0),
-            siestaDipWindow = windowAround(anchorWakeMillis, siestaDipHour, halfWidthHours = 0.75),
-            eveningPeakWindow = windowAround(anchorWakeMillis, eveningPeakHour, halfWidthHours = 1.0),
+            morningPeakWindow = windowAround(anchorLocal, zone, morningPeakHour, halfWidthHours = 1.0),
+            siestaDipWindow = windowAround(anchorLocal, zone, siestaDipHour, halfWidthHours = 0.75),
+            eveningPeakWindow = windowAround(anchorLocal, zone, eveningPeakHour, halfWidthHours = 1.0),
             predictedBedtimeWindow = TimeWindow(
-                startMillis = anchorWakeMillis + (15.5 * scale * HOUR_MS).toLong(),
-                endMillis = anchorWakeMillis + (16.5 * scale * HOUR_MS).toLong()
+                startMillis = wallClockMillis(bedtimeStartHours),
+                endMillis = wallClockMillis(bedtimeEndHours)
             ),
             isModelEstimate = true
         )
@@ -186,12 +225,17 @@ class TwoProcessAlertnessUseCase(
     }
 
     private fun windowAround(
-        anchorWakeMillis: Long,
+        anchorLocal: LocalDateTime,
+        zone: ZoneId,
         centerHours: Double,
         halfWidthHours: Double
     ): TimeWindow = TimeWindow(
-        startMillis = anchorWakeMillis + ((centerHours - halfWidthHours).coerceAtLeast(0.0) * HOUR_MS).toLong(),
-        endMillis = anchorWakeMillis + ((centerHours + halfWidthHours) * HOUR_MS).toLong()
+        startMillis = anchorLocal
+            .plusMinutes(((centerHours - halfWidthHours).coerceAtLeast(0.0) * 60.0).roundToLong())
+            .atZone(zone).toInstant().toEpochMilli(),
+        endMillis = anchorLocal
+            .plusMinutes(((centerHours + halfWidthHours) * 60.0).roundToLong())
+            .atZone(zone).toInstant().toEpochMilli()
     )
 
     companion object {

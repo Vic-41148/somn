@@ -23,6 +23,13 @@
     <string name="tracking_home_baseline_pending_other">%1$d of 3 nights, settling your baseline</string>
     <string name="tracking_home_baseline_done">Nights in your baseline: %1$d</string>
     <string name="tracking_home_debt_more">Tap for your 14-day breakdown and recovery plan →</string>
+    <string name="tracking_home_debt_no_data">No sleep data yet</string>
+    <string name="tracking_home_tonight_goal">Goal %1$s</string>
+    <string name="tracking_home_tonight_debt">+ %1$s recovery</string>
+    <string name="tracking_home_tonight_luteal">+ %1$s cycle</string>
+    <string name="tracking_home_tonight_nap">− %1$s nap</string>
+    <string name="tracking_home_tonight_oversleep">− %1$s oversleep</string>
+    <string name="tracking_home_tonight_clamped">capped</string>
     <string name="tracking_home_debt_none">No deficit</string>
     <string name="tracking_home_debt_mild">Mild deficit</string>
     <string name="tracking_home_debt_moderate">Moderate deficit</string>

@@ -196,4 +196,39 @@ class CaffeinePkUseCaseTest {
         )
         assertEquals(at(23, 50), mixed)
     }
+
+    @Test
+    fun typicalBedtimeWithReferenceMillisAnchorsSameDayForPostMidnightAndShift() {
+        fun startAt(day: Int, hour: Int, minute: Int, type: dev.vic41148.somn.core.domain.model.SessionType): SleepSession {
+            val millis = LocalDateTime.of(2026, 1, day, hour, minute)
+                .atZone(zone).toInstant().toEpochMilli()
+            return SleepSession(
+                startTimeMillis = millis,
+                endTimeMillis = millis + 480 * 60_000L,
+                sleepDurationMinutes = 480,
+                isCompleted = true,
+                sessionType = type
+            )
+        }
+        val useCase = CaffeinePkUseCase(CaffeineProfile())
+        val jan5 = LocalDate.of(2026, 1, 5)
+
+        // Post-midnight bedtime 00:30 checked at 00:10 on Jan 5 -> Jan 5 00:30 (not Jan 6).
+        val postMidBed = useCase.typicalBedtimeMillis(
+            sessions = listOf(startAt(4, 0, 30, dev.vic41148.somn.core.domain.model.SessionType.MAIN_SLEEP)),
+            date = jan5,
+            zone = zone,
+            referenceMillis = at(0, 10)
+        )
+        assertEquals(at(0, 30), postMidBed)
+
+        // Shift worker bedtime 09:00 with coffee at 01:00 on Jan 5 -> Jan 5 09:00 (8h later, not 32h later).
+        val shiftBed = useCase.typicalBedtimeMillis(
+            sessions = listOf(startAt(4, 9, 0, dev.vic41148.somn.core.domain.model.SessionType.SHIFT)),
+            date = jan5,
+            zone = zone,
+            referenceMillis = at(1, 0)
+        )
+        assertEquals(at(9, 0), shiftBed)
+    }
 }

@@ -19,7 +19,9 @@ data class TonightNeed(
     val personalNeedMinutes: Int,
     val debtPlanExtraMinutes: Int,
     val napCreditMinutes: Int,
-    val oversleepRiskMinutes: Int
+    val oversleepRiskMinutes: Int,
+    val lutealExtraMinutes: Int = 0,
+    val wasClamped: Boolean = false
 )
 
 class TonightNeedUseCase {
@@ -28,16 +30,24 @@ class TonightNeedUseCase {
         personalNeedMinutes: Int,
         debtPlanExtraMinutes: Int = 0,
         napCreditMinutes: Int = 0,
-        oversleepRiskMinutes: Int = 0
+        oversleepRiskMinutes: Int = 0,
+        lutealExtraMinutes: Int = 0
     ): TonightNeed {
-        val raw = personalNeedMinutes + debtPlanExtraMinutes -
-            napCreditMinutes.coerceAtLeast(0) - oversleepRiskMinutes.coerceAtLeast(0)
+        val luteal = lutealExtraMinutes.coerceAtLeast(0)
+        val nap = napCreditMinutes.coerceAtLeast(0)
+        val oversleep = oversleepRiskMinutes.coerceAtLeast(0)
+        val raw = personalNeedMinutes + debtPlanExtraMinutes + luteal - nap - oversleep
+        val minBound = minOf(MIN_MINUTES, personalNeedMinutes)
+        val maxBound = maxOf(MAX_MINUTES, personalNeedMinutes)
+        val clamped = raw.coerceIn(minBound, maxBound)
         return TonightNeed(
-            targetMinutes = raw.coerceIn(MIN_MINUTES, MAX_MINUTES),
+            targetMinutes = clamped,
             personalNeedMinutes = personalNeedMinutes,
             debtPlanExtraMinutes = debtPlanExtraMinutes,
-            napCreditMinutes = napCreditMinutes.coerceAtLeast(0),
-            oversleepRiskMinutes = oversleepRiskMinutes.coerceAtLeast(0)
+            napCreditMinutes = nap,
+            oversleepRiskMinutes = oversleep,
+            lutealExtraMinutes = luteal,
+            wasClamped = clamped != raw
         )
     }
 
@@ -58,25 +68,36 @@ class TonightNeedUseCase {
         return total.coerceIn(0, MAX_NAP_CREDIT_MINUTES)
     }
 
-    /** Minutes trimmed because the most recent primary night overslept. */
-    fun oversleepRiskMinutes(sessions: List<SleepSession>): Int {
+    /** Minutes trimmed only when the most recent primary night ended today and overslept. */
+    fun oversleepRiskMinutes(
+        sessions: List<SleepSession>,
+        nowMillis: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault()
+    ): Int {
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
         val lastMain = sessions
             .filter { it.isCompleted && it.countsAsPrimaryNight() }
-            .maxByOrNull { it.startTimeMillis }
-        return if (lastMain?.isOversleep == true) OVERSLEEP_RISK_MINUTES else 0
+            .maxByOrNull { if (it.endTimeMillis > 0L) it.endTimeMillis else it.startTimeMillis }
+        return if (lastMain?.isOversleep == true && lastMain.wakeDay(zone) == today) {
+            OVERSLEEP_RISK_MINUTES
+        } else {
+            0
+        }
     }
 
     fun tonightNeed(
         sessions: List<SleepSession>,
         personalNeedMinutes: Int,
         debtPlanExtraMinutes: Int,
+        lutealExtraMinutes: Int = 0,
         nowMillis: Long = System.currentTimeMillis(),
         zone: ZoneId = ZoneId.systemDefault()
     ): TonightNeed = compute(
         personalNeedMinutes = personalNeedMinutes,
         debtPlanExtraMinutes = debtPlanExtraMinutes,
         napCreditMinutes = napCreditMinutes(sessions, nowMillis, zone),
-        oversleepRiskMinutes = oversleepRiskMinutes(sessions)
+        oversleepRiskMinutes = oversleepRiskMinutes(sessions, nowMillis, zone),
+        lutealExtraMinutes = lutealExtraMinutes
     )
 
     companion object {

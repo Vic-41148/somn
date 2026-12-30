@@ -176,6 +176,10 @@ class SleepTrackingViewModel @Inject constructor(
     val restModeSince: StateFlow<Long?> = preferencesRepository.restModeSince
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
+    /** 4.14 (#211): free-running schedule toggle shared by Sleep Chart and Home outlook. */
+    val freeRunningSchedule: StateFlow<Boolean> = preferencesRepository.freeRunningSchedule
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
     /** Spec §6.6 gamification kill-switch, hides score rings and streaks on Home. */
     val showStreaksScores: StateFlow<Boolean> = preferencesRepository.showStreaksScores
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)

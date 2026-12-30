@@ -56,6 +56,17 @@ class SleepSessionDaoPrimaryQueriesTest {
         val shiftId = insertType(SessionType.SHIFT, 48)
         val napId = insertType(SessionType.NAP, 72)
         val commuteId = insertType(SessionType.COMMUTE, 96)
+        val zeroDurationId = dao.insert(
+            SleepSessionEntity(
+                startTimeMillis = base + 120 * 3_600_000L,
+                endTimeMillis = base + 120 * 3_600_000L + 30_000L,
+                sleepDurationMinutes = 0,
+                timeInBedMinutes = 0,
+                isCompleted = true,
+                sessionType = SessionType.MAIN_SLEEP.name,
+                timezoneId = "UTC"
+            )
+        )
 
         val recent = dao.getRecentMainSleepSessions(10).map { it.id }
         val since = dao.getMainSleepSessionsSince(base - 1_000L).map { it.id }
@@ -64,7 +75,9 @@ class SleepSessionDaoPrimaryQueriesTest {
         assertThat(recent).containsExactly(shiftId, diaryId, mainId).inOrder()
         assertThat(since).containsExactly(shiftId, diaryId, mainId).inOrder()
         assertThat(observed).containsExactly(shiftId, diaryId, mainId).inOrder()
-        assertThat(recent).containsNoneOf(napId, commuteId)
+        assertThat(recent).containsNoneOf(napId, commuteId, zeroDurationId)
+        assertThat(since).containsNoneOf(napId, commuteId, zeroDurationId)
+        assertThat(observed).containsNoneOf(napId, commuteId, zeroDurationId)
     }
 
     @Test

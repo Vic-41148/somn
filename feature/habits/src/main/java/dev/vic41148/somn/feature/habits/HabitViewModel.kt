@@ -102,7 +102,10 @@ class HabitViewModel @Inject constructor(
                 )
             }
         }
-        val bedtimeMillis = useCase.typicalBedtimeMillis(sessions, today, zone)
+        val referenceMillis = doses.maxOfOrNull { it.takenAtMillis } ?: System.currentTimeMillis()
+        val bedtimeMillis = useCase.typicalBedtimeMillis(
+            sessions, today, zone, referenceMillis = referenceMillis
+        )
         useCase.outlook(doses, bedtimeMillis)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -158,7 +161,7 @@ class HabitViewModel @Inject constructor(
         viewModelScope.launch {
             _isLoading.value = true
             try {
-                combine(
+                val baseFlow = combine(
                     habitLogRepository.getAllLogs(),
                     userProfileRepository.observeProfile(),
                     sleepRepository.observeCompletedSessions(),
@@ -166,14 +169,29 @@ class HabitViewModel @Inject constructor(
                     tagRepository.observeSessionTagCount()
                 ) { habitLogs, profile, _, _, _ ->
                     Pair(habitLogs, profile)
-                }.collect { result ->
+                }
+                combine(
+                    baseFlow,
+                    currentDate,
+                    preferencesRepository.restModeSince
+                ) { pair, today, restModeSince ->
+                    Triple(pair, today, restModeSince)
+                }.collect { (result, today, restModeSince) ->
                     val habitLogs = result.first
                     val profile = result.second
-                    // SESS-04: naps/commute/shift sessions would dilute nightly debt/correlation aggregates.
-                    val sessions = sleepRepository.getRecentMainSleepSessions(14)
+                    val zone = java.time.ZoneId.systemDefault()
+                    val cutoff = today.minusDays(15).atStartOfDay(zone).toInstant().toEpochMilli()
+                    // Cutoff query prevents split nights or older rows from truncating the 14-day window.
+                    val sessions = sleepRepository.getMainSleepSessionsSince(cutoff)
                     val targetMinutes = ((profile?.targetSleepHours ?: 8f) * 60).toInt()
 
-                    val debtAndPlan = sleepDebtUseCase.calculate(sessions, targetMinutes)
+                    val debtAndPlan = sleepDebtUseCase.calculate(
+                        sessions = sessions,
+                        targetSleepMinutes = targetMinutes,
+                        zone = zone,
+                        today = today,
+                        excludeSinceMillis = restModeSince
+                    )
                     _sleepDebt.value = debtAndPlan.first
                     _recoveryPlan.value = debtAndPlan.second
 
