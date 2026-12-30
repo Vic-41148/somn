@@ -80,7 +80,7 @@ fun ManualSessionScreen(
     var bedMillis by rememberSaveable { mutableLongStateOf(toMillis(defaultBed)) }
     var wakeMillis by rememberSaveable { mutableLongStateOf(toMillis(defaultWake)) }
     var selectedTypeName by rememberSaveable { mutableStateOf(SessionType.MAIN_SLEEP.name) }
-    val selectedSessionType = SessionType.entries.firstOrNull { it.name == selectedTypeName }
+    val selectedSessionType = SessionType.sleepKinds.firstOrNull { it.name == selectedTypeName }
         ?: SessionType.MAIN_SLEEP
 
     val saved by viewModel.saved.collectAsState()
@@ -174,11 +174,11 @@ fun ManualSessionScreen(
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
             )
-            val sessionTypeLabels = SessionType.entries.associateWith {
+            val sessionTypeLabels = SessionType.sleepKinds.associateWith {
                 stringResource(sessionTypeLabelRes(it))
             }
             AdaptiveSegmentedSelector(
-                options = SessionType.entries,
+                options = SessionType.sleepKinds,
                 selectedOption = selectedSessionType,
                 labelFor = { sessionTypeLabels.getValue(it) },
                 onSelect = { selectedTypeName = it.name },

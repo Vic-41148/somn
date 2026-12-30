@@ -397,16 +397,17 @@ fun HomeScreen(
             }
         }
         AnimatedVisibility(visible = trackingState == TrackingState.IDLE, enter = fadeIn(), exit = fadeOut()) {
+            val sleepKinds = dev.vic41148.somn.core.domain.model.SessionType.sleepKinds
             dev.vic41148.somn.core.ui.components.ExpandablePickerCard(
                 title = stringResource(R.string.tracking_home_session_type),
                 icon = Icons.Default.Nightlight,
                 iconColor = MaterialTheme.colorScheme.primary,
-                options = dev.vic41148.somn.core.domain.model.SessionType.entries.map {
+                options = sleepKinds.map {
                     stringResource(sessionTypeLabelRes(it))
                 },
-                selectedIndex = dev.vic41148.somn.core.domain.model.SessionType.entries.indexOf(selectedSessionType),
+                selectedIndex = sleepKinds.indexOf(selectedSessionType).coerceAtLeast(0),
                 onSelect = {
-                    selectedSessionType = dev.vic41148.somn.core.domain.model.SessionType.entries[it]
+                    selectedSessionType = sleepKinds[it]
                 }
             )
         }

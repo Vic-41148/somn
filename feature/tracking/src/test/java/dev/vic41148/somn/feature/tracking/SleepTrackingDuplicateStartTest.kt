@@ -238,4 +238,30 @@ class SleepTrackingDuplicateStartTest {
         assertThat(database.sleepSessionDao().getById(newestId)?.isCompleted).isTrue()
         assertThat(database.sleepSessionDao().getById(olderOrphanId)?.isCompleted).isFalse()
     }
+
+    @Test
+    fun `coerceTrackableSessionType maps DIARY to MAIN_SLEEP and preserves sleepKinds`() {
+        assertThat(coerceTrackableSessionType(SessionType.DIARY)).isEqualTo(SessionType.MAIN_SLEEP)
+        for (type in SessionType.sleepKinds) {
+            assertThat(coerceTrackableSessionType(type)).isEqualTo(type)
+        }
+    }
+
+    @Test
+    fun `startTracking coerces DIARY to MAIN_SLEEP before persisting`() = runBlocking {
+        val vm = newViewModel()
+        vm.startTracking(context, TrackingMode.ACCELEROMETER, SessionType.DIARY)
+
+        val deadline = System.currentTimeMillis() + 2_000L
+        while (System.currentTimeMillis() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            if (database.sleepSessionDao().getActiveSession() != null) break
+            Thread.sleep(20)
+        }
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        val active = database.sleepSessionDao().getActiveSession()
+        assertThat(active).isNotNull()
+        assertThat(active!!.sessionType).isEqualTo(SessionType.MAIN_SLEEP.name)
+    }
 }

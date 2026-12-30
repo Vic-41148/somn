@@ -15,5 +15,10 @@ enum class SessionType(val displayName: String) {
     SHIFT("Shift Work"),
 
     /** 4.8: user-tapped diary block with a morning form - no epochs, no audio. */
-    DIARY("Diary")
+    DIARY("Diary");
+
+    companion object {
+        /** Sleep kinds selectable for tracked or manual sleep sessions (excludes [DIARY]). */
+        val sleepKinds: List<SessionType> = listOf(MAIN_SLEEP, NAP, COMMUTE, SHIFT)
+    }
 }

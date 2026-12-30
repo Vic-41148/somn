@@ -419,6 +419,7 @@ class SleepTrackingViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val resolvedMode = mode ?: preferencesRepository.trackingMode.first()
+                val effectiveSessionType = coerceTrackableSessionType(sessionType)
                 // Re-check in-flight state and reuse any fresh (< 2 epochs old) unfinalized row
                 // rather than creating duplicate active sessions on double-tap or <60s restarts.
                 val existing = sleepRepository.getActiveSession()
@@ -426,11 +427,11 @@ class SleepTrackingViewModel @Inject constructor(
                     val latestEpoch = sleepRepository.getLatestEpoch(active.id)
                     val refMillis = latestEpoch?.timestampMillis ?: active.startTimeMillis
                     val isRecent = System.currentTimeMillis() - refMillis <= 2 * EPOCH_DURATION_MS
-                    if (isRecent && active.sessionType == sessionType) active.id else null
+                    if (isRecent && active.sessionType == effectiveSessionType) active.id else null
                 }
                 val sessionId = existingId ?: sleepRepository.createSession(
                     System.currentTimeMillis(),
-                    sessionType = sessionType
+                    sessionType = effectiveSessionType
                 )
                 SleepTrackingService.startTracking(context, sessionId, resolvedMode)
             } finally {
@@ -800,3 +801,7 @@ internal fun incompleteFinalizeMode(
     isStale -> IncompleteFinalizeMode.PARTIAL_STALE
     else -> IncompleteFinalizeMode.NONE
 }
+
+/** Defense-in-depth guard: sensor tracking must never persist a [SessionType.DIARY] session. */
+internal fun coerceTrackableSessionType(sessionType: SessionType): SessionType =
+    if (sessionType == SessionType.DIARY) SessionType.MAIN_SLEEP else sessionType
