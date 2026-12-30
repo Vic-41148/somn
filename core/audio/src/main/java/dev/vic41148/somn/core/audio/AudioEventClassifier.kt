@@ -35,6 +35,12 @@ class AudioEventClassifier(
         const val MIN_SILENT_ROOM_DB = 36.0
         private const val MAX_ROOM_FLOOR_DB = 70.0
         private const val MIN_FALLBACK_EMIT_DB = 50
+        private const val ZCR_COUGH_MIN_ACTIVE_SEC = 0.2
+        private const val ZCR_COUGH_MAX_ACTIVE_SEC = 0.8
+        private const val ZCR_COUGH_MIN_ZCR = 100
+        private const val ZCR_COUGH_MAX_ZCR = 1500
+        private const val ZCR_COUGH_MIN_DB = 60.0
+        private const val ZCR_COUGH_MIN_MARGIN_DB = 20.0
 
         /**
          * F-3: below this YAMNet confidence the top class is a guess (the audited
@@ -223,12 +229,29 @@ class AudioEventClassifier(
                 )
             }
         }
+        val isZcrTransientWindow = activeDurationSec <= ZCR_COUGH_MAX_ACTIVE_SEC && maxZcr < ZCR_COUGH_MAX_ZCR
+        val meetsZcrCoughGate = activeDurationSec in ZCR_COUGH_MIN_ACTIVE_SEC..ZCR_COUGH_MAX_ACTIVE_SEC &&
+            maxZcr in ZCR_COUGH_MIN_ZCR until ZCR_COUGH_MAX_ZCR &&
+            maxIntensity >= (ZCR_COUGH_MIN_DB - clampedOffsetDb) &&
+            (!noiseFloor.isReady || maxDbOverFloor >= (ZCR_COUGH_MIN_MARGIN_DB - clampedOffsetDb))
+        val zcrAmbiguousTransient = yamnetResult == null && yamnetType == null &&
+            isZcrTransientWindow && !meetsZcrCoughGate
+        if (zcrAmbiguousTransient) {
+            onRejectedEvent?.invoke(
+                "zcr_ambiguous_transient",
+                maxIntensity,
+                maxDbOverFloor,
+                null,
+                null
+            )
+        }
         val type = when {
             // F02: DEVICE_NOISE from YAMNet never falls back to ZCR SNORE.
             yamnetType == AudioEventType.DEVICE_NOISE -> AudioEventType.DEVICE_NOISE
             yamnetGatedToAmbient -> AudioEventType.AMBIENT
             yamnetType != null -> yamnetType
-            activeDurationSec in 0.05..0.8 && maxZcr < 1500 -> AudioEventType.COUGH
+            meetsZcrCoughGate -> AudioEventType.COUGH
+            zcrAmbiguousTransient -> AudioEventType.AMBIENT
             maxZcr > 2000 || avgZcr > 1000 -> AudioEventType.TALK
             else -> AudioEventType.SNORE
         }
@@ -295,7 +318,10 @@ class AudioEventClassifier(
     private fun computeActiveDurationSeconds(samples: ShortArray): Double {
         if (samples.isEmpty()) return 0.0
         var activeSubWindows = 0
+        val useAdaptive = noiseFloor.isReady
         val subThresholdDb = LOUD_THRESHOLD_DB - clampedOffsetDb
+        val adaptiveMarginDb = ADAPTIVE_MARGIN_DB - clampedOffsetDb
+        val minSilentRoomDb = MIN_SILENT_ROOM_DB - clampedOffsetDb
         var offset = 0
         while (offset < samples.size) {
             val end = minOf(samples.size, offset + SUB_WINDOW_SAMPLES)
@@ -305,7 +331,13 @@ class AudioEventClassifier(
                 sumSq += s * s
             }
             val rms = sqrt(sumSq / (end - offset))
-            if (calculateDecibels(rms) > subThresholdDb) {
+            val isSubActive = if (useAdaptive) {
+                noiseFloor.dbOverFloor(rms.toFloat()) >= adaptiveMarginDb &&
+                    calculateDecibels(rms) > minSilentRoomDb
+            } else {
+                calculateDecibels(rms) > subThresholdDb
+            }
+            if (isSubActive) {
                 activeSubWindows++
             }
             offset = end

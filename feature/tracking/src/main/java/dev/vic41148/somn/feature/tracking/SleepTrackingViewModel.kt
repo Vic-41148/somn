@@ -329,15 +329,16 @@ class SleepTrackingViewModel @Inject constructor(
         val audioEventsForSession = sleepRepository.getAudioEvents(session.id)
         val placement = runCatching { preferencesRepository.phonePlacement.first() }
             .getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
+        val mode = if (SleepTrackingService.sessionUsedSonar.value) {
+            TrackingMode.SONAR
+        } else {
+            TrackingMode.ACCELEROMETER
+        }
         val epochs = finalizeEpochsAdaptively(
             sessionId = session.id,
             epochs = rawEpochs,
             sleepRepository = sleepRepository,
-            mode = if (SleepTrackingService.sessionUsedSonar.value) {
-                TrackingMode.SONAR
-            } else {
-                TrackingMode.ACCELEROMETER
-            },
+            mode = mode,
             placement = placement,
             audioEvents = audioEventsForSession,
             breathingCorroboration = SleepTrackingService.consumeEpochCorroboration(session.id),
@@ -371,8 +372,9 @@ class SleepTrackingViewModel @Inject constructor(
         val score = calculateScore.scoreDetailsForSession(
             session = partialSession,
             profile = profile,
-            efficiencyAndStagesEstimated = !efficiencyNotEstimated(epochs),
-            cyclePhase = cyclePhase
+            efficiencyAndStagesEstimated = !efficiencyNotEstimated(epochs, mode, placement),
+            cyclePhase = cyclePhase,
+            averageBedtimeVarianceMinutes = computeBedtimeVarianceMinutes(partialSession)
         )
         sleepRepository.completeSession(partialSession.copy(sleepScore = score.totalScore))
         // PR 2: stale-recovered nights take the same single sync path as every other
@@ -395,7 +397,8 @@ class SleepTrackingViewModel @Inject constructor(
                             val sessionEpochs = sleepRepository.getEpochs(session.id)
                             _lastScore.value = calculateScore(
                                 session = session,
-                                efficiencyAndStagesEstimated = !efficiencyNotEstimated(sessionEpochs)
+                                efficiencyAndStagesEstimated = !efficiencyNotEstimated(sessionEpochs),
+                                averageBedtimeVarianceMinutes = computeBedtimeVarianceMinutes(session)
                             )
                         } else {
                             _lastScore.value = null
@@ -529,15 +532,16 @@ class SleepTrackingViewModel @Inject constructor(
         val (targetSleepMinutes, oversleepThresholdMinutes) = loadOversleepInputs()
         val placement = runCatching { preferencesRepository.phonePlacement.first() }
             .getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
+        val mode = if (SleepTrackingService.sessionUsedSonar.value) {
+            TrackingMode.SONAR
+        } else {
+            TrackingMode.ACCELEROMETER
+        }
         val finalizedEpochs = finalizeEpochsAdaptively(
             sessionId = session.id,
             epochs = epochs,
             sleepRepository = sleepRepository,
-            mode = if (SleepTrackingService.sessionUsedSonar.value) {
-                TrackingMode.SONAR
-            } else {
-                TrackingMode.ACCELEROMETER
-            },
+            mode = mode,
             placement = placement,
             audioEvents = audioEvents,
             breathingCorroboration = SleepTrackingService.consumeEpochCorroboration(session.id),
@@ -569,8 +573,9 @@ class SleepTrackingViewModel @Inject constructor(
         val score = calculateScore.scoreDetailsForSession(
             session = completedSession,
             profile = profile,
-            efficiencyAndStagesEstimated = !efficiencyNotEstimated(finalizedEpochs),
-            cyclePhase = cyclePhase
+            efficiencyAndStagesEstimated = !efficiencyNotEstimated(finalizedEpochs, mode, placement),
+            cyclePhase = cyclePhase,
+            averageBedtimeVarianceMinutes = computeBedtimeVarianceMinutes(completedSession)
         )
         val scoredSession = completedSession.copy(sleepScore = score.totalScore)
 
@@ -667,7 +672,8 @@ class SleepTrackingViewModel @Inject constructor(
             _lastScore.value = if (session.sleepScore > 0) {
                 calculateScore(
                     session = session,
-                    efficiencyAndStagesEstimated = !efficiencyNotEstimated(sessionEpochs)
+                    efficiencyAndStagesEstimated = !efficiencyNotEstimated(sessionEpochs),
+                    averageBedtimeVarianceMinutes = computeBedtimeVarianceMinutes(session)
                 )
             } else null
             _audioEvents.value = sleepRepository.getAudioEvents(sessionId)
@@ -771,6 +777,15 @@ class SleepTrackingViewModel @Inject constructor(
             preferencesRepository.clearDiaryBlock()
             onResult(true)
         }
+    }
+
+    private suspend fun computeBedtimeVarianceMinutes(session: SleepSession): Float {
+        val recent = runCatching { sleepRepository.getRecentMainSleepSessions(14) }
+            .getOrDefault(emptyList())
+        return dev.vic41148.somn.core.domain.usecase.bedtimeVarianceMinutes(
+            sessions = recent,
+            currentSession = session
+        )
     }
 
     /** The target sleep minutes (from the profile, falling back to the 8h domain default) + the configured oversleep threshold. */

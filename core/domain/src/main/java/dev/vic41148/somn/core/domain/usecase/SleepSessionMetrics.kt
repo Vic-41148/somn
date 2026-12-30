@@ -8,6 +8,75 @@ import dev.vic41148.somn.core.domain.model.SleepStage
 /** Mirrors the ~30s epoch-write cadence in sleep tracking collectors (REL-02 heartbeat). */
 const val EPOCH_DURATION_MS = 30_000L
 
+/** Fallback bedtime variance when fewer than 2 historical main-sleep/diary nights exist. */
+const val DEFAULT_BEDTIME_VARIANCE_MINUTES = 30f
+private const val TERMINAL_STOP_LIFT_WINDOW_MS = 60_000L
+private const val LIFT_INSERT_MIN_MAGNITUDE = 1.5f
+private const val LIFT_INSERT_VARIABILITY_SENTINEL = 1.0f
+
+/**
+ * Computes circular standard deviation (in minutes) of recent main-sleep/diary
+ * bedtimes (up to [maxNights]), including [currentSession] when it is main sleep
+ * or diary. Falls back to [fallbackMinutes] when fewer than 2 nights exist.
+ */
+fun bedtimeVarianceMinutes(
+    sessions: List<SleepSession>,
+    currentSession: SleepSession? = null,
+    maxNights: Int = 14,
+    fallbackMinutes: Float = DEFAULT_BEDTIME_VARIANCE_MINUTES
+): Float {
+    val combined = buildList {
+        if (currentSession != null &&
+            (currentSession.sessionType == SessionType.MAIN_SLEEP || currentSession.sessionType == SessionType.DIARY)
+        ) {
+            add(currentSession)
+        }
+        sessions.filter {
+            it.isCompleted &&
+                (it.sessionType == SessionType.MAIN_SLEEP || it.sessionType == SessionType.DIARY) &&
+                it.sleepDurationMinutes > 0 &&
+                it.id != currentSession?.id
+        }.sortedByDescending { it.startTimeMillis }
+            .forEach { add(it) }
+    }.take(maxNights)
+
+    if (combined.size < 2) return fallbackMinutes
+
+    val minutesOfDay = combined.map { s ->
+        val zone = runCatching { java.time.ZoneId.of(s.timezoneId) }
+            .getOrDefault(java.time.ZoneId.systemDefault())
+        val localTime = java.time.Instant.ofEpochMilli(s.startTimeMillis)
+            .atZone(zone)
+            .toLocalTime()
+        localTime.hour * 60 + localTime.minute
+    }
+    return circularStdevMinutes(minutesOfDay)
+}
+
+/**
+ * True when [sortedEpochs][[index]] is the final epoch and matches the synthetic
+ * lift-insert artifact emitted by SleepTrackingService when the user picks up the
+ * phone to tap Stop (`AWAKE`, no vector features, `movementMagnitude >= 1.5f`,
+ * `movementVariability == 1.0f`, within 60 s of [endTimeMillis]).
+ */
+internal fun isTerminalStopPickupLiftEpoch(
+    sortedEpochs: List<SleepEpoch>,
+    index: Int,
+    endTimeMillis: Long
+): Boolean {
+    if (index != sortedEpochs.lastIndex || index <= 0) return false
+    val epoch = sortedEpochs[index]
+    if (epoch.stage != SleepStage.AWAKE) return false
+    val isLiftArtifact = epoch.featureVersion == null &&
+        epoch.vecRms == null &&
+        epoch.deltaThetaMaxDeg == null &&
+        epoch.movementMagnitude >= LIFT_INSERT_MIN_MAGNITUDE &&
+        epoch.movementVariability == LIFT_INSERT_VARIABILITY_SENTINEL
+    if (!isLiftArtifact) return false
+    val deltaToStop = endTimeMillis - epoch.timestampMillis
+    return deltaToStop in -5_000L..TERMINAL_STOP_LIFT_WINDOW_MS
+}
+
 /**
  * F-2 duration shared by finalization and display: sleep minutes summed from
  * real epoch timestamp spans (each non-awake epoch contributes until the next
@@ -81,7 +150,10 @@ fun summarizeEpochsIntoSession(
 
     var wakeEvents = 0
     for (i in 1 until sortedEpochs.size) {
-        if (sortedEpochs[i].stage == SleepStage.AWAKE && sortedEpochs[i - 1].stage != SleepStage.AWAKE) {
+        if (sortedEpochs[i].stage == SleepStage.AWAKE &&
+            sortedEpochs[i - 1].stage != SleepStage.AWAKE &&
+            !isTerminalStopPickupLiftEpoch(sortedEpochs, i, endTimeMillis)
+        ) {
             wakeEvents++
         }
     }

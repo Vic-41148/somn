@@ -34,8 +34,24 @@ data class AudioCaptureMetadata(
     val audioSourceId: Int,
     val usedFallback: Boolean,
     val agcDisabled: Boolean,
-    val nsDisabled: Boolean
+    val nsDisabled: Boolean,
+    val agcAvailable: Boolean = false,
+    val nsAvailable: Boolean = false
 )
+
+internal data class EffectDisableOutcome(
+    val available: Boolean,
+    val disabled: Boolean
+)
+
+internal inline fun tryDisableAudioEffect(
+    isAvailable: () -> Boolean,
+    disable: () -> Boolean
+): EffectDisableOutcome = runCatching {
+    val available = isAvailable()
+    val disabled = if (available) disable() else false
+    EffectDisableOutcome(available = available, disabled = disabled)
+}.getOrDefault(EffectDisableOutcome(available = false, disabled = false))
 
 internal fun selectAudioSourceCandidates(supportsUnprocessed: Boolean): List<Int> =
     if (supportsUnprocessed) {
@@ -156,34 +172,36 @@ class AudioCollector(private val context: Context) {
             return
         }
 
-        var agcDisabled = false
-        var nsDisabled = false
-        runCatching {
-            if (AutomaticGainControl.isAvailable()) {
+        val agcOutcome = tryDisableAudioEffect(
+            isAvailable = { AutomaticGainControl.isAvailable() },
+            disable = {
                 AutomaticGainControl.create(recorder.audioSessionId)?.let { agc ->
                     agc.enabled = false
                     agcEffect = agc
-                    agcDisabled = !agc.enabled
-                }
+                    !agc.enabled
+                } ?: false
             }
-        }
-        runCatching {
-            if (NoiseSuppressor.isAvailable()) {
+        )
+        val nsOutcome = tryDisableAudioEffect(
+            isAvailable = { NoiseSuppressor.isAvailable() },
+            disable = {
                 NoiseSuppressor.create(recorder.audioSessionId)?.let { ns ->
                     ns.enabled = false
                     nsEffect = ns
-                    nsDisabled = !ns.enabled
-                }
+                    !ns.enabled
+                } ?: false
             }
-        }
+        )
 
         audioRecord = recorder
         captureMetadata = AudioCaptureMetadata(
             audioSourceName = audioSourceName(selectedSource),
             audioSourceId = selectedSource,
             usedFallback = usedFallback,
-            agcDisabled = agcDisabled,
-            nsDisabled = nsDisabled
+            agcDisabled = agcOutcome.disabled,
+            nsDisabled = nsOutcome.disabled,
+            agcAvailable = agcOutcome.available,
+            nsAvailable = nsOutcome.available
         )
 
         try {

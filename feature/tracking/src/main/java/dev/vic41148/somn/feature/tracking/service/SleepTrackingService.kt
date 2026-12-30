@@ -1254,11 +1254,12 @@ class SleepTrackingService : Service() {
         val audioEvents = sleepRepository.getAudioEvents(session.id)
         val placement = runCatching { preferencesRepository.phonePlacement.first() }
             .getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
+        val mode = if (_sessionUsedSonar.value) TrackingMode.SONAR else TrackingMode.ACCELEROMETER
         val epochs = finalizeEpochsAdaptively(
             sessionId = session.id,
             epochs = rawEpochs,
             sleepRepository = sleepRepository,
-            mode = if (_sessionUsedSonar.value) TrackingMode.SONAR else TrackingMode.ACCELEROMETER,
+            mode = mode,
             placement = placement,
             audioEvents = audioEvents,
             breathingCorroboration = consumeEpochCorroboration(session.id),
@@ -1290,12 +1291,22 @@ class SleepTrackingService : Service() {
             return
         }
 
+        val bedtimeVariance = dev.vic41148.somn.core.domain.usecase.bedtimeVarianceMinutes(
+            sessions = runCatching { sleepRepository.getRecentMainSleepSessions(14) }
+                .getOrDefault(emptyList()),
+            currentSession = completedSession
+        )
         val score = dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase()
             .scoreForSession(
                 session = completedSession,
                 profile = profile,
-                efficiencyAndStagesEstimated = !dev.vic41148.somn.core.domain.usecase.efficiencyNotEstimated(epochs),
-                cyclePhase = cyclePhase
+                efficiencyAndStagesEstimated = !dev.vic41148.somn.core.domain.usecase.efficiencyNotEstimated(
+                    epochs,
+                    mode,
+                    placement
+                ),
+                cyclePhase = cyclePhase,
+                averageBedtimeVarianceMinutes = bedtimeVariance
             )
         sleepRepository.completeSession(completedSession.copy(sleepScore = score))
 
@@ -1340,7 +1351,9 @@ class SleepTrackingService : Service() {
                     "yamnet_enabled" to yamnetEnabled,
                     "audio_source" to (captureMeta?.audioSourceName ?: activeAudioSourceName),
                     "audio_source_fallback" to (captureMeta?.usedFallback ?: false),
+                    "agc_available" to (captureMeta?.agcAvailable ?: false),
                     "agc_disabled" to (captureMeta?.agcDisabled ?: false),
+                    "ns_available" to (captureMeta?.nsAvailable ?: false),
                     "ns_disabled" to (captureMeta?.nsDisabled ?: false),
                     "device_model" to android.os.Build.MODEL,
                     "sdk_int" to android.os.Build.VERSION.SDK_INT,

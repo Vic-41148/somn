@@ -46,6 +46,8 @@ data class ShadowBreathingV2Summary(
  *  - Reflect-padded 81-frame centred MA detrend -> 5-frame smooth -> +/-4*MAD clip -> zero mean.
  *  - Masked frames (movement / audio events) zeroed; band abstains if >50% masked.
  *  - ACF (lags 24..100, smallest peak within 0.08 of max) + Hann periodogram (NFFT=4096).
+ *  - Harmonic-sum spectral concentration (f0 + 2*f0) and 2*f0 peak folding support bimodal
+ *    inhale+exhale breathing envelopes without penalizing the second harmonic.
  *  - Band passes iff `acf >= 0.35 && concentration >= 0.40 && |bpmAcf - bpmPsd| <= 1.5`.
  *  - Window passes iff >= 2 bands agree within 1.5 bpm; emits iff 3 consecutive windows agree.
  */
@@ -421,12 +423,15 @@ class ShadowBreathingV2Estimator(
         val hiSearch = floor(0.42 / df).toInt().coerceAtMost(NFFT / 2)
         val loTotal = kotlin.math.ceil(0.067 / df).toInt().coerceAtLeast(1)
         val hiTotal = floor(1.0 / df).toInt().coerceAtMost(NFFT / 2)
+        val hiHarmonic = floor(0.84 / df).toInt().coerceAtMost(hiTotal)
 
+        val power = DoubleArray(hiTotal + 1)
         var peakBin = loSearch
         var peakPower = -1.0
         var totalPower = 0.0
         for (k in loTotal..hiTotal) {
             val p = re[k] * re[k] + im[k] * im[k]
+            power[k] = p
             totalPower += p
             if (k in loSearch..hiSearch && p > peakPower) {
                 peakPower = p
@@ -434,21 +439,45 @@ class ShadowBreathingV2Estimator(
             }
         }
         if (totalPower <= EPS) return null
-        val peakFreq = peakBin * df
         val bandHalfBins = kotlin.math.round(0.025 / df).toInt()
-        var narrowPower = 0.0
-        for (k in max(1, peakBin - bandHalfBins)..min(NFFT / 2, peakBin + bandHalfBins)) {
-            narrowPower += re[k] * re[k] + im[k] * im[k]
+        fun harmonicConcentration(f0Bin: Int): Double {
+            val f0Lo = max(loTotal, f0Bin - bandHalfBins)
+            val f0Hi = min(hiTotal, f0Bin + bandHalfBins)
+            var narrowPower = 0.0
+            for (k in f0Lo..f0Hi) narrowPower += power[k]
+            val h2Bin = 2 * f0Bin
+            if (h2Bin <= hiTotal) {
+                val h2Lo = max(f0Hi + 1, h2Bin - bandHalfBins)
+                val h2Hi = min(hiTotal, h2Bin + bandHalfBins)
+                for (k in h2Lo..h2Hi) narrowPower += power[k]
+            }
+            return narrowPower / totalPower
         }
-        val concentration = narrowPower / totalPower
-        val bpmPsd = peakFreq * 60.0
 
-        // 6. Band acceptance gate.
-        return if (concentration >= MIN_CONCENTRATION && abs(bpmAcf - bpmPsd) <= MAX_BPM_DIFF) {
-            (bpmAcf + bpmPsd) / 2.0
-        } else {
-            null
+        // 6. Band acceptance gate (direct fundamental peak, then 2*f0 bimodal fallback).
+        val bpmPsd = peakBin * df * 60.0
+        val concentration = harmonicConcentration(peakBin)
+        if (concentration >= MIN_CONCENTRATION && abs(bpmAcf - bpmPsd) <= MAX_BPM_DIFF) {
+            return (bpmAcf + bpmPsd) / 2.0
         }
+
+        var globalPeakBin = loSearch
+        var globalPeakPower = -1.0
+        for (k in loSearch..hiHarmonic) {
+            if (power[k] > globalPeakPower) {
+                globalPeakPower = power[k]
+                globalPeakBin = k
+            }
+        }
+        val impliedF0Bin = kotlin.math.round(globalPeakBin / 2.0).toInt()
+        if (impliedF0Bin in loSearch..hiSearch) {
+            val bpmPsdHalf = (globalPeakBin * df / 2.0) * 60.0
+            val concHalf = harmonicConcentration(impliedF0Bin)
+            if (concHalf >= MIN_CONCENTRATION && abs(bpmAcf - bpmPsdHalf) <= MAX_BPM_DIFF) {
+                return (bpmAcf + bpmPsdHalf) / 2.0
+            }
+        }
+        return null
     }
 
     private fun reflectMovingAverage(input: DoubleArray, window: Int): DoubleArray {
