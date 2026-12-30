@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import dev.vic41148.somn.core.data.database.entity.SleepEpochEntity
 import dev.vic41148.somn.core.data.database.entity.SleepSessionEntity
 import dev.vic41148.somn.core.domain.model.SessionType
 import kotlinx.coroutines.flow.first
@@ -64,5 +65,47 @@ class SleepSessionDaoPrimaryQueriesTest {
         assertThat(since).containsExactly(shiftId, diaryId, mainId).inOrder()
         assertThat(observed).containsExactly(shiftId, diaryId, mainId).inOrder()
         assertThat(recent).containsNoneOf(napId, commuteId)
+    }
+
+    @Test
+    fun unsyncedHealthConnectQueries_excludeZeroEpochEntries() = runBlocking {
+        val base = 1_767_841_200_000L
+        val dao = database.sleepSessionDao()
+        val epochDao = database.sleepEpochDao()
+
+        suspend fun insertPending(type: SessionType, offsetHours: Long, hcState: String?): Long = dao.insert(
+            SleepSessionEntity(
+                startTimeMillis = base + offsetHours * 3_600_000L,
+                endTimeMillis = base + (offsetHours + 2) * 3_600_000L,
+                sleepDurationMinutes = 120,
+                timeInBedMinutes = 120,
+                isCompleted = true,
+                sessionType = type.name,
+                hcSyncState = hcState,
+                timezoneId = "UTC"
+            )
+        )
+
+        val diaryNoEpochs = insertPending(SessionType.DIARY, 0, "PENDING")
+        val manualNoEpochs = insertPending(SessionType.MAIN_SLEEP, 4, "PENDING")
+        val napNoEpochs = insertPending(SessionType.NAP, 8, null)
+        val trackedWithEpoch = insertPending(SessionType.MAIN_SLEEP, 12, "PENDING")
+        epochDao.insertAll(
+            listOf(
+                SleepEpochEntity(
+                    sessionId = trackedWithEpoch,
+                    timestampMillis = base + 12 * 3_600_000L,
+                    stage = "LIGHT",
+                    movementMagnitude = 0.01f
+                )
+            )
+        )
+
+        val count = dao.observeUnsyncedToHealthConnectCount().first()
+        val queue = dao.getUnsyncedCompletedSessions(base - 1_000L).map { it.id }
+
+        assertThat(count).isEqualTo(1)
+        assertThat(queue).containsExactly(trackedWithEpoch)
+        assertThat(queue).containsNoneOf(diaryNoEpochs, manualNoEpochs, napNoEpochs)
     }
 }

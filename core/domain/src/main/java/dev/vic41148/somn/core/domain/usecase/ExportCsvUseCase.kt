@@ -11,7 +11,7 @@ import java.util.Locale
 class ExportCsvUseCase {
 
     companion object {
-        private const val HEADER = "Date,Bedtime,Wake Time,Duration (min),Efficiency (%),Deep Sleep (%),Light Sleep (%),Wake Events,Mood,Notes,Score"
+        private const val HEADER = "Date,Bedtime,Wake Time,Duration (min),Efficiency (%),Deep Sleep (%),Light Sleep (%),Wake Events,Mood,Notes,Score,session_type"
     }
 
     operator fun invoke(
@@ -51,7 +51,7 @@ class ExportCsvUseCase {
                 "${session.sleepDurationMinutes},$efficiencyText," +
                 "$deepText,$lightText," +
                 "${session.wakeEvents},${session.moodRating}," +
-                "\"$notes\",${session.sleepScore}"
+                "\"$notes\",${session.sleepScore},${session.sessionType.name}"
             )
         }
 

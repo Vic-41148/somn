@@ -313,20 +313,32 @@ class AnalyticsViewModel @Inject constructor(
         manualSessionUseCase.validateEditWindow(startMillis, endMillis)
 
     /**
-     * Updates a completed session's start/end timestamps, trims epochs outside `[newStart, newEnd)`,
-     * recomputes duration/efficiency/stage metrics and sleep score, persists `editedAtMillis`, and
-     * replaces any prior Health Connect record (#144). Returns null on success or a validation error.
+     * Updates a completed session's start/end timestamps (and optionally episode type for non-Diary
+     * sessions), trims epochs outside `[newStart, newEnd)`, recomputes duration/efficiency/stage
+     * metrics and sleep score, persists `editedAtMillis`, and replaces any prior Health Connect
+     * record (#144). Returns null on success or a validation error.
      */
     suspend fun editSessionTimes(
         sessionId: Long,
         newStartMillis: Long,
-        newEndMillis: Long
+        newEndMillis: Long,
+        newSessionType: dev.vic41148.somn.core.domain.model.SessionType? = null
     ): EditSessionTimeError? {
         val now = System.currentTimeMillis()
         manualSessionUseCase.validateEditWindow(newStartMillis, newEndMillis, now)?.let { return it }
 
         return withContext(NonCancellable + kotlinx.coroutines.Dispatchers.IO) {
             val session = sleepRepository.getSession(sessionId) ?: return@withContext null
+            val effectiveType = if (session.sessionType == dev.vic41148.somn.core.domain.model.SessionType.DIARY) {
+                dev.vic41148.somn.core.domain.model.SessionType.DIARY
+            } else {
+                newSessionType ?: session.sessionType
+            }
+            val typedSession = if (effectiveType == session.sessionType) {
+                session
+            } else {
+                session.copy(sessionType = effectiveType)
+            }
             val epochs = sleepRepository.getEpochs(sessionId)
             val profile = runCatching { userProfileRepository.getProfile() }.getOrNull()
             val cyclePhase = runCatching { userProfileRepository.getCurrentCyclePhase() }.getOrNull()
@@ -336,7 +348,7 @@ class AnalyticsViewModel @Inject constructor(
             }.getOrDefault(120)
 
             val edited = manualSessionUseCase.editSessionTimes(
-                session = session,
+                session = typedSession,
                 epochs = epochs,
                 newStartMillis = newStartMillis,
                 newEndMillis = newEndMillis,

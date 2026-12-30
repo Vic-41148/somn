@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -47,6 +48,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -71,9 +73,11 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import dev.vic41148.somn.core.domain.model.AudioEvent
 import dev.vic41148.somn.core.domain.model.AudioEventType
+import dev.vic41148.somn.core.domain.model.SessionType
 import dev.vic41148.somn.core.domain.usecase.AdaptiveStageClassifier
 import dev.vic41148.somn.core.domain.usecase.EditSessionTimeError
 import dev.vic41148.somn.core.domain.usecase.sessionDisplayMetrics
+import dev.vic41148.somn.core.ui.components.AdaptiveSegmentedSelector
 import dev.vic41148.somn.core.ui.components.AudioTimeline
 import dev.vic41148.somn.core.ui.components.ExpandablePickerCard
 import dev.vic41148.somn.core.ui.components.HypnogramWithTable
@@ -317,6 +321,19 @@ fun SessionDetailScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                 }
             }
+
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer
+            ) {
+                Text(
+                    text = stringResource(sessionTypeLabelRes(session.sessionType)),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
 
             val timeRangeLabel = "${timeFormat.format(Date(session.startTimeMillis))} → ${timeFormat.format(Date(session.endTimeMillis))}"
             Text(
@@ -663,12 +680,13 @@ fun SessionDetailScreen(
         EditSessionTimesDialog(
             initialStartMillis = session.startTimeMillis,
             initialEndMillis = session.endTimeMillis,
+            initialSessionType = session.sessionType,
             timezoneId = session.timezoneId,
             use24h = use24h,
             validateWindow = viewModel::validateEditWindow,
             onDismiss = { showEditTimesDialog = false },
-            onSave = { newStart, newEnd ->
-                viewModel.editSessionTimes(session.id, newStart, newEnd)
+            onSave = { newStart, newEnd, newType ->
+                viewModel.editSessionTimes(session.id, newStart, newEnd, newType)
             }
         )
     }
@@ -678,11 +696,12 @@ fun SessionDetailScreen(
 private fun EditSessionTimesDialog(
     initialStartMillis: Long,
     initialEndMillis: Long,
+    initialSessionType: SessionType,
     timezoneId: String,
     use24h: Boolean,
     validateWindow: (Long, Long) -> EditSessionTimeError?,
     onDismiss: () -> Unit,
-    onSave: suspend (Long, Long) -> EditSessionTimeError?
+    onSave: suspend (Long, Long, SessionType) -> EditSessionTimeError?
 ) {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
@@ -699,6 +718,8 @@ private fun EditSessionTimesDialog(
 
     var startMillis by rememberSaveable { mutableLongStateOf(initialStartMillis) }
     var endMillis by rememberSaveable { mutableLongStateOf(initialEndMillis) }
+    var selectedTypeName by rememberSaveable { mutableStateOf(initialSessionType.name) }
+    val selectedType = SessionType.entries.firstOrNull { it.name == selectedTypeName } ?: initialSessionType
     var saveError by remember { mutableStateOf<EditSessionTimeError?>(null) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -781,6 +802,24 @@ private fun EditSessionTimesDialog(
                     Text(Instant.ofEpochMilli(endMillis).atZone(sessionZone).format(formatter))
                 }
 
+                if (initialSessionType != SessionType.DIARY) {
+                    val sessionTypeLabels = SessionType.sleepKinds.associateWith {
+                        stringResource(sessionTypeLabelRes(it))
+                    }
+                    Text(
+                        text = stringResource(R.string.session_type_label),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    AdaptiveSegmentedSelector(
+                        options = SessionType.sleepKinds,
+                        selectedOption = selectedType,
+                        labelFor = { sessionTypeLabels.getValue(it) },
+                        onSelect = { selectedTypeName = it.name },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
                 if (errorText != null) {
                     Text(
                         text = errorText,
@@ -796,7 +835,12 @@ private fun EditSessionTimesDialog(
                 onClick = {
                     saving = true
                     scope.launch {
-                        val err = onSave(startMillis, endMillis)
+                        val effectiveType = if (initialSessionType == SessionType.DIARY) {
+                            SessionType.DIARY
+                        } else {
+                            selectedType
+                        }
+                        val err = onSave(startMillis, endMillis, effectiveType)
                         saving = false
                         if (err == null) onDismiss() else saveError = err
                     }
