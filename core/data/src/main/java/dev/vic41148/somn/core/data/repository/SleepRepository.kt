@@ -365,6 +365,8 @@ class SleepRepository @Inject constructor(
      */
     suspend fun updateMoodAndScore(sessionId: Long, mood: Int, score: Int) {
         sessionDao.updateMoodAndScore(sessionId, mood, score)
+        // Diary mood edits recompute the stored score, which colors widget bars.
+        WidgetRefresher.notifyAll()
     }
 
     // --- Epochs ---
