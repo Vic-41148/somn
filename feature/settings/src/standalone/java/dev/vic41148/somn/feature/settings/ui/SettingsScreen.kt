@@ -207,43 +207,14 @@ fun SettingsScreen(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val focusManager = LocalFocusManager.current
     val searchTrimmed = searchQuery.trim()
-    fun settingMatches(vararg haystacks: String): Boolean = searchTrimmed.isBlank() || haystacks.any {
-        settingsKeywordMatches(it, searchTrimmed) ||
-            settingsKeywordMatches(russianSettingsText(it), searchTrimmed)
+    val isStandalone = true
+    // Search matching alone is not enough for Cycle & hormones: only menopause
+    // profiles currently have body content inside that card (#116, K4/F7).
+    val showCycleProfile = profile?.showMenopauseFeatures == true
+    val sectionVisible: (SettingsSectionId) -> Boolean = { id ->
+        id != SettingsSectionId.CYCLE || showCycleProfile
     }
-    val showUpdates = settingMatches("Updates", "update", "upgrade", "OTA", "new version", "download", "check")
-    val showProfile = settingMatches("Profile", "personal profile", "profile", "date of birth", "birth date", "age", "biological sex", "sex", "life stage", "pregnant", "pregnancy", "menopause", "cycle", "ADHD", "ASD", "autism", "neurodivergent", "профиль", "дата рождения", "пол", "возраст", "стадия жизни", "беременность", "менопауза", "цикл", "СДВГ", "аутизм")
-    val showSleepTarget = settingMatches("Sleep Target", "target", "goal", "hours", "bedtime")
-    val showRecovery = settingMatches("Recovery", "rest mode", "sick", "injured", "streak", "baseline")
-    val showCycle = settingMatches("Cycle & hormones", "cycle", "hormone", "menopause", "period", "check-in", "symptom")
-    val showHaptics = settingMatches("Haptics", "haptic", "vibration", "vibrate", "feedback", "intensity", "tap")
-    val showAbout = settingMatches("About", "about", "app lock", "lock", "biometric", "PIN", "license", "open source", "version", "diagnostic", "diagnostics", "shadow", "log")
-    val showAppearance = settingMatches("Appearance", "appearance", "theme", "dark", "light", "wallpaper", "dynamic color", "morning ready", "weekly rhythm", "sleep debt", "wind down", "smart alarm", "diary", "diary mode", "ритм недели", "дефицит сна", "подготовка ко сну", "умный будильник", "language", "english", "russian", "русский", "dock", "bubble", "navigation", "nav bar", "glide", "док", "пузырь", "навигация", "time format", "time", "clock", "format", "12-hour", "24-hour", "12h", "24h", "время", "формат")
-    val showWakeVerify = settingMatches("Wake-Up Verification", "wake", "verification", "awake", "confirm", "alarm")
-    val showSmartWake = settingMatches("Smart Wake Sensitivity", "smart wake", "sensitivity", "shake", "movement", "early wake", "gently", "умный будильник", "чувствительность")
-    val showSnore = settingMatches("Anti-Snore Nudge", "snore", "snoring", "nudge", "vibrate")
-    val showSleepTalk = settingMatches("Sleep-Talk Recordings", "sleep talk", "recording", "microphone", "audio", "clip", "retention", "delete")
-    val showDeleteData = settingMatches("Delete Data", "delete", "erase", "wipe", "purge", "reset", "remove")
-    val showSensor = settingMatches("Sensor Mode", "sensor", "accelerometer", "sonar", "tracking mode", "contactless", "pets", "nightstand")
-    val showOversleep = settingMatches("Oversleep Threshold", "oversleep", "target", "late", "past")
-    val showSeasonal = settingMatches("Seasonal Analysis", "seasonal", "season", "timezone", "hemisphere", "winter", "summer")
-    val showCaptcha = settingMatches("Alarm CAPTCHA", "captcha", "alarm", "dismiss", "task", "QR", "math", "camera")
-    val showExport = settingMatches("Data Export & Backup", "export", "backup", "restore", "import", "CSV", "JSON", "recovery key")
-    val showNas = settingMatches("NAS Sync", "NAS", "sync", "WebDAV", "server", "host", "self-hosted", "upload", "HTTPS", "password")
-    val showHealth = settingMatches("Health Connect", "health", "connect", "sync", "share")
-    val showExperimental = settingMatches("Experimental", "experimental", "beta", "YAMNet", "ML", "model", "audio classification", "download")
-    val showWindDown = settingMatches("Wind-Down Toolkit", "wind down", "wind-down", "toolkit", "breathing", "relax", "cognitive", "ADHD", "cooldown")
-    val showPrivacy = settingMatches("Privacy", "privacy", "screenshot", "screenshots", "screen capture", "sleep detail", "allow screenshots", "приватность", "снимки экрана", "скриншот")
-    // Search matching alone is not enough for this section: showCycle is true for everyone when
-    // no search is active, which used to render an empty card for male / NOT_SPECIFIED profiles (#116).
-    // The only body content today is the menopause check-in, so gate on that content: the
-    // broader hasCycleProfile() gate also left an empty card for cycling/pregnant profiles (K4/F7).
-    val showCycleSection = showCycle && profile?.showMenopauseFeatures == true
-    val anySectionVisible = showUpdates || showProfile || showSleepTarget || showRecovery || showCycleSection ||
-        showHaptics || showAbout || showAppearance || showWakeVerify || showSmartWake || showSnore ||
-        showSleepTalk || showDeleteData || showSensor || showOversleep ||
-        showSeasonal || showCaptcha || showExport || showNas || showHealth ||
-        showExperimental || showWindDown || showPrivacy
+    val anySectionVisible = anySettingsSectionMatches(searchTrimmed, isStandalone, sectionVisible)
     LazyColumn(
         state = listState,
         modifier = Modifier
@@ -283,12 +254,13 @@ fun SettingsScreen(
             )
         }
         // Profile (#115): personal details collected at onboarding, editable any time.
-        if (showProfile) item {
+        if (SettingsCategoryId.PROFILE.matches(searchTrimmed, isStandalone, sectionVisible)) item {
             val profileContext = LocalContext.current
             SettingCategory(
                 title = stringResource(dev.vic41148.somn.feature.settings.R.string.profile_category),
                 forceExpand = searchQuery.isNotBlank()
             ) {
+            SearchableSection(SettingsSectionId.PROFILE, searchTrimmed) {
             SettingSection(title = stringResource(dev.vic41148.somn.feature.settings.R.string.profile_section)) {
                     Text(
                         text = stringResource(dev.vic41148.somn.feature.settings.R.string.profile_date_of_birth),
@@ -470,14 +442,16 @@ fun SettingsScreen(
                     )
                 }
             }
+            }
         }
 
         // Sleep
-        if (showSleepTarget || showOversleep || showSeasonal || showWindDown) item {
+        if (SettingsCategoryId.SLEEP.matches(searchTrimmed, isStandalone, sectionVisible)) item {
             SettingCategory(title = "Sleep", forceExpand = searchQuery.isNotBlank()) {
 
             // Sleep Target
-            if (showSleepTarget) SettingSection(title = "Sleep Target") {
+            SearchableSection(SettingsSectionId.SLEEP_TARGET, searchTrimmed) {
+                SettingSection(title = "Sleep Target") {
                     SliderWithValueLabel(
                         value = settings.targetSleepHours,
                         onValueChange = { viewModel.updateSleepTarget(it) },
@@ -487,12 +461,14 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+            }
 
 
         
 
             // Oversleep Threshold (SESS-03)
-            if (showOversleep) SettingSection(title = "Oversleep Threshold") {
+            SearchableSection(SettingsSectionId.OVERSLEEP, searchTrimmed) {
+                SettingSection(title = "Oversleep Threshold") {
                     val hours = settings.oversleepThresholdMinutes / 60
                     val mins = settings.oversleepThresholdMinutes % 60
                     Text(
@@ -518,6 +494,7 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+            }
 
 
         
@@ -525,7 +502,8 @@ fun SettingsScreen(
             // Seasonal Analysis - hemisphere override for the seasons used in circadian insights.
             // The default AUTO uses the device-timezone heuristic, travelers near the equator or on
             // the wrong side of a timezone boundary can pin the correct hemisphere here.
-            if (showSeasonal) SettingSection(title = "Seasonal Analysis") {
+            SearchableSection(SettingsSectionId.SEASONAL, searchTrimmed) {
+                SettingSection(title = "Seasonal Analysis") {
                     Text(
                         text = "Seasons are detected from your timezone. If the app labels the wrong " +
                             "season for your location, set your hemisphere here.",
@@ -555,12 +533,14 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
 
 
         
 
             // Wind-Down Toolkit
-            if (showWindDown) SettingSection(title = "Wind-Down Toolkit") {
+            SearchableSection(SettingsSectionId.WIND_DOWN, searchTrimmed) {
+                SettingSection(title = "Wind-Down Toolkit") {
                     Button(
                         onClick = onNavigateToBreathing,
                         modifier = Modifier.fillMaxWidth()
@@ -583,15 +563,17 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
         }
 
         // Tracking
-        if (showSensor || showRecovery || showSnore || showSleepTalk) item {
+        if (SettingsCategoryId.TRACKING.matches(searchTrimmed, isStandalone, sectionVisible)) item {
             SettingCategory(title = "Tracking", forceExpand = searchQuery.isNotBlank()) {
 
             // Tracking (sensor selection + standby control)
             // F-30: Sonar option hidden until ultrasonic acoustics are verified on physical hardware.
-            if (showSensor) SettingSection(title = "Sensor Mode") {
+            SearchableSection(SettingsSectionId.SENSOR_MODE, searchTrimmed) {
+                SettingSection(title = "Sensor Mode") {
                     Text(
                         text = "Accelerometer - phone on the bed, low battery usage.",
                         style = MaterialTheme.typography.bodySmall,
@@ -608,11 +590,20 @@ fun SettingsScreen(
                     HorizontalDivider()
                     Spacer(modifier = Modifier.height(4.dp))
                 }
+            }
+
+            SearchableSection(SettingsSectionId.PHONE_PLACEMENT, searchTrimmed) {
+                PhonePlacementSection(
+                    placement = settings.phonePlacement,
+                    onPlacementChange = { viewModel.updatePhonePlacement(it) }
+                )
+            }
 
 
             // R2 Rest Mode, sick/injured nights stop counting: streak freezes, sick
             // nights leave baselines and correlations, Outlook switches to recovery copy.
-            if (showRecovery) SettingSection(title = "Recovery") {
+            SearchableSection(SettingsSectionId.RECOVERY, searchTrimmed) {
+                SettingSection(title = "Recovery") {
                     SettingToggle(
                         title = "Rest Mode",
                         checked = settings.restModeSince != null,
@@ -656,10 +647,12 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
 
 
             // Anti-Snore Nudge
-            if (showSnore) SettingSection(title = "Anti-Snore Nudge") {
+            SearchableSection(SettingsSectionId.SNORE, searchTrimmed) {
+                SettingSection(title = "Anti-Snore Nudge") {
                     SettingToggle(
                         title = "Vibrate on Snoring",
                         checked = settings.snoreNudgeEnabled,
@@ -689,11 +682,13 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+            }
 
 
             // Sleep-talk recording retention. These clips are the most sensitive thing the app
             // stores, so the retention window is surfaced here rather than buried in a backup screen.
-            if (showSleepTalk) SettingSection(title = "Sleep-Talk Recordings") {
+            SearchableSection(SettingsSectionId.SLEEP_TALK, searchTrimmed) {
+                SettingSection(title = "Sleep-Talk Recordings") {
                     SettingToggle(
                         title = stringResource(dev.vic41148.somn.feature.settings.R.string.save_audio_clips_title),
                         checked = settings.saveAudioClips,
@@ -775,16 +770,18 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
         }
 
         // Alarm
-        if (showCaptcha || showWakeVerify || showSmartWake) item {
+        if (SettingsCategoryId.ALARM.matches(searchTrimmed, isStandalone, sectionVisible)) item {
             SettingCategory(title = "Alarm", forceExpand = searchQuery.isNotBlank()) {
 
         
 
             // Alarm CAPTCHA
-            if (showCaptcha) SettingSection(title = "Alarm CAPTCHA") {
+            SearchableSection(SettingsSectionId.CAPTCHA, searchTrimmed) {
+                SettingSection(title = "Alarm CAPTCHA") {
                     val hasCameraPermission = ContextCompat.checkSelfPermission(
                         context, Manifest.permission.CAMERA
                     ) == PackageManager.PERMISSION_GRANTED
@@ -867,10 +864,12 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
 
 
             // Wake-Up Verification (WAKE-01/02)
-            if (showWakeVerify) SettingSection(title = "Wake-Up Verification") {
+            SearchableSection(SettingsSectionId.WAKE_VERIFY, searchTrimmed) {
+                SettingSection(title = "Wake-Up Verification") {
                     SettingToggle(
                         title = "Confirm You Are Awake",
                         checked = settings.wakeVerificationEnabled,
@@ -888,8 +887,9 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
 
-            if (showSmartWake) {
+            SearchableSection(SettingsSectionId.SMART_WAKE, searchTrimmed) {
                 SettingSection(title = stringResource(dev.vic41148.somn.feature.settings.R.string.smart_wake_section_title)) {
                     SettingToggle(
                         title = stringResource(dev.vic41148.somn.feature.settings.R.string.smart_wake_enabled_title),
@@ -909,21 +909,18 @@ fun SettingsScreen(
                         onThresholdChange = { viewModel.updateSmartWakeMinMagnitude(it) }
                     )
                 }
-                PhonePlacementSection(
-                    placement = settings.phonePlacement,
-                    onPlacementChange = { viewModel.updatePhonePlacement(it) }
-                )
             }
 
             }
         }
 
         // Appearance
-        if (showAppearance || showHaptics) item {
+        if (SettingsCategoryId.APPEARANCE.matches(searchTrimmed, isStandalone, sectionVisible)) item {
             SettingCategory(title = "Appearance", forceExpand = searchQuery.isNotBlank()) {
 
             // Appearance (THEME-01)
-            if (showAppearance) SettingSection(title = "Interface") {
+            SearchableSection(SettingsSectionId.APPEARANCE, searchTrimmed) {
+                SettingSection(title = "Interface") {
                     Text(
                         text = stringResource(dev.vic41148.somn.feature.settings.R.string.language),
                         style = MaterialTheme.typography.titleSmall,
@@ -1050,13 +1047,15 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
 
 
             // Haptics - app-wide feedback master switch with intensity, a live preview so the user can
             // feel the current combo without triggering a real event, and a note when the system-level
             // toggle would mute some effects. Near the top because it affects the whole app, not a
             // single feature.
-            if (showHaptics) SettingSection(title = "Haptics") {
+            SearchableSection(SettingsSectionId.HAPTICS, searchTrimmed) {
+                SettingSection(title = "Haptics") {
                     SettingToggle(
                         title = "Haptic Feedback",
                         checked = settings.hapticsEnabled,
@@ -1103,16 +1102,18 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
         }
 
         // Health
-        if (showHealth || showCycleSection) item {
+        if (SettingsCategoryId.HEALTH.matches(searchTrimmed, isStandalone, sectionVisible)) item {
             SettingCategory(title = "Health", forceExpand = searchQuery.isNotBlank()) {
 
         
 
             // Health Connect (HEALTH-01..04)
-            if (showHealth) SettingSection(title = "Health Connect") {
+            SearchableSection(SettingsSectionId.HEALTH_CONNECT, searchTrimmed) {
+                SettingSection(title = "Health Connect") {
                     val lifecycleOwner = LocalLifecycleOwner.current
                     DisposableEffect(lifecycleOwner) {
                         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -1262,11 +1263,13 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
 
 
             // R5: menopause check-in lives here so the peri/meno stages Somn already
             // models get Oura's questionnaire mechanic as pure UI over prefs.
-            if (showCycleSection) SettingSection(title = "Cycle & hormones") {
+            SearchableSection(SettingsSectionId.CYCLE, searchTrimmed, extraCondition = showCycleProfile) {
+                SettingSection(title = "Cycle & hormones") {
                 if (profile?.showMenopauseFeatures == true) {
                         Text(
                             text = "Menopause check-in: 10 questions on how symptoms have " +
@@ -1283,15 +1286,17 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
         }
 
         // Data
-        if (showPrivacy || showExport || showNas || showDeleteData) item {
+        if (SettingsCategoryId.DATA.matches(searchTrimmed, isStandalone, sectionVisible)) item {
             SettingCategory(title = "Data", forceExpand = searchQuery.isNotBlank()) {
         
         
 
-            if (showPrivacy) SettingSection(title = stringResource(dev.vic41148.somn.feature.settings.R.string.privacy_section)) {
+            SearchableSection(SettingsSectionId.PRIVACY, searchTrimmed) {
+                SettingSection(title = stringResource(dev.vic41148.somn.feature.settings.R.string.privacy_section)) {
                     SettingToggle(
                         title = stringResource(dev.vic41148.somn.feature.settings.R.string.allow_sleep_detail_screenshots),
                         checked = settings.allowSleepDetailScreenshots,
@@ -1303,11 +1308,13 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
 
             // Data export / backup / import is the one section that outgrew a card - pushing ~6 URLs,
             // file pickers and destructive actions into a single scrolling group. Moved to its own
             // screen, this row is just the pointer.
-            if (showExport) SettingSection(title = "Data Export & Backup") {
+            SearchableSection(SettingsSectionId.EXPORT, searchTrimmed) {
+                SettingSection(title = "Data Export & Backup") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1334,12 +1341,14 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
 
 
         
 
             // NAS / Self-Hosted Backup
-            if (showNas) SettingSection(title = "NAS Sync (Self-Hosted)") {
+            SearchableSection(SettingsSectionId.NAS, searchTrimmed) {
+                SettingSection(title = "NAS Sync (Self-Hosted)") {
                     SettingToggle(
                         title = "Enable NAS Sync",
                         checked = settings.nasEnabled,
@@ -1556,12 +1565,14 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
 
 
             // R2 per-category purge, Oura-style selective deletion without an account to
             // delete. Each category confirms separately, each reports through the shared
             // deletion status snackbar.
-            if (showDeleteData) SettingSection(title = "Delete Data") {
+            SearchableSection(SettingsSectionId.DELETE_DATA, searchTrimmed) {
+                SettingSection(title = "Delete Data") {
                     OutlinedButton(
                         onClick = { confirmingHabitPurge = true },
                         modifier = Modifier.fillMaxWidth()
@@ -1669,14 +1680,16 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
         }
 
         // About
-        if (showAbout || showExperimental || showUpdates) item {
+        if (SettingsCategoryId.ABOUT.matches(searchTrimmed, isStandalone, sectionVisible)) item {
             SettingCategory(title = "About", forceExpand = searchQuery.isNotBlank()) {
 
             // About
-            if (showAbout) SettingSection(title = "About") {
+            SearchableSection(SettingsSectionId.ABOUT, searchTrimmed) {
+                SettingSection(title = "About") {
                     Image(
                         painter = painterResource(
                             id = dev.vic41148.somn.core.ui.R.drawable.img_somn_logotype_mask
@@ -1773,12 +1786,14 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     DiagnosticLogRow(context = context)
                 }
+            }
 
 
         
 
             // Experimental: YAMNet audio classification (Task 14, AUDIO-01)
-            if (showExperimental) SettingSection(title = "Experimental") {
+            SearchableSection(SettingsSectionId.EXPERIMENTAL, searchTrimmed) {
+                SettingSection(title = "Experimental") {
                     val yamnetState by viewModel.yamnetModelState.collectAsState()
 
                     // Toggling ON is consent-gated: with the model already verified on disk it turns on
@@ -1856,14 +1871,16 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
 
 
             // Updates (OTA)
-            if (showUpdates)
+            SearchableSection(SettingsSectionId.UPDATES, searchTrimmed) {
                 UpdatesSection(
                     onNavigateToUpdates = onNavigateToUpdates,
                     onNavigateToBackupSetup = onNavigateToDataExport
                 )
+            }
             }
         }
 
