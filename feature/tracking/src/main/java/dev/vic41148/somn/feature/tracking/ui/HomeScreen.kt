@@ -837,10 +837,20 @@ fun HomeScreen(
                 Column(modifier = Modifier.padding(16.dp)) {
                     when {
                         diaryPendingStop != null -> DiaryMorningForm(
+                            startMillis = diaryStart ?: diaryPendingStop!!,
+                            stopMillis = diaryPendingStop!!,
+                            use24h = use24h,
                             isSaving = isSavingDiary,
-                            onSave = { latency, awakenings, waso, quality, onResult ->
+                            onSave = { latency, awakenings, waso, quality, notes, start, stop, onResult ->
                                 viewModel.saveDiaryEntry(
-                                    latency, awakenings, waso, quality, onResult
+                                    latencyMinutes = latency,
+                                    awakenings = awakenings,
+                                    wasoMinutes = waso,
+                                    subjectiveQuality = quality,
+                                    notes = notes,
+                                    startMillisOverride = start,
+                                    stopMillisOverride = stop,
+                                    onResult = onResult
                                 )
                             },
                             onCancel = { viewModel.cancelDiaryEntry() }
@@ -862,6 +872,31 @@ fun HomeScreen(
                             Spacer(modifier = Modifier.height(8.dp))
                             Button(onClick = { viewModel.stopDiaryEntry() }) {
                                 Text(stringResource(R.string.diary_stop))
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            // Abandoning an open block must not require tapping Stop
+                            // first. Blocks open longer than 5 minutes confirm before
+                            // the recorded start is thrown away.
+                            var showOpenDiscardConfirm by remember(diaryStart) { mutableStateOf(false) }
+                            val openDiscardNeedsConfirm =
+                                System.currentTimeMillis() - diaryStart!! > 5 * 60_000L
+                            OutlinedButton(onClick = {
+                                if (openDiscardNeedsConfirm) {
+                                    showOpenDiscardConfirm = true
+                                } else {
+                                    viewModel.cancelDiaryEntry()
+                                }
+                            }) {
+                                Text(stringResource(R.string.diary_cancel))
+                            }
+                            if (showOpenDiscardConfirm) {
+                                DiaryDiscardDialog(
+                                    onDismiss = { showOpenDiscardConfirm = false },
+                                    onConfirm = {
+                                        showOpenDiscardConfirm = false
+                                        viewModel.cancelDiaryEntry()
+                                    }
+                                )
                             }
                         }
                         else -> {
@@ -1111,20 +1146,111 @@ private fun scoreTone(score: Int): String = when {
  * mix via the score tier), the x/7 consistency ring beside them. Bars with a session
  * jump straight to that Morning Review.
  */
-/** 4.8 morning form: latency, awakenings, WASO, and subjective quality for a stopped diary block. */
+/** Shared discard confirmation for an open or pending diary block. */
+@Composable
+private fun DiaryDiscardDialog(
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.diary_discard_title)) },
+        text = { Text(stringResource(R.string.diary_discard_body)) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(
+                    stringResource(R.string.diary_cancel),
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.diary_discard_keep))
+            }
+        }
+    )
+}
+
+/** Time-of-day picker over the date the tapped/adjusted value already carries. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DiaryTimePickerDialog(
+    initialMillis: Long,
+    is24Hour: Boolean,
+    titleRes: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Long) -> Unit
+) {
+    val zone = java.time.ZoneId.systemDefault()
+    val initial = java.time.Instant.ofEpochMilli(initialMillis).atZone(zone)
+    val pickerState = androidx.compose.material3.rememberTimePickerState(
+        initialHour = initial.hour,
+        initialMinute = initial.minute,
+        is24Hour = is24Hour
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(titleRes)) },
+        text = { androidx.compose.material3.TimePicker(state = pickerState) },
+        confirmButton = {
+            TextButton(onClick = {
+                onConfirm(
+                    initial.toLocalDate().atTime(pickerState.hour, pickerState.minute)
+                        .atZone(zone).toInstant().toEpochMilli()
+                )
+            }) { Text(stringResource(R.string.done)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.diary_discard_keep)) }
+        }
+    )
+}
+
+/**
+ * 4.8 morning form: recorded start/stop (adjustable), latency, awakenings, WASO,
+ * subjective quality, and notes for a stopped diary block. Every input clears a
+ * shown validation error immediately; the typed error VM-side names the problem.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DiaryMorningForm(
+    startMillis: Long,
+    stopMillis: Long,
+    use24h: Boolean,
     isSaving: Boolean = false,
-    onSave: (latencyMinutes: Int, awakenings: Int, wasoMinutes: Int, quality: Int, onResult: (Boolean) -> Unit) -> Unit,
+    onSave: (
+        latencyMinutes: Int,
+        awakenings: Int,
+        wasoMinutes: Int,
+        quality: Int,
+        notes: String,
+        startMillis: Long,
+        stopMillis: Long,
+        onResult: (dev.vic41148.somn.core.domain.usecase.DiaryValidationError?) -> Unit
+    ) -> Unit,
     onCancel: () -> Unit
 ) {
     var latency by rememberSaveable { mutableStateOf(15f) }
     var awakenings by rememberSaveable { mutableStateOf(1) }
     var waso by rememberSaveable { mutableStateOf(10f) }
     var quality by rememberSaveable { mutableStateOf(3) }
-    var showError by remember { mutableStateOf(false) }
+    var notes by rememberSaveable { mutableStateOf("") }
+    var adjustedStart by rememberSaveable(startMillis) {
+        androidx.compose.runtime.mutableLongStateOf(startMillis)
+    }
+    var adjustedStop by rememberSaveable(stopMillis) {
+        androidx.compose.runtime.mutableLongStateOf(stopMillis)
+    }
+    var errorName by rememberSaveable { mutableStateOf<String?>(null) }
     var showDiscardConfirm by remember { mutableStateOf(false) }
+    var showStartPicker by remember { mutableStateOf(false) }
+    var showStopPicker by remember { mutableStateOf(false) }
+    val formLocale = LocalConfiguration.current.locales[0]
+    fun formatDiaryTime(millis: Long): String =
+        java.time.format.DateTimeFormatter
+            .ofPattern(if (use24h) "d MMM HH:mm" else "d MMM h:mm a", formLocale)
+            .format(java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault()))
     val moodLabels = listOf(
         stringResource(R.string.mood_exhausted),
         stringResource(R.string.mood_tired),
@@ -1140,12 +1266,43 @@ private fun DiaryMorningForm(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
+            text = stringResource(R.string.diary_start_time, formatDiaryTime(adjustedStart)),
+            style = MaterialTheme.typography.bodyMedium
+        )
+        Text(
+            text = stringResource(R.string.diary_stop_time, formatDiaryTime(adjustedStop)),
+            style = MaterialTheme.typography.bodyMedium
+        )
+        val previewTimeInBedMinutes =
+            ((adjustedStop - adjustedStart) / 60_000L).toInt().coerceAtLeast(0)
+        Text(
+            text = stringResource(
+                R.string.diary_time_in_bed_preview,
+                dev.vic41148.somn.core.domain.usecase.formatDurationShort(previewTimeInBedMinutes)
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { showStartPicker = true }) {
+                Text(stringResource(R.string.diary_adjust_start))
+            }
+            OutlinedButton(onClick = { showStopPicker = true }) {
+                Text(stringResource(R.string.diary_adjust_stop))
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
             text = stringResource(R.string.diary_latency, latency.toInt()),
             style = MaterialTheme.typography.bodyMedium
         )
         Slider(
             value = latency,
-            onValueChange = { latency = it },
+            onValueChange = {
+                latency = it
+                errorName = null
+            },
             valueRange = 0f..120f,
             steps = 23
         )
@@ -1155,11 +1312,17 @@ private fun DiaryMorningForm(
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f)
             )
-            OutlinedButton(onClick = { awakenings = (awakenings - 1).coerceAtLeast(0) }) {
+            OutlinedButton(onClick = {
+                awakenings = (awakenings - 1).coerceAtLeast(0)
+                errorName = null
+            }) {
                 Text(stringResource(R.string.diary_minus))
             }
             Spacer(modifier = Modifier.width(8.dp))
-            OutlinedButton(onClick = { awakenings = (awakenings + 1).coerceAtMost(30) }) {
+            OutlinedButton(onClick = {
+                awakenings = (awakenings + 1).coerceAtMost(30)
+                errorName = null
+            }) {
                 Text(stringResource(R.string.diary_plus))
             }
         }
@@ -1170,7 +1333,10 @@ private fun DiaryMorningForm(
         )
         Slider(
             value = waso,
-            onValueChange = { waso = it },
+            onValueChange = {
+                waso = it
+                errorName = null
+            },
             valueRange = 0f..180f,
             steps = 35
         )
@@ -1189,7 +1355,10 @@ private fun DiaryMorningForm(
             moodLabels.forEachIndexed { index, label ->
                 FilterChip(
                     selected = quality == index + 1,
-                    onClick = { quality = index + 1 },
+                    onClick = {
+                        quality = index + 1
+                        errorName = null
+                    },
                     label = {
                         Text(
                             label,
@@ -1201,10 +1370,40 @@ private fun DiaryMorningForm(
                 )
             }
         }
-        if (showError) {
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedTextField(
+            value = notes,
+            onValueChange = {
+                notes = it
+                errorName = null
+            },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.diary_notes_label)) },
+            singleLine = true
+        )
+        val diaryError = errorName?.let { name ->
+            runCatching { dev.vic41148.somn.core.domain.usecase.DiaryValidationError.valueOf(name) }
+                .getOrNull()
+        }
+        if (diaryError != null) {
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = stringResource(R.string.diary_form_invalid),
+                text = stringResource(
+                    when (diaryError) {
+                        dev.vic41148.somn.core.domain.usecase.DiaryValidationError.TOO_SHORT ->
+                            R.string.diary_error_too_short
+                        dev.vic41148.somn.core.domain.usecase.DiaryValidationError.TOO_LONG ->
+                            R.string.diary_error_too_long
+                        dev.vic41148.somn.core.domain.usecase.DiaryValidationError.STOP_BEFORE_START ->
+                            R.string.diary_error_stop_before_start
+                        dev.vic41148.somn.core.domain.usecase.DiaryValidationError.LATENCY_WASO_EXCEEDS_BLOCK ->
+                            R.string.diary_error_latency_waso
+                        dev.vic41148.somn.core.domain.usecase.DiaryValidationError.INVALID_QUALITY ->
+                            R.string.diary_error_invalid_quality
+                        dev.vic41148.somn.core.domain.usecase.DiaryValidationError.ALREADY_SAVING ->
+                            R.string.diary_error_already_saving
+                    }
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error
             )
@@ -1217,8 +1416,11 @@ private fun DiaryMorningForm(
             Button(
                 enabled = !isSaving,
                 onClick = {
-                    onSave(latency.toInt(), awakenings, waso.toInt(), quality) { ok ->
-                        if (!ok) showError = true
+                    onSave(
+                        latency.toInt(), awakenings, waso.toInt(), quality, notes,
+                        adjustedStart, adjustedStop
+                    ) { error ->
+                        errorName = error?.name
                     }
                 }
             ) {
@@ -1226,25 +1428,37 @@ private fun DiaryMorningForm(
             }
         }
         if (showDiscardConfirm) {
-            AlertDialog(
-                onDismissRequest = { showDiscardConfirm = false },
-                title = { Text(stringResource(R.string.diary_discard_title)) },
-                text = { Text(stringResource(R.string.diary_discard_body)) },
-                confirmButton = {
-                    TextButton(onClick = {
-                        showDiscardConfirm = false
-                        onCancel()
-                    }) {
-                        Text(
-                            stringResource(R.string.diary_cancel),
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showDiscardConfirm = false }) {
-                        Text(stringResource(R.string.diary_discard_keep))
-                    }
+            DiaryDiscardDialog(
+                onDismiss = { showDiscardConfirm = false },
+                onConfirm = {
+                    showDiscardConfirm = false
+                    onCancel()
+                }
+            )
+        }
+        if (showStartPicker) {
+            DiaryTimePickerDialog(
+                initialMillis = adjustedStart,
+                is24Hour = use24h,
+                titleRes = R.string.diary_adjust_start,
+                onDismiss = { showStartPicker = false },
+                onConfirm = { picked ->
+                    adjustedStart = picked
+                    errorName = null
+                    showStartPicker = false
+                }
+            )
+        }
+        if (showStopPicker) {
+            DiaryTimePickerDialog(
+                initialMillis = adjustedStop,
+                is24Hour = use24h,
+                titleRes = R.string.diary_adjust_stop,
+                onDismiss = { showStopPicker = false },
+                onConfirm = { picked ->
+                    adjustedStop = picked
+                    errorName = null
+                    showStopPicker = false
                 }
             )
         }

@@ -359,6 +359,15 @@ class SleepRepository @Inject constructor(
         sessionDao.updateMood(sessionId, mood)
     }
 
+    /**
+     * Column-only mood + score write for diary nights, whose synthetic score is
+     * derived from the subjective quality rating: both columns move together so
+     * the stored score never disagrees with the rating the user just picked.
+     */
+    suspend fun updateMoodAndScore(sessionId: Long, mood: Int, score: Int) {
+        sessionDao.updateMoodAndScore(sessionId, mood, score)
+    }
+
     // --- Epochs ---
 
     suspend fun insertEpoch(epoch: SleepEpoch) {

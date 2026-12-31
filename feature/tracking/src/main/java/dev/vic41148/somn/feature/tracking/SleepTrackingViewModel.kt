@@ -21,7 +21,9 @@ import dev.vic41148.somn.core.domain.model.notableSoundsCount
 import dev.vic41148.somn.core.domain.usecase.ActivityDeviation
 import dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase
 import dev.vic41148.somn.core.domain.usecase.ClassifySleepStageUseCase
+import dev.vic41148.somn.core.domain.usecase.DiaryBuildResult
 import dev.vic41148.somn.core.domain.usecase.DiarySessionUseCase
+import dev.vic41148.somn.core.domain.usecase.DiaryValidationError
 import dev.vic41148.somn.core.domain.usecase.LUTEAL_EXTRA_MINUTES
 import dev.vic41148.somn.core.domain.usecase.PostpartumFragmentationUseCase
 import dev.vic41148.somn.core.domain.usecase.VitalsDeviation
@@ -704,7 +706,21 @@ class SleepTrackingViewModel @Inject constructor(
     fun updateMood(sessionId: Long, mood: Int) {
         viewModelScope.launch {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                sleepRepository.updateMood(sessionId, mood)
+                // Diary scores are derived from the subjective rating, so a mood
+                // edit on a diary night recomputes the stored score with it.
+                val session = sleepRepository.getSession(sessionId)
+                if (session != null && session.sessionType == SessionType.DIARY) {
+                    val targetMinutes =
+                        ((userProfileRepository.getProfile()?.targetSleepHours ?: 8.0f) * 60).toInt()
+                    val score = diarySessionUseCase.scoreForDuration(
+                        sleepMinutes = session.sleepDurationMinutes,
+                        subjectiveQuality = mood.coerceIn(1, 5),
+                        targetMinutes = targetMinutes
+                    )
+                    sleepRepository.updateMoodAndScore(sessionId, mood, score)
+                } else {
+                    sleepRepository.updateMood(sessionId, mood)
+                }
             }
         }
     }
@@ -783,20 +799,25 @@ class SleepTrackingViewModel @Inject constructor(
     }
 
     /**
-     * Morning-form save. [onResult] reports whether a session was stored;
-     * invalid forms keep the entry open with its timestamps intact.
+     * Morning-form save. [onResult] reports null on success or the typed reason
+     * the form was rejected; invalid forms keep the entry open with its
+     * timestamps intact. [startMillisOverride] / [stopMillisOverride] carry the
+     * times the user adjusted in the form; null falls back to the tapped values.
      */
     fun saveDiaryEntry(
         latencyMinutes: Int,
         awakenings: Int,
         wasoMinutes: Int,
         subjectiveQuality: Int,
-        onResult: (Boolean) -> Unit
+        notes: String = "",
+        startMillisOverride: Long? = null,
+        stopMillisOverride: Long? = null,
+        onResult: (DiaryValidationError?) -> Unit
     ) {
         // Double-tap lock: a second Save while the first is in flight must never
         // insert a duplicate row for the same block.
         if (!isSavingDiaryGuard.compareAndSet(false, true)) {
-            onResult(false)
+            onResult(DiaryValidationError.ALREADY_SAVING)
             return
         }
         _isSavingDiary.value = true
@@ -804,14 +825,17 @@ class SleepTrackingViewModel @Inject constructor(
             try {
                 // Persisted reads: the mirrors can still be null on cold start, and a
                 // block cleared by the first of two racing saves must not save twice.
-                val start = preferencesRepository.diaryStartMillis.first()
-                val stop = preferencesRepository.diaryPendingStopMillis.first()
+                val persistedStart = preferencesRepository.diaryStartMillis.first()
+                val persistedStop = preferencesRepository.diaryPendingStopMillis.first()
+                val start = startMillisOverride ?: persistedStart
+                val stop = stopMillisOverride ?: persistedStop
                 if (start == null || stop == null) {
-                    onResult(false)
+                    onResult(DiaryValidationError.ALREADY_SAVING)
                     return@launch
                 }
                 val targetMinutes = ((userProfileRepository.getProfile()?.targetSleepHours ?: 8.0f) * 60).toInt()
-                val session = diarySessionUseCase.build(
+                val oversleepThresholdMinutes = preferencesRepository.oversleepThresholdMinutes.first()
+                when (val result = diarySessionUseCase.buildValidated(
                     startMillis = start,
                     stopMillis = stop,
                     latencyMinutes = latencyMinutes,
@@ -819,19 +843,21 @@ class SleepTrackingViewModel @Inject constructor(
                     wasoMinutes = wasoMinutes,
                     subjectiveQuality = subjectiveQuality,
                     targetMinutes = targetMinutes,
-                    timezoneId = java.time.ZoneId.systemDefault().id
-                )
-                if (session == null) {
-                    onResult(false)
-                    return@launch
+                    timezoneId = java.time.ZoneId.systemDefault().id,
+                    oversleepThresholdMinutes = oversleepThresholdMinutes,
+                    notes = notes
+                )) {
+                    is DiaryBuildResult.Failure -> onResult(result.error)
+                    is DiaryBuildResult.Success -> {
+                        // NonCancellable so popping Home mid-save cannot drop the
+                        // insert or leave the block half-cleared for a duplicate save.
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                            sleepRepository.insertManualSession(result.session)
+                            preferencesRepository.clearDiaryBlock()
+                        }
+                        onResult(null)
+                    }
                 }
-                // NonCancellable so popping Home mid-save cannot drop the insert or
-                // leave the block half-cleared for a duplicate save.
-                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                    sleepRepository.insertManualSession(session)
-                    preferencesRepository.clearDiaryBlock()
-                }
-                onResult(true)
             } finally {
                 isSavingDiaryGuard.set(false)
                 _isSavingDiary.value = false

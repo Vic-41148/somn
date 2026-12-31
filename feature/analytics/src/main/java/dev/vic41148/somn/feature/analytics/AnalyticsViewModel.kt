@@ -443,6 +443,30 @@ class AnalyticsViewModel @Inject constructor(
     }
 
     /**
+     * Mood edit with diary score sync: a diary night's synthetic score derives
+     * from its subjective rating, so updating the rating recomputes the stored
+     * score in the same column-only write. Other session types keep the plain
+     * mood column update (their scores do not depend on mood).
+     */
+    suspend fun updateMood(sessionId: Long, mood: Int) {
+        withContext(NonCancellable) {
+            val session = sleepRepository.getSession(sessionId) ?: return@withContext
+            if (session.sessionType == dev.vic41148.somn.core.domain.model.SessionType.DIARY) {
+                val profile = runCatching { userProfileRepository.getProfile() }.getOrNull()
+                val targetMinutes = ((profile?.targetSleepHours ?: 8.0f) * 60).toInt()
+                val score = dev.vic41148.somn.core.domain.usecase.DiarySessionUseCase().scoreForDuration(
+                    sleepMinutes = session.sleepDurationMinutes,
+                    subjectiveQuality = mood.coerceIn(1, 5),
+                    targetMinutes = targetMinutes
+                )
+                sleepRepository.updateMoodAndScore(sessionId, mood, score)
+            } else {
+                sleepRepository.updateMood(sessionId, mood)
+            }
+        }
+    }
+
+    /**
      * Plaintext temp copy of a clip for MediaPlayer. The caller deletes it when done.
      * Legacy plaintext clips return the original file (no copy, nothing to delete).
      */

@@ -205,6 +205,63 @@ class AnalyticsViewModelEditTest {
     }
 
     @Test
+    fun updateMood_forDiarySession_recomputesStoredScore() = runBlocking {
+        database.userProfileDao().upsert(UserProfileEntity(targetSleepHours = 8.0f, onboardingCompleted = true))
+        val now = System.currentTimeMillis()
+        val start = now - 8 * 3_600_000L
+        val diaryId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = start,
+                endTimeMillis = start + 8 * 3_600_000L,
+                sleepDurationMinutes = 445,
+                timeInBedMinutes = 480,
+                sleepEfficiency = 92f,
+                sleepOnsetMinutes = 15,
+                wakeEvents = 2,
+                moodRating = 4,
+                sleepScore = 85,
+                isCompleted = true,
+                sessionType = dev.vic41148.somn.core.domain.model.SessionType.DIARY.name,
+                timezoneId = "UTC"
+            )
+        )
+
+        viewModel.updateMood(diaryId, 1)
+
+        val updated = sleepRepository.getSession(diaryId)!!
+        val expected = dev.vic41148.somn.core.domain.usecase.DiarySessionUseCase()
+            .scoreForDuration(sleepMinutes = 445, subjectiveQuality = 1, targetMinutes = 480)
+        assertThat(updated.moodRating).isEqualTo(1)
+        assertThat(updated.sleepScore).isEqualTo(expected)
+    }
+
+    @Test
+    fun updateMood_forTrackedSession_keepsScore() = runBlocking {
+        database.userProfileDao().upsert(UserProfileEntity(targetSleepHours = 8.0f, onboardingCompleted = true))
+        val now = System.currentTimeMillis()
+        val start = now - 8 * 3_600_000L
+        val sessionId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = start,
+                endTimeMillis = start + 8 * 3_600_000L,
+                sleepDurationMinutes = 460,
+                timeInBedMinutes = 480,
+                sleepScore = 77,
+                moodRating = 3,
+                isCompleted = true,
+                sessionType = dev.vic41148.somn.core.domain.model.SessionType.MAIN_SLEEP.name,
+                timezoneId = "UTC"
+            )
+        )
+
+        viewModel.updateMood(sessionId, 5)
+
+        val updated = sleepRepository.getSession(sessionId)!!
+        assertThat(updated.moodRating).isEqualTo(5)
+        assertThat(updated.sleepScore).isEqualTo(77)
+    }
+
+    @Test
     fun editSessionTimes_changingMainSleepToNap_clearsScoreAndOversleep() = runBlocking {
         database.userProfileDao().upsert(UserProfileEntity(targetSleepHours = 6.0f, onboardingCompleted = true))
         val now = System.currentTimeMillis()

@@ -329,8 +329,11 @@ fun MorningReviewScreen(
         }
 
         // Mic off means the night was silent in the data by definition, not by reality (F9).
-        // Gated on no audio events so we don't mislabel an older session that did record audio.
-        if (!micGranted && audioEvents.isEmpty()) {
+        // Gated on no audio events so we don't mislabel an older session that did record audio,
+        // and never shown for diary nights, which by design have no microphone at all.
+        if (!micGranted && audioEvents.isEmpty() &&
+            session.sessionType != dev.vic41148.somn.core.domain.model.SessionType.DIARY
+        ) {
             SleepCard(title = stringResource(R.string.microphone_off)) {
                 Text(
                     text = stringResource(R.string.microphone_off_review_body),

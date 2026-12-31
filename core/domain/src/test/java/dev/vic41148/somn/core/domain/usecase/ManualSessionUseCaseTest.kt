@@ -96,6 +96,59 @@ class ManualSessionUseCaseTest {
         assertThat(adjusted).isEqualTo(session)
     }
 
+    private fun diaryNight(): dev.vic41148.somn.core.domain.model.SleepSession =
+        DiarySessionUseCase().build(
+            startMillis = start,
+            stopMillis = start + 8 * hourMillis,
+            latencyMinutes = 30,
+            awakenings = 1,
+            wasoMinutes = 0,
+            subjectiveQuality = 3,
+            targetMinutes = 480,
+            timezoneId = "UTC"
+        )!!
+
+    @Test
+    fun editSessionTimes_diaryNoOpPreservesLatencyAdjustedMetrics() {
+        val diary = diaryNight()
+        // Stored diary start is bedtime + 30m latency: 480m in bed, 450m asleep.
+        assertThat(diary.sleepDurationMinutes).isEqualTo(450)
+        assertThat(diary.timeInBedMinutes).isEqualTo(480)
+
+        val result = useCase.editSessionTimes(
+            session = diary,
+            epochs = emptyList(),
+            newStartMillis = diary.startTimeMillis,
+            newEndMillis = diary.endTimeMillis,
+            editedAtMillis = diary.endTimeMillis + 60_000L,
+            targetSleepMinutes = 480,
+            oversleepThresholdMinutes = 120
+        )!!
+
+        assertThat(result.session.sleepDurationMinutes).isEqualTo(450)
+        assertThat(result.session.timeInBedMinutes).isEqualTo(480)
+        assertThat(result.session.sleepEfficiency).isWithin(0.01f).of(93.75f)
+    }
+
+    @Test
+    fun editSessionTimes_diaryExtendedEndRecomputesWithoutDoubleSubtractingLatency() {
+        val diary = diaryNight()
+        val result = useCase.editSessionTimes(
+            session = diary,
+            epochs = emptyList(),
+            newStartMillis = diary.startTimeMillis,
+            newEndMillis = diary.endTimeMillis + 60 * 60_000L,
+            editedAtMillis = diary.endTimeMillis + 3_600_000L,
+            targetSleepMinutes = 480,
+            oversleepThresholdMinutes = 120
+        )!!
+
+        // +60m awake-in-bed window: 540m in bed, 510m asleep (latency counted once).
+        assertThat(result.session.timeInBedMinutes).isEqualTo(540)
+        assertThat(result.session.sleepDurationMinutes).isEqualTo(510)
+        assertThat(result.session.sleepEfficiency).isWithin(0.01f).of(94.44f)
+    }
+
     // ---- extendSession ----
 
     @Test

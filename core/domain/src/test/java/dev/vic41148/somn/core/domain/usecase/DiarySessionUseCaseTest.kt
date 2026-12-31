@@ -74,6 +74,110 @@ class DiarySessionUseCaseTest {
         assertNull(build(quality = 6))
     }
 
+    private fun buildValidated(
+        latency: Int = 15,
+        waso: Int = 20,
+        quality: Int = 4,
+        stop: Long = stopMillis,
+        start: Long = startMillis,
+        oversleepThresholdMinutes: Int = 120
+    ) = useCase.buildValidated(
+        startMillis = start,
+        stopMillis = stop,
+        latencyMinutes = latency,
+        awakenings = 2,
+        wasoMinutes = waso,
+        subjectiveQuality = quality,
+        targetMinutes = 480,
+        timezoneId = "UTC",
+        oversleepThresholdMinutes = oversleepThresholdMinutes
+    )
+
+    private fun validationError(result: DiaryBuildResult): DiaryValidationError =
+        (result as DiaryBuildResult.Failure).error
+
+    @Test
+    fun blockUnderFifteenMinutesIsTooShort() {
+        assertEquals(
+            DiaryValidationError.TOO_SHORT,
+            validationError(buildValidated(stop = startMillis + 10 * 60_000L))
+        )
+        assertNull(build(stop = startMillis + 10 * 60_000L))
+    }
+
+    @Test
+    fun sleepUnderFifteenMinutesAfterFormIsTooShort() {
+        // 60m in bed - 50 latency - 3 WASO = 7m asleep: an accidental tap, not a night.
+        assertEquals(
+            DiaryValidationError.TOO_SHORT,
+            validationError(
+                buildValidated(latency = 50, waso = 3, stop = startMillis + 60 * 60_000L)
+            )
+        )
+    }
+
+    @Test
+    fun blockOverTwentyFourHoursIsTooLong() {
+        assertEquals(
+            DiaryValidationError.TOO_LONG,
+            validationError(buildValidated(stop = startMillis + 25 * 60 * 60 * 1000L))
+        )
+        assertNull(build(stop = startMillis + 25 * 60 * 60 * 1000L))
+    }
+
+    @Test
+    fun stopAtOrBeforeStartIsStopBeforeStart() {
+        assertEquals(
+            DiaryValidationError.STOP_BEFORE_START,
+            validationError(buildValidated(stop = startMillis))
+        )
+        assertEquals(
+            DiaryValidationError.STOP_BEFORE_START,
+            validationError(buildValidated(stop = startMillis - 3_600_000L))
+        )
+    }
+
+    @Test
+    fun latencyAndWasoConsumingBlockIsTyped() {
+        assertEquals(
+            DiaryValidationError.LATENCY_WASO_EXCEEDS_BLOCK,
+            validationError(buildValidated(latency = 400, waso = 200))
+        )
+    }
+
+    @Test
+    fun outOfRangeQualityIsInvalidQuality() {
+        assertEquals(
+            DiaryValidationError.INVALID_QUALITY,
+            validationError(buildValidated(quality = 0))
+        )
+        assertEquals(
+            DiaryValidationError.INVALID_QUALITY,
+            validationError(buildValidated(quality = 6))
+        )
+    }
+
+    @Test
+    fun oversleepUsesUserThresholdLikePrimaryNights() {
+        // 600m asleep vs 480m target + 60m threshold: oversleep. 480m asleep: not.
+        val overslept = (buildValidated(
+            latency = 0,
+            waso = 0,
+            quality = 4,
+            stop = startMillis + 10 * 60 * 60 * 1000L,
+            oversleepThresholdMinutes = 60
+        ) as DiaryBuildResult.Success).session
+        assertEquals(true, overslept.isOversleep)
+
+        val normal = (buildValidated(
+            latency = 0,
+            waso = 0,
+            quality = 4,
+            oversleepThresholdMinutes = 60
+        ) as DiaryBuildResult.Success).session
+        assertEquals(false, normal.isOversleep)
+    }
+
     @Test
     fun scoreIsDurationBasedAndBounded() {
         val fullNight = build(latency = 0, waso = 0, quality = 5)!!

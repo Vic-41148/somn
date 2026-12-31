@@ -133,4 +133,7 @@ interface SleepSessionDao {
 
     @Query("UPDATE sleep_sessions SET moodRating = :mood WHERE id = :sessionId")
     suspend fun updateMood(sessionId: Long, mood: Int)
+
+    @Query("UPDATE sleep_sessions SET moodRating = :mood, sleepScore = :score WHERE id = :sessionId")
+    suspend fun updateMoodAndScore(sessionId: Long, mood: Int, score: Int)
 }

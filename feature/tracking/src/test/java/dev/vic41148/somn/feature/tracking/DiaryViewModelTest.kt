@@ -16,6 +16,8 @@ import dev.vic41148.somn.core.data.repository.UserProfileRepository
 import dev.vic41148.somn.core.domain.model.SessionType
 import dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase
 import dev.vic41148.somn.core.domain.usecase.ClassifySleepStageUseCase
+import dev.vic41148.somn.core.domain.usecase.DiarySessionUseCase
+import dev.vic41148.somn.core.domain.usecase.DiaryValidationError
 import dev.vic41148.somn.core.domain.usecase.PostpartumFragmentationUseCase
 import dev.vic41148.somn.core.health.HealthConnectManager
 import dev.vic41148.somn.core.notifications.DeepSleepAlertNotifier
@@ -137,15 +139,19 @@ class DiaryViewModelTest {
             pumpUntil(5_000) { recreatedAfterStop.diaryPendingStopMillis.value == stopMillis }
         ).isTrue()
 
-        var saved: Boolean? = null
+        var saveDone = false
+        var saveError: DiaryValidationError? = DiaryValidationError.ALREADY_SAVING
         recreated.saveDiaryEntry(
             latencyMinutes = 15,
             awakenings = 2,
             wasoMinutes = 20,
             subjectiveQuality = 4
-        ) { saved = it }
-        assertThat(pumpUntil(5_000) { saved != null }).isTrue()
-        assertThat(saved).isTrue()
+        ) {
+            saveError = it
+            saveDone = true
+        }
+        assertThat(pumpUntil(5_000) { saveDone }).isTrue()
+        assertThat(saveError).isNull()
 
         runBlocking {
             val sessions = sleepRepository.getAllCompletedSessions()
@@ -199,17 +205,22 @@ class DiaryViewModelTest {
         viewModel.startDiaryEntry(startMillis)
         pumpUntil(5_000) { viewModel.diaryStartMillis.value == startMillis }
         viewModel.stopDiaryEntry(startMillis + 30 * 60_000L)
+        pumpUntil(5_000) { viewModel.diaryPendingStopMillis.value != null }
 
-        var saved: Boolean? = null
+        var saveDone = false
+        var saveError: DiaryValidationError? = null
         viewModel.saveDiaryEntry(
             latencyMinutes = 25,
             awakenings = 0,
             wasoMinutes = 10,
             subjectiveQuality = 3
-        ) { saved = it }
-        pumpUntil(5_000) { saved != null }
+        ) {
+            saveError = it
+            saveDone = true
+        }
+        pumpUntil(5_000) { saveDone }
 
-        assertThat(saved).isFalse()
+        assertThat(saveError).isEqualTo(DiaryValidationError.LATENCY_WASO_EXCEEDS_BLOCK)
         runBlocking {
             assertThat(sleepRepository.getAllCompletedSessions()).isEmpty()
             assertThat(preferences.diaryStartMillis.first()).isEqualTo(startMillis)
@@ -261,7 +272,7 @@ class DiaryViewModelTest {
         viewModel.stopDiaryEntry(startMillis + 8 * 60 * 60 * 1000L)
         pumpUntil(5_000) { viewModel.diaryPendingStopMillis.value != null }
 
-        val results = mutableListOf<Boolean>()
+        val results = mutableListOf<DiaryValidationError?>()
         viewModel.saveDiaryEntry(
             latencyMinutes = 15,
             awakenings = 2,
@@ -276,7 +287,7 @@ class DiaryViewModelTest {
         ) { results.add(it) }
         pumpUntil(5_000) { results.size == 2 }
 
-        assertThat(results.count { it }).isEqualTo(1)
+        assertThat(results.count { it == null }).isEqualTo(1)
         runBlocking {
             assertThat(sleepRepository.getAllCompletedSessions()).hasSize(1)
         }
@@ -318,6 +329,49 @@ class DiaryViewModelTest {
             assertThat(preferences.diaryStartMillis.first()).isNull()
             assertThat(preferences.diaryPendingStopMillis.first()).isEqualTo(persistedStop)
             preferences.clearDiaryBlock()
+        }
+        Unit
+    }
+
+    @Test
+    fun moodEditOnDiarySessionRecomputesStoredScore() {
+        val startMillis = 1_767_841_200_000L
+        val viewModel = newViewModel()
+        viewModel.startDiaryEntry(startMillis)
+        pumpUntil(5_000) { viewModel.diaryStartMillis.value == startMillis }
+        viewModel.stopDiaryEntry(startMillis + 8 * 60 * 60 * 1000L)
+        pumpUntil(5_000) { viewModel.diaryPendingStopMillis.value != null }
+
+        var saveDone = false
+        viewModel.saveDiaryEntry(
+            latencyMinutes = 15,
+            awakenings = 2,
+            wasoMinutes = 20,
+            subjectiveQuality = 4
+        ) { saveDone = true }
+        assertThat(pumpUntil(5_000) { saveDone }).isTrue()
+
+        val sessionId = runBlocking {
+            sleepRepository.getAllCompletedSessions().single().id
+        }
+        val originalScore = runBlocking { sleepRepository.getSession(sessionId)!!.sleepScore }
+        val expectedScore = DiarySessionUseCase().scoreForDuration(
+            sleepMinutes = 445,
+            subjectiveQuality = 1,
+            targetMinutes = 480
+        )
+        assertThat(originalScore).isNotEqualTo(expectedScore)
+
+        viewModel.updateMood(sessionId, 1)
+        assertThat(
+            pumpUntil(5_000) {
+                runBlocking { sleepRepository.getSession(sessionId)?.moodRating } == 1
+            }
+        ).isTrue()
+        runBlocking {
+            val updated = sleepRepository.getSession(sessionId)!!
+            assertThat(updated.moodRating).isEqualTo(1)
+            assertThat(updated.sleepScore).isEqualTo(expectedScore)
         }
         Unit
     }

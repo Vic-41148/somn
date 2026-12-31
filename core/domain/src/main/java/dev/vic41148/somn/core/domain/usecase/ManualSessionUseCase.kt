@@ -82,6 +82,37 @@ class ManualSessionUseCase {
 
         if (end <= start) return session // Invalid adjustment, return original
 
+        // A no-op save must preserve the stored metrics exactly. Recomputing from
+        // the window can drift by a minute on truncated millis (and shrinks diary
+        // nights, whose stored start is already onset-shifted, see below).
+        if (start == session.startTimeMillis && end == session.endTimeMillis) return session
+
+        if (session.sessionType == SessionType.DIARY) {
+            // DiarySessionUseCase stores startTimeMillis = bedtime + latency and
+            // timeInBedMinutes over the full tapped block, so the edit window the
+            // UI passes in (prefilled from the stored start) is onset-based.
+            // Rebuild time in bed from it without subtracting latency a second
+            // time: sleep = new window - the WASO implied by the stored row.
+            val latency = session.sleepOnsetMinutes.coerceAtLeast(0)
+            val impliedWaso = (session.timeInBedMinutes - latency - session.sleepDurationMinutes)
+                .coerceAtLeast(0)
+            val windowMinutes = ((end - start) / 60_000).toInt()
+            val newTimeInBed = windowMinutes + latency
+            val newSleepDuration = (windowMinutes - impliedWaso).coerceAtLeast(0)
+            val newEfficiency = if (newTimeInBed > 0) {
+                (newSleepDuration.toFloat() / newTimeInBed * 100)
+            } else {
+                0f
+            }
+            return session.copy(
+                startTimeMillis = start,
+                endTimeMillis = end,
+                timeInBedMinutes = newTimeInBed,
+                sleepDurationMinutes = newSleepDuration,
+                sleepEfficiency = newEfficiency
+            )
+        }
+
         val newTimeInBed = ((end - start) / 60_000).toInt()
         // Preserve the ratio of sleep to time-in-bed
         val ratio = if (session.timeInBedMinutes > 0)
@@ -162,7 +193,9 @@ class ManualSessionUseCase {
         } else {
             val scaled = adjustSessionTimes(session, newStartMillis = newStartMillis, newEndMillis = newEndMillis)
             val updated = scaled.copy(
-                isOversleep = (scaled.sessionType == SessionType.MAIN_SLEEP || scaled.sessionType == SessionType.SHIFT) &&
+                isOversleep = (scaled.sessionType == SessionType.MAIN_SLEEP ||
+                    scaled.sessionType == SessionType.SHIFT ||
+                    scaled.sessionType == SessionType.DIARY) &&
                     scaled.sleepDurationMinutes > (targetSleepMinutes + oversleepThresholdMinutes),
                 editedAtMillis = editedAtMillis
             )
