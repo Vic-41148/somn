@@ -150,6 +150,49 @@ class SettingsSearchCoverageTest {
         ).that(failures).isEmpty()
     }
 
+    @Test
+    fun `shared sections have identical SettingToggle titles in standalone and store`() {
+        fun togglesBySection(file: File): Map<SettingsSectionId, Map<String, List<FoundCall>>> =
+            scanSettingsScreen(file)
+                .filter { it.callName == "SettingToggle" && it.enclosingSection != null && it.rawTitle != null }
+                .groupBy { it.enclosingSection!! }
+                .mapValues { (_, calls) -> calls.groupBy { it.rawTitle!! } }
+
+        val standalone = togglesBySection(standaloneFile)
+        val store = togglesBySection(storeFile)
+        val failures = mutableListOf<String>()
+
+        for (section in SettingsSectionId.entries) {
+            val standaloneTitles = standalone[section].orEmpty()
+            val storeTitles = store[section].orEmpty()
+            if (section.standaloneOnly) {
+                for ((title, calls) in storeTitles) {
+                    for (call in calls) {
+                        failures += "${call.file}:${call.lineNumber} -> SettingToggle(\"$title\") is in " +
+                            "standaloneOnly section ${section.name} but rendered in store"
+                    }
+                }
+                continue
+            }
+            for (title in standaloneTitles.keys - storeTitles.keys) {
+                val sites = standaloneTitles.getValue(title).joinToString(", ") { "${it.file}:${it.lineNumber}" }
+                failures += "section ${section.name}: SettingToggle(\"$title\") at $sites exists in " +
+                    "standalone but not in store — shared sections must be flavor-identical"
+            }
+            for (title in storeTitles.keys - standaloneTitles.keys) {
+                val sites = storeTitles.getValue(title).joinToString(", ") { "${it.file}:${it.lineNumber}" }
+                failures += "section ${section.name}: SettingToggle(\"$title\") at $sites exists in " +
+                    "store but not in standalone — shared sections must be flavor-identical"
+            }
+        }
+
+        assertWithMessage(
+            "Settings toggle flavor drift (shared sections must match exactly; " +
+                "standaloneOnly sections are NAS/EXPERIMENTAL/UPDATES):\n" +
+                failures.joinToString("\n") { "  $it" }
+        ).that(failures).isEmpty()
+    }
+
     private fun scanSettingsScreen(file: File): List<FoundCall> {
         val label = file.relativeTo(repoRoot).path
         val lines = file.readLines()
