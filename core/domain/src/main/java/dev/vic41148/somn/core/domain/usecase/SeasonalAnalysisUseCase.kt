@@ -72,11 +72,15 @@ class SeasonalAnalysisUseCase {
         val seasonalPatterns: List<SeasonalPattern> = bySeasonRaw
             .filter { (_, sessions) -> sessions.size >= MIN_SESSIONS_PER_SEASON }
             .map { (season, sessions) ->
+                // Duration averages over every night; score/efficiency only over
+                // sensor-derived nights (diary synthetic scores and self-reported
+                // efficiency never enter a seasonal baseline).
+                val scored = sessions.filter { it.countsTowardStageBaselines() }
                 SeasonalPattern(
                     season               = season,
                     avgDurationMinutes   = sessions.map { it.sleepDurationMinutes.toFloat() }.average().toFloat(),
-                    avgScore             = sessions.map { it.sleepScore.toFloat() }.average().toFloat(),
-                    avgEfficiency        = sessions.map { it.sleepEfficiency }.average().toFloat(),
+                    avgScore             = if (scored.isEmpty()) 0f else scored.map { it.sleepScore.toFloat() }.average().toFloat(),
+                    avgEfficiency        = if (scored.isEmpty()) 0f else scored.map { it.sleepEfficiency }.average().toFloat(),
                     sessionCount         = sessions.size
                 )
             }

@@ -334,6 +334,34 @@ class DiaryViewModelTest {
     }
 
     @Test
+    fun diaryInsertLeavesHealthConnectSyncUnstamped() {
+        val startMillis = 1_767_841_200_000L
+        val viewModel = newViewModel()
+        viewModel.startDiaryEntry(startMillis)
+        pumpUntil(5_000) { viewModel.diaryStartMillis.value == startMillis }
+        viewModel.stopDiaryEntry(startMillis + 8 * 60 * 60 * 1000L)
+        pumpUntil(5_000) { viewModel.diaryPendingStopMillis.value != null }
+
+        var saveDone = false
+        viewModel.saveDiaryEntry(
+            latencyMinutes = 15,
+            awakenings = 2,
+            wasoMinutes = 20,
+            subjectiveQuality = 4
+        ) { saveDone = true }
+        assertThat(pumpUntil(5_000) { saveDone }).isTrue()
+
+        runBlocking {
+            val saved = sleepRepository.getAllCompletedSessions().single()
+            // 0-epoch rows never upload: no PENDING state, no client record ID,
+            // so deleting the night later creates no Health Connect tombstone.
+            assertThat(saved.hcSyncState).isNull()
+            assertThat(saved.healthConnectClientRecordId).isNull()
+        }
+        Unit
+    }
+
+    @Test
     fun moodEditOnDiarySessionRecomputesStoredScore() {
         val startMillis = 1_767_841_200_000L
         val viewModel = newViewModel()

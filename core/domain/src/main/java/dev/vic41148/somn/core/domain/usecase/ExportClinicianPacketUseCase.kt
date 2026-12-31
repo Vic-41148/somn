@@ -157,7 +157,8 @@ class ExportClinicianPacketUseCase(
                 .append(csvField(usPercent(knownPercent))).append(',')
                 .append(csvField(session.avgBreathingRateBrpm?.let { usPercent(it) } ?: "")).append(',')
                 .append(session.coughEventCount).append(',')
-                .append(session.alarmUsed)
+                .append(session.alarmUsed).append(',')
+                .append(csvField(session.sessionType.name))
                 .append(CRLF)
         }
     }
@@ -185,7 +186,7 @@ class ExportClinicianPacketUseCase(
             "session_id,timestamp_iso_with_offset,type,duration_seconds,intensity_db,has_clip,excluded_from_stats"
         const val QUALITY_HEADER =
             "session_id,date_iso,duration_minutes,efficiency_percent,sleep_score," +
-                "epoch_count,known_stage_percent,avg_breathing_rate_brpm,cough_event_count,alarm_used"
+                "epoch_count,known_stage_percent,avg_breathing_rate_brpm,cough_event_count,alarm_used,session_type"
     }
 }
 

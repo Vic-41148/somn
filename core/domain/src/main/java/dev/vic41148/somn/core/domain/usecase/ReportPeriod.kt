@@ -134,14 +134,19 @@ fun toReportPdfModel(
     } else {
         buildList {
             add(t("Nights tracked", "Ночей с отслеживанием") to "${s.nights}")
-            if (includeScores) add(t("Average score", "Средняя оценка") to "${s.avgScore}")
+            if (includeScores) {
+                add(
+                    t("Average score", "Средняя оценка") to
+                        if (s.hasScoredSessions) "${s.avgScore}" else t("Not estimated", "—")
+                )
+            }
             add(t("Average sleep", "Средняя длительность сна") to formatDurationShort(s.avgDurationMinutes))
             add(
                 t("Average efficiency", "Средняя эффективность") to
                     if (s.hasEstimatedEfficiency) "${s.avgEfficiencyPercent}%" else t("Not estimated", "—")
             )
             add(t("Total sleep", "Всего сна") to formatDurationShort(s.totalSleepMinutes))
-            if (includeScores) {
+            if (includeScores && s.hasScoredSessions) {
                 add(t("Best night", "Лучшая ночь") to "${s.bestScore}")
                 add(
                     t("Trend", "Тенденция") to when {
@@ -150,6 +155,8 @@ fun toReportPdfModel(
                         else -> t("Steady", "Стабильно")
                     }
                 )
+            }
+            if (includeScores) {
                 add(
                     t("Streak", "Серия") to if (ru) {
                         russianNights(s.streakNights)
@@ -242,7 +249,14 @@ fun toClinicianPdfModel(
                     if (summary.hasEstimatedEfficiency) "${summary.avgEfficiencyPercent}%" else t("Not estimated", "—")
             )
             if (includeScores) {
-                add(t("Average score", "Средняя оценка") to "${summary.avgScore}")
+                add(
+                    t("Average score", "Средняя оценка") to
+                        if (summary.hasScoredSessions) {
+                            "${summary.avgScore}"
+                        } else {
+                            t("Not estimated", "—")
+                        }
+                )
             }
         }
     }
@@ -250,14 +264,22 @@ fun toClinicianPdfModel(
     val nightlyRows = last30.map { session ->
         val date = Instant.ofEpochMilli(session.startTimeMillis).atZone(zone)
             .toLocalDate().format(dateFormat)
-        val effText = if (session.hasUnestimatedEfficiency(session.id in sessionIdsWithEpochs)) {
+        // Diary nights carry no sensor efficiency or score: say so in the row
+        // instead of presenting self-reported numbers as measured ones.
+        val isDiary = session.sessionType == dev.vic41148.somn.core.domain.model.SessionType.DIARY
+        val effText = if (isDiary || session.hasUnestimatedEfficiency(session.id in sessionIdsWithEpochs)) {
             t("Not estimated", "—")
         } else {
             "${session.sleepEfficiency.toInt()}%"
         }
+        val scoreText = if (isDiary) {
+            "${t("diary score (self-reported)", "оценка дневника (самоотчёт)")} ${session.sleepScore}"
+        } else {
+            "${t("score", "оценка")} ${session.sleepScore}"
+        }
         val value = if (includeScores) {
             "${formatDurationShort(session.sleepDurationMinutes)} · " +
-                "$effText · ${t("score", "оценка")} ${session.sleepScore}"
+                "$effText · $scoreText"
         } else {
             "${formatDurationShort(session.sleepDurationMinutes)} · $effText"
         }

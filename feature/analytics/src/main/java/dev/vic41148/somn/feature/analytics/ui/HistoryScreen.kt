@@ -451,9 +451,13 @@ private fun SummaryCard(
             if (showScores) {
             StatRing(
                 label = stringResource(R.string.score),
-                value = "${summary.avgScore}",
-                fraction = summary.avgScore / 100f,
-                color = scoreColor(summary.avgScore),
+                value = if (summary.hasScoredSessions) "${summary.avgScore}" else "—",
+                fraction = if (summary.hasScoredSessions) summary.avgScore / 100f else 0f,
+                color = if (summary.hasScoredSessions) {
+                    scoreColor(summary.avgScore)
+                } else {
+                    MaterialTheme.colorScheme.tertiary
+                },
                 size = 72.dp,
                 strokeWidth = 8.dp,
                 onClick = onRingClick
@@ -487,9 +491,16 @@ private fun SummaryCard(
             SummaryMiniStat(value = "${summary.nights}", label = nightsWordLabel(summary.nights))
             if (showScores) {
                 SummaryMiniStat(value = "${summary.streakNights}", label = stringResource(R.string.night_streak))
-                SummaryMiniStat(value = "${summary.bestScore}", label = stringResource(R.string.best_score))
                 SummaryMiniStat(
-                    value = (if (summary.scoreDelta >= 0) "+" else "") + "${summary.scoreDelta}",
+                    value = if (summary.hasScoredSessions) "${summary.bestScore}" else "—",
+                    label = stringResource(R.string.best_score)
+                )
+                SummaryMiniStat(
+                    value = if (summary.hasScoredSessions) {
+                        (if (summary.scoreDelta >= 0) "+" else "") + "${summary.scoreDelta}"
+                    } else {
+                        "—"
+                    },
                     label = stringResource(R.string.trend)
                 )
             }

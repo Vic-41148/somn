@@ -154,8 +154,17 @@ fun TrendsScreen(
                 )
             ) {
                 if (metricSessions.isEmpty()) {
+                    // Diary-only history has no sensor score/efficiency to chart:
+                    // say that plainly instead of the flat-night stages copy.
+                    val diaryOnlyEmpty = (metric == TrendMetric.SCORE || metric == TrendMetric.EFFICIENCY) &&
+                        sessions.any {
+                            it.sessionType == dev.vic41148.somn.core.domain.model.SessionType.DIARY
+                        }
                     Text(
-                        text = stringResource(R.string.stages_not_estimated_note),
+                        text = stringResource(
+                            if (diaryOnlyEmpty) R.string.trends_diary_only_empty
+                            else R.string.stages_not_estimated_note
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

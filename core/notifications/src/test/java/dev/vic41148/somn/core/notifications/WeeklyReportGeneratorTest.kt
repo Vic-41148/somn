@@ -111,7 +111,12 @@ class WeeklyReportGeneratorTest {
         return notif.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
     }
 
-    private suspend fun insertNight(score: Int, efficiency: Float, flatTracked: Boolean = false) {
+    private suspend fun insertNight(
+        score: Int,
+        efficiency: Float,
+        flatTracked: Boolean = false,
+        sessionType: SessionType = SessionType.MAIN_SLEEP
+    ) {
         val now = System.currentTimeMillis()
         val id = database.sleepSessionDao().insert(
             SleepSessionEntity(
@@ -125,7 +130,7 @@ class WeeklyReportGeneratorTest {
                 remSleepPercent = if (flatTracked) 0f else 20f,
                 sleepScore = score,
                 isCompleted = true,
-                sessionType = SessionType.MAIN_SLEEP.name,
+                sessionType = sessionType.name,
                 timezoneId = "UTC"
             )
         )
@@ -174,5 +179,19 @@ class WeeklyReportGeneratorTest {
         database.clearAllTables()
         insertNight(score = 30, efficiency = 90f)
         assertThat(runReportWorker()).contains("Recovering week.")
+    }
+
+    @Test
+    fun diaryOnlyWeek_usesNoScoreSummaryWithoutSyntheticScoreOrEfficiency() = runBlocking {
+        preferences.updateShowStreaksScores(true)
+        insertNight(score = 88, efficiency = 92f, sessionType = SessionType.DIARY)
+
+        val text = runReportWorker()
+        // Duration still counts; the synthetic diary score and self-reported
+        // efficiency must not produce an "88, Great week, 92%" announcement.
+        assertThat(text).contains("7h 0m")
+        assertThat(text).doesNotContain("Average score")
+        assertThat(text).doesNotContain("Great week")
+        assertThat(text).doesNotContain("92%")
     }
 }

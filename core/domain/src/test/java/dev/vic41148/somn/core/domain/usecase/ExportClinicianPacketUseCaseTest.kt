@@ -94,7 +94,7 @@ class ExportClinicianPacketUseCaseTest {
         )
         assertEquals(
             "session_id,date_iso,duration_minutes,efficiency_percent,sleep_score," +
-                "epoch_count,known_stage_percent,avg_breathing_rate_brpm,cough_event_count,alarm_used",
+                "epoch_count,known_stage_percent,avg_breathing_rate_brpm,cough_event_count,alarm_used,session_type",
             packet.qualityCsv.lineSequence().first()
         )
         for (csv in listOf(packet.sessionsCsv, packet.epochsCsv, packet.audioEventsCsv, packet.qualityCsv)) {
@@ -130,6 +130,24 @@ class ExportClinicianPacketUseCaseTest {
         assertTrue(qualityRow, qualityRow.contains("66.7"))
         assertTrue(qualityRow, qualityRow.contains("14.5"))
         assertTrue(qualityRow, qualityRow.contains(",1,"))
+        // session_type closes the row (default fixture is a main sleep).
+        assertTrue(qualityRow, qualityRow.endsWith(",MAIN_SLEEP"))
+    }
+
+    @Test
+    fun qualityRowCarriesDiarySessionType() {
+        val diary = session().copy(
+            sessionType = dev.vic41148.somn.core.domain.model.SessionType.DIARY
+        )
+        val packet = useCase.build(
+            sessions = listOf(diary),
+            epochsBySessionId = emptyMap(),
+            audioBySessionId = emptyMap(),
+            zone = zone
+        )
+        val qualityRow = packet.qualityCsv.lines().filter { it.isNotEmpty() }.drop(1).single()
+
+        assertTrue(qualityRow, qualityRow.endsWith(",DIARY"))
     }
 
     @Test

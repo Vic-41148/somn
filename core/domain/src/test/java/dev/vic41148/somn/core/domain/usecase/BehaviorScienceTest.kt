@@ -165,4 +165,23 @@ class BehaviorScienceTest {
         val sessions = (1..60).map { sessionOn(today.minusDays(it.toLong())) }
         assertThat(detectShifts(sessions, emptyList())).isEmpty()
     }
+
+    @Test
+    fun `detectShifts ignores diary self-reported efficiency`() {
+        val today = LocalDate.now()
+        // Prior window tracked at 88%; recent window is diary-only at 70%. The
+        // diary block must not manufacture an efficiency slide.
+        val sessions = (1..60).map { ago ->
+            val base = sessionOn(
+                today.minusDays(ago.toLong()),
+                efficiency = if (ago <= 30) 70f else 88f
+            )
+            if (ago <= 30) {
+                base.copy(sessionType = dev.vic41148.somn.core.domain.model.SessionType.DIARY)
+            } else {
+                base
+            }
+        }
+        assertThat(detectShifts(sessions, emptyList())).isEmpty()
+    }
 }

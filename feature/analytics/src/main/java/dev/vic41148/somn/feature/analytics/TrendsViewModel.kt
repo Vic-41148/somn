@@ -147,7 +147,12 @@ class TrendsViewModel @Inject constructor(
     ): List<SleepSession> = when (metric) {
         TrendMetric.SCORE -> sessions.filter { it.countsTowardStageBaselines() }
         TrendMetric.DURATION_HOURS -> sessions
-        TrendMetric.EFFICIENCY -> sessions.filter { !it.hasUnestimatedEfficiency(it.id in sessionIdsWithEpochs) }
+        // Diary efficiency is self-reported block arithmetic, not sensor-derived:
+        // it stays out of the efficiency trend exactly like the synthetic score
+        // stays out of the score trend (manual epochless nights still count).
+        TrendMetric.EFFICIENCY -> sessions.filter {
+            it.countsTowardStageBaselines() && !it.hasUnestimatedEfficiency(it.id in sessionIdsWithEpochs)
+        }
         TrendMetric.DEEP_PERCENT,
         TrendMetric.REM_PERCENT -> sessions.filter { it.hasEstimatedStages() }
     }

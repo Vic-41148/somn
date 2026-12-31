@@ -19,14 +19,19 @@ class CorrelationUseCaseTest {
         onsetMinutes: Int = 20,
         efficiency: Float = 90f,
         wakeEvents: Int = 1,
-        score: Int = 80
+        score: Int = 80,
+        sessionType: dev.vic41148.somn.core.domain.model.SessionType =
+            dev.vic41148.somn.core.domain.model.SessionType.MAIN_SLEEP
     ) = SleepSession(
         startTimeMillis = date.atTime(23, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+        sleepDurationMinutes = 420,
+        timeInBedMinutes = 450,
         sleepOnsetMinutes = onsetMinutes,
         sleepEfficiency = efficiency,
         wakeEvents = wakeEvents,
         sleepScore = score,
-        isCompleted = true
+        isCompleted = true,
+        sessionType = sessionType
     )
 
     @Test
@@ -231,5 +236,41 @@ class CorrelationUseCaseTest {
         assertThat(result).isNotNull()
         assertThat(result!!.correlation).isWithin(0.01f).of(1.0f)
         assertThat(result.isFavorable).isFalse()
+    }
+
+    @Test
+    fun calculate_diaryNightsNeverFeedAlcoholEfficiencyOrExerciseScoreCorrelations() {
+        // Perfectly tracking diary data would produce strong correlations if the
+        // synthetic score / self-reported efficiency leaked in as data points.
+        val diary = dev.vic41148.somn.core.domain.model.SessionType.DIARY
+        val sessions = (0 until 7).map { i ->
+            sessionAt(
+                startDate.plusDays(i.toLong()),
+                efficiency = 95f - i * 5f,
+                score = 40 + i * 8,
+                sessionType = diary
+            )
+        }
+        val habitLogs = (0 until 7).flatMap { i ->
+            listOf(
+                HabitLog(
+                    date = startDate.plusDays(i.toLong()).minusDays(1),
+                    entry = HabitEntry.Alcohol(units = i.toFloat(), timeOfDay = LocalTime.of(21, 0))
+                ),
+                HabitLog(
+                    date = startDate.plusDays(i.toLong()).minusDays(1),
+                    entry = HabitEntry.Exercise(
+                        type = dev.vic41148.somn.core.domain.model.ExerciseType.RUNNING,
+                        durationMinutes = i * 10,
+                        timeOfDay = LocalTime.of(18, 0)
+                    )
+                )
+            )
+        }
+
+        val report = useCase.calculate(sessions, habitLogs)
+
+        assertThat(report.alcoholToEfficiency).isNull()
+        assertThat(report.exerciseToScore).isNull()
     }
 }

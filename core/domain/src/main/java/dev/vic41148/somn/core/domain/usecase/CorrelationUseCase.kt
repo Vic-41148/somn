@@ -105,6 +105,8 @@ class CorrelationUseCase {
         if (allLogs.none { it.entry is HabitEntry.Alcohol }) return null
         val pairs = sessionByDate.keys.mapNotNull { date ->
             val session = sessionByDate[date] ?: return@mapNotNull null
+            // Diary efficiency is self-reported, not sensor-derived: never a data point here.
+            if (!session.countsTowardStageBaselines()) return@mapNotNull null
             val dayLogs = habitsByDate[date.minusDays(1)] ?: return@mapNotNull null
             val units = dayLogs
                 .sumOf { log ->
@@ -169,6 +171,8 @@ class CorrelationUseCase {
         if (allLogs.none { it.entry is HabitEntry.Exercise }) return null
         val pairs = sessionByDate.keys.mapNotNull { date ->
             val session = sessionByDate[date] ?: return@mapNotNull null
+            // Diary scores are synthetic duration sub-scores, not sensor scores.
+            if (!session.countsTowardStageBaselines()) return@mapNotNull null
             val prevLogs = habitsByDate[date.minusDays(1)] ?: return@mapNotNull null
             val exerciseMinutes = prevLogs
                 .sumOf { log ->

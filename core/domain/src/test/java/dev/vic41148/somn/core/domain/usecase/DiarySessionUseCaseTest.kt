@@ -259,6 +259,41 @@ class DiarySessionUseCaseTest {
     }
 
     @Test
+    fun diaryEfficiencyExcludedFromSensorBaselineAndScoredFlagTracksSurvivors() {
+        val tracked = trackedNight(startMillis, 480, deepPercent = 24f, score = 90)
+        val diary = build()!!
+
+        val mixed = summarizeSessions(listOf(tracked, diary))!!
+        // Tracked efficiency is 90; the diary's self-reported ~92.7 must not move it.
+        assertEquals(90, mixed.avgEfficiencyPercent)
+        assertEquals(true, mixed.hasScoredSessions)
+        assertEquals(true, mixed.hasEstimatedEfficiency)
+
+        val diaryOnly = summarizeSessions(listOf(diary))!!
+        assertEquals(false, diaryOnly.hasScoredSessions)
+        assertEquals(false, diaryOnly.hasEstimatedEfficiency)
+        assertEquals(0, diaryOnly.avgEfficiencyPercent)
+        // Duration and night counts still include the diary night.
+        assertEquals(1, diaryOnly.nights)
+        assertEquals(445, diaryOnly.totalSleepMinutes)
+    }
+
+    @Test
+    fun clinicianPdfLabelsDiaryScoreAndEfficiencyAsSelfReported() {
+        val model = toClinicianPdfModel(listOf(build()!!))
+
+        val summaryRows = model.sections.first { it.heading == "Summary" }.rows.toMap()
+        assertEquals("Not estimated", summaryRows["Average score"])
+
+        val nightly = model.sections.first { it.heading == "30-night summary" }.rows.single()
+        assertTrue(nightly.second, nightly.second.contains("Not estimated"))
+        assertTrue(
+            nightly.second,
+            nightly.second.contains("diary score (self-reported)")
+        )
+    }
+
+    @Test
     fun shortDiaryNightCountsTowardSleepDebt() {
         // SleepDebtUseCase windows on today, so the diary block is relative to now.
         val now = System.currentTimeMillis()

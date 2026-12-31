@@ -130,6 +130,7 @@
     <string name="mood_great">Great</string>
     <string name="show_more_clips">Show more (%1$d more)</string>
     <string name="trends_need_more_nights">Track a few more nights to see trends over time.</string>
+    <string name="trends_diary_only_empty">Diary nights count by duration only, so there is no sensor score or efficiency to chart yet. Tracked nights will appear here.</string>
     <string name="trend_target">Target</string>
     <string name="trend_latest">Latest</string>
     <string name="trend_average">Average</string>

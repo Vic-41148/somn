@@ -152,7 +152,9 @@ fun detectShifts(
 
     val flags = mutableListOf<ShiftFlag>()
 
-    val completed = sessions.filter { it.isCompleted }
+    // The efficiency slide is a sensor-derived read: diary self-reported
+    // efficiency must not manufacture (or hide) a slide.
+    val completed = sessions.filter { it.isCompleted && it.countsTowardStageBaselines() }
     val effByDate = completed.associate { s ->
         Instant.ofEpochMilli(s.startTimeMillis).atZone(zone).toLocalDate() to s.sleepEfficiency
     }

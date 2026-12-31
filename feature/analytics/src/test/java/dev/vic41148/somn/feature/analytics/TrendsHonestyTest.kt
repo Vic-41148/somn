@@ -13,6 +13,7 @@ import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.data.repository.UserProfileRepository
 import dev.vic41148.somn.core.domain.model.SessionType
+import dev.vic41148.somn.core.domain.model.SleepSession
 import dev.vic41148.somn.core.domain.model.SleepStage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -295,5 +296,42 @@ class TrendsHonestyTest {
         assertThat(viewModel.metricSessions.value.map { it.id }).containsExactly(mainId, diaryId).inOrder()
 
         jobs.forEach { it.cancel() }
+    }
+
+    @Test
+    fun trendsEfficiencyExcludesDiaryNightsAndDiaryOnlyHistoryIsEmpty() {
+        val now = System.currentTimeMillis()
+        fun night(id: Long, type: SessionType, efficiency: Float) = SleepSession(
+            id = id,
+            startTimeMillis = now - id * 24 * 3600_000L,
+            endTimeMillis = now - id * 24 * 3600_000L + 8 * 3600_000L,
+            sleepDurationMinutes = 450,
+            timeInBedMinutes = 480,
+            sleepEfficiency = efficiency,
+            sleepScore = 70,
+            isCompleted = true,
+            sessionType = type
+        )
+        val tracked = night(1, SessionType.MAIN_SLEEP, 90f)
+        val manual = night(2, SessionType.MAIN_SLEEP, 85f)
+        val diary = night(3, SessionType.DIARY, 99f)
+
+        val efficiencyNights = viewModel.sessionsForMetric(
+            listOf(tracked, manual, diary), TrendMetric.EFFICIENCY, emptySet()
+        )
+        assertThat(efficiencyNights.map { it.id }).containsExactly(1L, 2L).inOrder()
+
+        // Diary-only history: no honest efficiency (or score) nights at all, so
+        // the screen renders its diary-specific empty state, never a 0% ring.
+        assertThat(
+            viewModel.sessionsForMetric(listOf(diary), TrendMetric.EFFICIENCY, emptySet())
+        ).isEmpty()
+        assertThat(
+            viewModel.sessionsForMetric(listOf(diary), TrendMetric.SCORE, emptySet())
+        ).isEmpty()
+        // Duration still counts diary nights.
+        assertThat(
+            viewModel.sessionsForMetric(listOf(diary), TrendMetric.DURATION_HOURS, emptySet())
+        ).containsExactly(diary)
     }
 }

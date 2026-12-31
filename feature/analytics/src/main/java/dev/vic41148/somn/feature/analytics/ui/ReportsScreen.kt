@@ -152,7 +152,7 @@ fun ReportsScreen(
                     if (showScores) {
                     MetricChip(
                         label = stringResource(R.string.average_score),
-                        value = "${summary.avgScore}",
+                        value = if (summary.hasScoredSessions) "${summary.avgScore}" else "—",
                         modifier = Modifier.weight(1f)
                     )
                     }
@@ -176,14 +176,18 @@ fun ReportsScreen(
                     if (showScores) {
                     MetricChip(
                         label = stringResource(R.string.best_night),
-                        value = "${summary.bestScore}",
+                        value = if (summary.hasScoredSessions) "${summary.bestScore}" else "—",
                         modifier = Modifier.weight(1f)
                     )
                     MetricChip(
                         label = stringResource(R.string.trend),
-                        value = when {
-                            summary.scoreDelta > 0 -> "+${summary.scoreDelta}"
-                            else -> "${summary.scoreDelta}"
+                        value = if (!summary.hasScoredSessions) {
+                            "—"
+                        } else {
+                            when {
+                                summary.scoreDelta > 0 -> "+${summary.scoreDelta}"
+                                else -> "${summary.scoreDelta}"
+                            }
                         },
                         modifier = Modifier.weight(1f)
                     )

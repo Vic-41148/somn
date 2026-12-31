@@ -926,9 +926,13 @@ fun HomeScreen(
                     if (showScores) {
                     StatRing(
                         label = stringResource(R.string.tracking_home_score),
-                        value = "${summary.avgScore}",
-                        fraction = summary.avgScore / 100f,
-                        color = scoreColor(summary.avgScore),
+                        value = if (summary.hasScoredSessions) "${summary.avgScore}" else "—",
+                        fraction = if (summary.hasScoredSessions) summary.avgScore / 100f else 0f,
+                        color = if (summary.hasScoredSessions) {
+                            scoreColor(summary.avgScore)
+                        } else {
+                            MaterialTheme.colorScheme.tertiary
+                        },
                         size = 72.dp,
                         strokeWidth = 8.dp,
                         onClick = onNavigateToTrends

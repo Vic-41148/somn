@@ -181,14 +181,13 @@ class SleepRepository @Inject constructor(
     }
 
     suspend fun insertManualSession(session: SleepSession) {
-        val prepared = if (session.healthConnectClientRecordId == null) {
-            session.copy(
-                healthConnectClientRecordId = java.util.UUID.randomUUID().toString(),
-                hcSyncState = session.hcSyncState ?: dev.vic41148.somn.core.domain.model.HcSyncState.PENDING
-            )
-        } else {
-            session
-        }
+        // 0-epoch rows (manual and diary inserts) never sync to Health Connect:
+        // leave hcSyncState null and stamp no client record ID, so deleting one
+        // creates no tombstone for a record that was never uploaded.
+        val prepared = session.copy(
+            healthConnectClientRecordId = null,
+            hcSyncState = null
+        )
         sessionDao.insert(prepared.toEntity())
         WidgetRefresher.notifyAll()
     }

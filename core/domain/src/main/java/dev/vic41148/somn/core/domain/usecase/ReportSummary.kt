@@ -27,7 +27,13 @@ data class ReportSummary(
     val bankedNights: Int = 0,
     val totalSleepMinutes: Int,
     /** False when no completed session in the summary has an estimated efficiency value. */
-    val hasEstimatedEfficiency: Boolean = true
+    val hasEstimatedEfficiency: Boolean = true,
+    /**
+     * False when every night in the summary is unscored for sensor baselines
+     * (diary-only history): score rings/chips render an em dash instead of a
+     * red 0. Duration and night counts stay valid either way.
+     */
+    val hasScoredSessions: Boolean = false
 )
 
 /**
@@ -79,8 +85,13 @@ fun summarizeSessions(
     // score/duration averages keep every sensor night.
     val stageScored = scored.filter { it.hasEstimatedStages() }
     // v0.2.8: efficiency skips sessions that have epochs and no estimated stages;
-    // manual/diary/imported sessions (no epochs) keep their existing behavior.
-    val efficiencyScored = completed.filter { !it.hasUnestimatedEfficiency(it.id in sessionIdsWithEpochs) }
+    // manual/imported sessions (no epochs) keep their existing behavior. Diary
+    // nights are excluded too: their efficiency is self-reported arithmetic over
+    // the tapped block, not a sensor-derived value, so it must not feed the
+    // sensor efficiency baseline (duration/night counts still include them).
+    val efficiencyScored = completed.filter {
+        it.countsTowardStageBaselines() && !it.hasUnestimatedEfficiency(it.id in sessionIdsWithEpochs)
+    }
     val scoredByTime = scored.sortedBy { it.startTimeMillis }
     return ReportSummary(
         nights = completed.size,
@@ -99,7 +110,8 @@ fun summarizeSessions(
         graceUsed = consistency.graceUsed,
         bankedNights = consistency.bankedNights,
         totalSleepMinutes = completed.sumOf { it.cappedDurationMinutes() },
-        hasEstimatedEfficiency = efficiencyScored.isNotEmpty()
+        hasEstimatedEfficiency = efficiencyScored.isNotEmpty(),
+        hasScoredSessions = scored.isNotEmpty()
     )
 }
 

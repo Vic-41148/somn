@@ -53,7 +53,11 @@ class WeeklyReportGenerator @AssistedInject constructor(
             val scored = sessions.filter { it.countsTowardStageBaselines() }
             val avgScore = if (scored.isNotEmpty()) scored.map { it.sleepScore }.average() else 0.0
             val avgDuration = sessions.map { it.sleepDurationMinutes }.average()
-            val efficiencyScored = sessions.filter { !it.hasUnestimatedEfficiency(it.id in epochIds) }
+            // Diary efficiency is self-reported: excluded from the sensor average
+            // like its synthetic score (which `scored` above already drops).
+            val efficiencyScored = sessions.filter {
+                it.countsTowardStageBaselines() && !it.hasUnestimatedEfficiency(it.id in epochIds)
+            }
             val avgEfficiency = if (efficiencyScored.isNotEmpty()) {
                 efficiencyScored.map { it.sleepEfficiency }.average().toInt()
             } else null
@@ -62,7 +66,9 @@ class WeeklyReportGenerator @AssistedInject constructor(
             val durationHours = (avgDuration / 60).toInt()
             val durationMins = (avgDuration % 60).toInt()
 
-            val content = if (showScores) {
+            // Diary-only weeks have no sensor score: use the no-score summary
+            // instead of announcing a 0-point "recovering" week.
+            val content = if (showScores && scored.isNotEmpty()) {
                 val trend = when {
                     avgScore >= 80 -> notificationEngine.text(R.string.notification_weekly_trend_great)
                     avgScore >= 60 -> notificationEngine.text(R.string.notification_weekly_trend_steady)
