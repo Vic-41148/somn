@@ -31,5 +31,5 @@ enum class ScoreRating(val label: String) {
     GREAT("Great"),
     GOOD("Good"),
     FAIR("Fair"),
-    POOR("Poor")
+    POOR("Recovering")
 }

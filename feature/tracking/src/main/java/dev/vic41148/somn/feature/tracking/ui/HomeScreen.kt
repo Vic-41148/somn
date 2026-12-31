@@ -91,6 +91,7 @@ import dev.vic41148.somn.core.ui.components.PillRow
 import dev.vic41148.somn.core.ui.components.SleepCard
 import dev.vic41148.somn.core.ui.components.SleepScoreRing
 import dev.vic41148.somn.core.ui.components.StatRing
+import dev.vic41148.somn.core.ui.theme.readinessColor
 import dev.vic41148.somn.core.ui.theme.scoreColor
 import dev.vic41148.somn.feature.habits.HabitViewModel
 import dev.vic41148.somn.feature.tracking.SleepTrackingViewModel
@@ -1348,7 +1349,7 @@ private fun MorningReadyCard(
                 label = stringResource(readinessZoneLabelRes(readiness.zone)),
                 value = "${readiness.score}",
                 fraction = readiness.score / 100f,
-                color = scoreColor(readiness.score),
+                color = readinessColor(readiness.zone),
                 showLabel = false,
                 onClick = onRingClick
             )
@@ -1359,7 +1360,7 @@ private fun MorningReadyCard(
                     text = stringResource(readinessZoneLabelRes(readiness.zone)),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
-                    color = if (showScores) scoreColor(readiness.score)
+                    color = if (showScores) readinessColor(readiness.zone)
                     else MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(2.dp))

@@ -157,6 +157,9 @@ internal fun applyDailyWidgetState(
 ) {
     when (state) {
         DailyWidgetState.Empty -> {
+            views.setViewVisibility(R.id.widget_daily_ring_container, View.VISIBLE)
+            views.setViewVisibility(R.id.widget_daily_ring, View.VISIBLE)
+            views.setViewVisibility(R.id.widget_daily_score, View.VISIBLE)
             views.setTextViewText(R.id.widget_daily_score, "--")
             views.setImageViewBitmap(
                 R.id.widget_daily_ring,
@@ -175,6 +178,10 @@ internal fun applyDailyWidgetState(
             )
         }
         is DailyWidgetState.Content -> {
+            val ringVisibility = if (state.showScores) View.VISIBLE else View.GONE
+            views.setViewVisibility(R.id.widget_daily_ring_container, ringVisibility)
+            views.setViewVisibility(R.id.widget_daily_ring, ringVisibility)
+            views.setViewVisibility(R.id.widget_daily_score, ringVisibility)
             views.setTextViewText(
                 R.id.widget_daily_score,
                 if (state.showScores) "${state.sleepScore}" else ""

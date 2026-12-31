@@ -300,15 +300,17 @@ fun HistoryScreen(
                     }
                 }
 
-                item {
-                    // Score tier colors, the same ramp each row's score digit renders,
-                    // spelled out once so the list reads as one system.
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        ScoreTier.entries.forEach { tier ->
-                            ColorLegendItem(color = scoreColor(tier.minScore), label = tier.localizedLabel())
+                if (showStreaksScores) {
+                    item {
+                        // Score tier colors, the same ramp each row's score digit renders,
+                        // spelled out once so the list reads as one system.
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            ScoreTier.entries.forEach { tier ->
+                                ColorLegendItem(color = scoreColor(tier.minScore), label = tier.localizedLabel())
+                            }
                         }
                     }
                 }

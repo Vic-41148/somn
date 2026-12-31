@@ -7,7 +7,10 @@ import androidx.work.WorkerParameters
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dev.vic41148.somn.core.data.repository.SleepRepository
+import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.domain.usecase.countsTowardStageBaselines
+import dev.vic41148.somn.core.domain.usecase.hasUnestimatedEfficiency
+import kotlinx.coroutines.flow.first
 
 /**
  * WorkManager worker that generates a weekly sleep summary notification
@@ -19,6 +22,7 @@ class WeeklyReportGenerator @AssistedInject constructor(
     @Assisted context: Context,
     @Assisted workerParams: WorkerParameters,
     private val sleepRepository: SleepRepository,
+    private val preferencesRepository: SomnPreferencesRepository,
     private val notificationEngine: NotificationEngine
 ) : CoroutineWorker(context, workerParams) {
 
@@ -32,9 +36,9 @@ class WeeklyReportGenerator @AssistedInject constructor(
                 // No sessions this week, send encouragement
                 notificationEngine.showNotification(
                     // 2002, NOT 2001: the alarm FGS owns id 2001 for its ongoing notification
-                // (startForeground), so a weekly report sharing it would silently replace a
-                // ringing alarm's notification (alerts must never share ids, per the 1001 fix).
-                id = 2002,
+                    // (startForeground), so a weekly report sharing it would silently replace a
+                    // ringing alarm's notification (alerts must never share ids, per the 1001 fix).
+                    id = 2002,
                     channelId = NotificationEngine.CHANNEL_REPORTS,
                     title = notificationEngine.text(R.string.notification_weekly_title),
                     content = notificationEngine.text(R.string.notification_weekly_empty)
@@ -42,30 +46,47 @@ class WeeklyReportGenerator @AssistedInject constructor(
                 return Result.success()
             }
 
+            val showScores = runCatching {
+                preferencesRepository.showStreaksScores.first()
+            }.getOrDefault(true)
+            val epochIds = sleepRepository.getSessionIdsWithEpochs()
             val scored = sessions.filter { it.countsTowardStageBaselines() }
             val avgScore = if (scored.isNotEmpty()) scored.map { it.sleepScore }.average() else 0.0
             val avgDuration = sessions.map { it.sleepDurationMinutes }.average()
-            val avgEfficiency = sessions.map { it.sleepEfficiency }.average()
+            val efficiencyScored = sessions.filter { !it.hasUnestimatedEfficiency(it.id in epochIds) }
+            val avgEfficiency = if (efficiencyScored.isNotEmpty()) {
+                efficiencyScored.map { it.sleepEfficiency }.average().toInt()
+            } else null
             val totalNights = sessions.size
 
             val durationHours = (avgDuration / 60).toInt()
             val durationMins = (avgDuration % 60).toInt()
 
-            val trend = when {
-                avgScore >= 80 -> notificationEngine.text(R.string.notification_weekly_trend_great)
-                avgScore >= 60 -> notificationEngine.text(R.string.notification_weekly_trend_steady)
-                else -> notificationEngine.text(R.string.notification_weekly_trend_recovering)
+            val content = if (showScores) {
+                val trend = when {
+                    avgScore >= 80 -> notificationEngine.text(R.string.notification_weekly_trend_great)
+                    avgScore >= 60 -> notificationEngine.text(R.string.notification_weekly_trend_steady)
+                    avgScore >= 40 -> notificationEngine.text(R.string.notification_weekly_trend_fair)
+                    else -> notificationEngine.text(R.string.notification_weekly_trend_recovering)
+                }
+                notificationEngine.text(
+                    R.string.notification_weekly_summary,
+                    totalNights,
+                    avgScore.toInt(),
+                    durationHours,
+                    durationMins,
+                    avgEfficiency ?: 0,
+                    trend
+                )
+            } else {
+                notificationEngine.text(
+                    R.string.notification_weekly_summary_no_score,
+                    totalNights,
+                    durationHours,
+                    durationMins,
+                    avgEfficiency?.let { "$it%" } ?: "—"
+                )
             }
-
-            val content = notificationEngine.text(
-                R.string.notification_weekly_summary,
-                totalNights,
-                avgScore.toInt(),
-                durationHours,
-                durationMins,
-                avgEfficiency.toInt(),
-                trend
-            )
 
             notificationEngine.showNotification(
                 // 2002, NOT 2001: same rationale as the sibling call above (alarm FGS owns 2001).

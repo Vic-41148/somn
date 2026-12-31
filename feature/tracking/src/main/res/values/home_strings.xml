@@ -11,7 +11,7 @@
     <string name="tracking_home_alarm_empty">No alarm set. A smart window wakes you at the lightest moment, not mid-deep-sleep.</string>
     <string name="tracking_home_tone_great">Great night</string>
     <string name="tracking_home_tone_solid">Solid night</string>
-    <string name="tracking_home_tone_steady">Steady night</string>
+    <string name="tracking_home_tone_steady">Fair night</string>
     <string name="tracking_home_tone_recovering">Recovering night</string>
     <string name="tracking_home_verdict_empty">Track tonight and read the verdict for tomorrow here.</string>
     <string name="tracking_home_verdict_ready">Push today. Your body is primed for it.</string>

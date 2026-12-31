@@ -123,4 +123,30 @@ class DailyStatsWidgetHonestyTest {
         assertEquals("Deep 20% · REM 20%", root.findViewById<TextView>(R.id.widget_daily_legend).text.toString())
         assertTrue(root.findViewById<TextView>(R.id.widget_daily_duration).text.toString().contains("92%"))
     }
+
+    @Test
+    fun showScoresFalse_hidesRingContainerAndDrawsNoRedArcDot() {
+        val state = buildDailyWidgetState(
+            session = sessionEntity(efficiency = 92f, deep = 20f, light = 55f, rem = 20f),
+            hasEpochs = true,
+            showScores = false
+        ) as DailyWidgetState.Content
+        val views = RemoteViews(context.packageName, R.layout.widget_daily_stats)
+        applyDailyWidgetState(context, context, views, state)
+        val root = views.apply(context, FrameLayout(context))
+
+        assertEquals(View.GONE, root.findViewById<View>(R.id.widget_daily_ring_container).visibility)
+        assertEquals(View.GONE, root.findViewById<ImageView>(R.id.widget_daily_ring).visibility)
+        assertEquals(View.GONE, root.findViewById<TextView>(R.id.widget_daily_score).visibility)
+
+        val emptyRing = WidgetRings.drawScoreRing(context, 0, night = false)
+        val redArcColor = 0xFFEF5350.toInt()
+        var redPixels = 0
+        for (y in 0 until emptyRing.height) {
+            for (x in 0 until emptyRing.width) {
+                if (emptyRing.getPixel(x, y) == redArcColor) redPixels++
+            }
+        }
+        assertEquals(0, redPixels)
+    }
 }

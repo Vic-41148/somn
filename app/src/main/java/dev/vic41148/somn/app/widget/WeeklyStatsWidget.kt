@@ -7,6 +7,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.view.View
 import android.widget.RemoteViews
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -89,6 +90,10 @@ class WeeklyStatsWidget : AppWidgetProvider() {
                 val stats = computeWeeklyWidgetStats(sessions)
                 if (stats != null) {
                     val avgScore = stats.avgScore
+                    val ringVisibility = if (showScores) View.VISIBLE else View.GONE
+                    views.setViewVisibility(R.id.widget_weekly_ring_container, ringVisibility)
+                    views.setViewVisibility(R.id.widget_weekly_ring, ringVisibility)
+                    views.setViewVisibility(R.id.widget_weekly_score, ringVisibility)
                     views.setTextViewText(
                         R.id.widget_weekly_score,
                         when {
@@ -122,6 +127,9 @@ class WeeklyStatsWidget : AppWidgetProvider() {
                         }
                     )
                 } else {
+                    views.setViewVisibility(R.id.widget_weekly_ring_container, View.VISIBLE)
+                    views.setViewVisibility(R.id.widget_weekly_ring, View.VISIBLE)
+                    views.setViewVisibility(R.id.widget_weekly_score, View.VISIBLE)
                     views.setTextViewText(R.id.widget_weekly_score, "--")
                     views.setImageViewBitmap(
                         R.id.widget_weekly_ring,
@@ -135,6 +143,9 @@ class WeeklyStatsWidget : AppWidgetProvider() {
                     views.setTextViewText(R.id.widget_weekly_best, "")
                 }
             } catch (e: Exception) {
+                views.setViewVisibility(R.id.widget_weekly_ring_container, View.VISIBLE)
+                views.setViewVisibility(R.id.widget_weekly_ring, View.VISIBLE)
+                views.setViewVisibility(R.id.widget_weekly_score, View.VISIBLE)
                 views.setTextViewText(R.id.widget_weekly_score, "--")
                 views.setImageViewBitmap(
                     R.id.widget_weekly_ring,
