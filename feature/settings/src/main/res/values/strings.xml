@@ -172,6 +172,8 @@
     <string name="mic_sensitivity_title">Microphone sensitivity</string>
     <string name="mic_sensitivity_body">Higher values catch quieter sounds; lower values ignore more room noise. Applies to new nights.</string>
     <string name="mic_sensitivity_value">%1$s dB</string>
+    <string name="save_audio_clips_title">Save sound clips</string>
+    <string name="save_audio_clips_body">Off by default. When on, Somn saves a short clip for each detected sound so you can listen back. Saved clips can contain anything said in the room, including by other people.</string>
     <string name="record_talk_anomaly_title">Save talk &amp; anomaly clips</string>
-    <string name="record_talk_anomaly_body">Off by default for privacy. When off, only event metadata and timestamps are kept for speech and unusual sounds.</string>
+    <string name="record_talk_anomaly_body">Off by default. When on, and sound clips are on, Somn also saves clips for speech and unusual sounds. A clip labelled as another sound can still contain speech, so this does not guarantee speech is excluded from saved clips.</string>
 </resources>

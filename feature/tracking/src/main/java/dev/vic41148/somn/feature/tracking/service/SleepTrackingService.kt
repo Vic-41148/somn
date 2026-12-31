@@ -32,6 +32,7 @@ import dev.vic41148.somn.core.data.repository.AlarmRepository
 import dev.vic41148.somn.core.data.repository.HealthConnectSync
 import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
+import dev.vic41148.somn.core.domain.model.AudioEventType
 import dev.vic41148.somn.core.domain.model.SleepEpoch
 import dev.vic41148.somn.core.domain.model.SleepStage
 import dev.vic41148.somn.core.domain.model.Alarm
@@ -878,14 +879,20 @@ class SleepTrackingService : Service() {
                         "(dropped total: ${_droppedBumpAudioEvents.value})"
                 )
             } else {
-            // Persist a playable WAV clip for every event type (not just talk) - the session
-            // detail audio player replays snore, cough, talk and anomaly clips from these files.
+            // No WAV clip for any event type unless the user opted in; the event row is
+            // still inserted below with clipPath = null so counts, timeline and stats
+            // work identically. TALK/ANOMALY additionally need their own opt-in.
+            val saveAudioClips = runCatching {
+                preferencesRepository.saveAudioClips.first()
+            }.getOrDefault(false)
             val saveTalkAnomalyClips = runCatching {
                 preferencesRepository.recordTalkAnomalyClips.first()
             }.getOrDefault(false)
-            val isSensitiveAudio = event.type == dev.vic41148.somn.core.domain.model.AudioEventType.TALK ||
-                event.type == dev.vic41148.somn.core.domain.model.AudioEventType.ANOMALY
-            val shouldSaveClip = !isSensitiveAudio || saveTalkAnomalyClips
+            val shouldSaveClip = shouldPersistAudioClip(
+                type = event.type,
+                saveAudioClips = saveAudioClips,
+                recordTalkAnomalyClips = saveTalkAnomalyClips
+            )
             val clipPath = if (shouldSaveClip) {
                 val clipDirName = when (event.type) {
                     dev.vic41148.somn.core.domain.model.AudioEventType.TALK -> "sleep_talk"
@@ -1495,6 +1502,23 @@ internal fun pruneMotionSpikes(
 ) {
     while (spikes.isNotEmpty() && nowMs - spikes.first() > maxAgeMs) spikes.removeFirst()
     while (spikes.size > maxCount) spikes.removeFirst()
+}
+
+/**
+ * Whether an audio event may persist a WAV clip at all. The master opt-in gates
+ * every [AudioEventType]; TALK/ANOMALY additionally require their own opt-in.
+ * Pure seam, unit-tested over every type.
+ */
+internal fun shouldPersistAudioClip(
+    type: AudioEventType,
+    saveAudioClips: Boolean,
+    recordTalkAnomalyClips: Boolean
+): Boolean {
+    if (!saveAudioClips) return false
+    return when (type) {
+        AudioEventType.TALK, AudioEventType.ANOMALY -> recordTalkAnomalyClips
+        else -> true
+    }
 }
 
 internal fun effectiveTrackingMode(

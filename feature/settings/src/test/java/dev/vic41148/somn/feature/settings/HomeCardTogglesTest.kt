@@ -183,6 +183,26 @@ class HomeCardTogglesTest {
     }
 
     @Test
+    fun `save audio clips preference defaults to false and toggles through settings`() {
+        runBlocking {
+            assertThat(preferences.saveAudioClips.first()).isFalse()
+        }
+        assertThat(viewModel.settings.value.saveAudioClips).isFalse()
+
+        viewModel.updateSaveAudioClips(true)
+        assertThat(pumpUntil(5_000) { viewModel.settings.value.saveAudioClips }).isTrue()
+        runBlocking {
+            assertThat(preferences.saveAudioClips.first()).isTrue()
+        }
+
+        viewModel.updateSaveAudioClips(false)
+        assertThat(pumpUntil(5_000) { !viewModel.settings.value.saveAudioClips }).isTrue()
+        runBlocking {
+            assertThat(preferences.saveAudioClips.first()).isFalse()
+        }
+    }
+
+    @Test
     fun `unrelated csv import populates warnings and clear empties them`() {
         val uri = android.net.Uri.parse("content://test/not-sleep-as-android.csv")
         Shadows.shadowOf(context.contentResolver).registerInputStream(

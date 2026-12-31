@@ -657,15 +657,31 @@ fun SettingsScreen(
             // stores, so the retention window is surfaced here rather than buried in a backup screen.
             if (showSleepTalk) SettingSection(title = "Sleep-Talk Recordings") {
                     SettingToggle(
-                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.record_talk_anomaly_title),
-                        checked = settings.recordTalkAnomalyClips,
-                        onCheckedChange = { viewModel.updateRecordTalkAnomalyClips(it) }
+                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.save_audio_clips_title),
+                        checked = settings.saveAudioClips,
+                        onCheckedChange = { viewModel.updateSaveAudioClips(it) }
                     )
                     Text(
-                        text = stringResource(dev.vic41148.somn.feature.settings.R.string.record_talk_anomaly_body),
+                        text = stringResource(dev.vic41148.somn.feature.settings.R.string.save_audio_clips_body),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Box(modifier = Modifier.padding(start = 16.dp)) {
+                        Column {
+                            SettingToggle(
+                                title = stringResource(dev.vic41148.somn.feature.settings.R.string.record_talk_anomaly_title),
+                                checked = settings.recordTalkAnomalyClips,
+                                onCheckedChange = { viewModel.updateRecordTalkAnomalyClips(it) },
+                                enabled = settings.saveAudioClips
+                            )
+                            Text(
+                                text = stringResource(dev.vic41148.somn.feature.settings.R.string.record_talk_anomaly_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
                     val retentionDays = settings.clipRetentionDays
                     Text(
@@ -1758,7 +1774,8 @@ private fun ProfileOptionCard(
 private fun SettingToggle(
     title: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true
 ) {
     val haptics = LocalHaptics.current
     Row(
@@ -1770,6 +1787,7 @@ private fun SettingToggle(
             // TalkBack reads the switch state and both access paths toggle the same setting.
             .toggleable(
                 value = checked,
+                enabled = enabled,
                 role = Role.Switch,
                 onValueChange = {
                     haptics.tick()
@@ -1782,7 +1800,8 @@ private fun SettingToggle(
             text = title,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary,
+            color = if (enabled) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f)
         )
         Spacer(modifier = Modifier.width(16.dp))
@@ -1791,6 +1810,7 @@ private fun SettingToggle(
         Switch(
             checked = checked,
             onCheckedChange = null,
+            enabled = enabled,
             modifier = Modifier.clearAndSetSemantics {}
         )
     }

@@ -194,6 +194,8 @@ class SomnPreferencesRepository @Inject constructor(
         val PHONE_PLACEMENT = stringPreferencesKey("phone_placement")
         /** 3.5 (#41): user mic sensitivity offset in dB (-12..+12, UI slider -6..+6). */
         val MIC_SENSITIVITY_OFFSET_DB = floatPreferencesKey("mic_sensitivity_offset_db")
+        /** Master opt-in for any WAV clip saving (default off; all event types metadata only). */
+        val SAVE_AUDIO_CLIPS = booleanPreferencesKey("save_audio_clips")
         /** 4.3 (S5): opt-in WAV clip saving for TALK/ANOMALY events (default off; metadata only). */
         val RECORD_TALK_ANOMALY_CLIPS = booleanPreferencesKey("record_talk_anomaly_clips")
         /** 4.14 (#211 Phase 2): optional 1-5 subjective alertness check-ins (`ts:rating;...`). */
@@ -501,6 +503,15 @@ class SomnPreferencesRepository @Inject constructor(
     suspend fun updateMicSensitivityOffsetDb(offsetDb: Float) {
         val clamped = offsetDb.coerceIn(-12f, 12f)
         context.dataStore.edit { it[PreferencesKeys.MIC_SENSITIVITY_OFFSET_DB] = clamped }
+    }
+
+    /** Master opt-in for saving WAV clips of any event type (default false: metadata only). */
+    val saveAudioClips: Flow<Boolean> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { it[PreferencesKeys.SAVE_AUDIO_CLIPS] ?: false }
+
+    suspend fun updateSaveAudioClips(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.SAVE_AUDIO_CLIPS] = enabled }
     }
 
     /** 4.3 (S5): save WAV clips for TALK/ANOMALY events (default false: metadata only). */
