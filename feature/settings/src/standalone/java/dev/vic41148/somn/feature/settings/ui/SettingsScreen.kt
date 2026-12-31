@@ -12,13 +12,8 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import dev.vic41148.somn.core.ui.theme.SomnMotion
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -1947,7 +1942,7 @@ internal fun SettingCategory(
     content: @Composable () -> Unit
 ) {
     // Categories rest collapsed, an active search forces matches open.
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable(title) { mutableStateOf(false) }
     val open = expanded || forceExpand
     Column {
         Row(
@@ -1976,18 +1971,8 @@ internal fun SettingCategory(
         }
         AnimatedVisibility(
             visible = open,
-            enter = expandVertically(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            ) + fadeIn(animationSpec = tween(durationMillis = 150)),
-            exit = shrinkVertically(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            ) + fadeOut(animationSpec = tween(durationMillis = 100))
+            enter = SomnMotion.expandTop(),
+            exit = SomnMotion.collapseTop()
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Spacer(modifier = Modifier.height(4.dp))

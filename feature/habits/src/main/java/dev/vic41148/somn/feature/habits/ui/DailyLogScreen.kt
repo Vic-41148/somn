@@ -1,13 +1,7 @@
 package dev.vic41148.somn.feature.habits.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import dev.vic41148.somn.core.ui.theme.SomnMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -343,23 +337,8 @@ private fun HabitSection(
 
             AnimatedVisibility(
                 visible = expanded,
-                // Material's motion split: size is spatial, so it springs. Opacity is an effect,
-                // so it uses a short linear-ish fade. The spring is deliberately non-bouncy,
-                // these sections are stacked, and overshoot on one shoves every section below it
-                // past its resting position and back, which is what made taps land on the wrong
-                // card while the list was still settling.
-                enter = expandVertically(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
-                ) + fadeIn(animationSpec = tween(durationMillis = 150)),
-                exit = shrinkVertically(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
-                ) + fadeOut(animationSpec = tween(durationMillis = 100))
+                enter = SomnMotion.expandTop(),
+                exit = SomnMotion.collapseTop()
             ) {
                 // Header owns its own padding now, so the body supplies the sides and bottom.
                 Column(
