@@ -888,11 +888,28 @@ class SleepTrackingService : Service() {
             val saveTalkAnomalyClips = runCatching {
                 preferencesRepository.recordTalkAnomalyClips.first()
             }.getOrDefault(false)
+            val yamnetActive = synchronized(yamnetLock) { yamnetClassifier != null }
             val shouldSaveClip = shouldPersistAudioClip(
                 type = event.type,
                 saveAudioClips = saveAudioClips,
-                recordTalkAnomalyClips = saveTalkAnomalyClips
+                recordTalkAnomalyClips = saveTalkAnomalyClips,
+                hasSpeechVeto = event.hasSpeechVeto,
+                yamnetInferenceFailed = event.yamnetInferenceFailed,
+                yamnetActive = yamnetActive
             )
+            // Direct speech veto / failed inference suppressed this clip: count it
+            // in the rejected-audio diagnostics. The metadata row below is untouched
+            // (inserted with a null clipPath either way).
+            if (
+                !shouldSaveClip && saveAudioClips && !saveTalkAnomalyClips && yamnetActive &&
+                event.type != AudioEventType.TALK && event.type != AudioEventType.ANOMALY
+            ) {
+                if (event.hasSpeechVeto) {
+                    rejectedAudioCounts.merge("yamnet_speech_veto", 1) { a, b -> a + b }
+                } else if (event.yamnetInferenceFailed) {
+                    rejectedAudioCounts.merge("yamnet_inference_failed", 1) { a, b -> a + b }
+                }
+            }
             val clipPath = if (shouldSaveClip) {
                 val clipDirName = when (event.type) {
                     dev.vic41148.somn.core.domain.model.AudioEventType.TALK -> "sleep_talk"
@@ -1507,17 +1524,30 @@ internal fun pruneMotionSpikes(
 /**
  * Whether an audio event may persist a WAV clip at all. The master opt-in gates
  * every [AudioEventType]; TALK/ANOMALY additionally require their own opt-in.
- * Pure seam, unit-tested over every type.
+ *
+ * Direct speech veto: when clips are on, talk/anomaly clips are off, and YAMNet is
+ * active, a non-talk event is still suppressed if any window carried speech at or
+ * above the speech-veto threshold (exposed as `hasSpeechVeto` on the emitted event),
+ * or if YAMNet inference failed for the event (fail-closed - an uninspected event
+ * must not leak room speech into a clip).
+ * When talk/anomaly clips are explicitly opted in, neither veto applies. Pure seam,
+ * unit-tested over every type.
  */
 internal fun shouldPersistAudioClip(
     type: AudioEventType,
     saveAudioClips: Boolean,
-    recordTalkAnomalyClips: Boolean
+    recordTalkAnomalyClips: Boolean,
+    hasSpeechVeto: Boolean = false,
+    yamnetInferenceFailed: Boolean = false,
+    yamnetActive: Boolean = false
 ): Boolean {
     if (!saveAudioClips) return false
     return when (type) {
         AudioEventType.TALK, AudioEventType.ANOMALY -> recordTalkAnomalyClips
-        else -> true
+        else -> !(
+            !recordTalkAnomalyClips && yamnetActive &&
+                (hasSpeechVeto || yamnetInferenceFailed)
+            )
     }
 }
 

@@ -47,6 +47,15 @@ class AudioEventClassifier(
          * night's bogus coughs averaged 0.17), so it must not label the event.
          */
         const val MIN_YAMNET_CONFIDENCE = 0.30f
+
+        /**
+         * Direct speech-veto threshold: an event whose max speech-family probability
+         * (across every scored window) reaches this value must not save a clip when
+         * talk/anomaly clips are not opted in, whatever its top label is. Mirrors
+         * [YamnetLabels.SPEECH_VETO_THRESHOLD] (0.70f, chosen in AUDIO_REPORT.md
+         * sections 2-3); a test pins the two constants equal.
+         */
+        const val SPEECH_VETO_THRESHOLD = YamnetLabels.SPEECH_VETO_THRESHOLD
         const val MIN_SENSITIVITY_OFFSET_DB = -12f
         const val MAX_SENSITIVITY_OFFSET_DB = 12f
     }
@@ -202,8 +211,32 @@ class AudioEventClassifier(
         val outBuffer = currentBuffer.copyOf(bufferedSampleCount)
         val activeDurationSec = computeActiveDurationSeconds(outBuffer)
 
-        val yamnetResult = yamnetClassifyDetailed?.invoke(outBuffer)
-        val yamnetType = yamnetResult?.type ?: yamnetClassify?.invoke(outBuffer)
+        // Fail-closed YAMNet handling: a configured classifier that throws, returns
+        // null (no window could be scored), or reports a per-window failure marks
+        // this event yamnetInferenceFailed. The heuristic still labels the metadata
+        // row below, but the tracking service suppresses the clip for such events
+        // when talk/anomaly clips are not opted in. A classifier that was never
+        // configured is not a failure - it is the plain heuristic path.
+        var yamnetInferenceFailed = false
+        val yamnetResult = try {
+            yamnetClassifyDetailed?.invoke(outBuffer)
+        } catch (e: Exception) {
+            yamnetInferenceFailed = true
+            null
+        }
+        if (yamnetClassifyDetailed != null && yamnetResult == null) {
+            yamnetInferenceFailed = true
+        }
+        if (yamnetResult?.inferenceFailed == true) {
+            yamnetInferenceFailed = true
+        }
+        val yamnetType = yamnetResult?.type ?: try {
+            yamnetClassify?.invoke(outBuffer)
+        } catch (e: Exception) {
+            if (yamnetClassify != null) yamnetInferenceFailed = true
+            null
+        }
+        val hasSpeechVeto = yamnetResult?.hasSpeechVeto == true
         // F-3: when YAMNet actually ran, an unmapped top class (e.g. "Silence")
         // or a below-floor confidence is an AMBIENT observation excluded from
         // stats - never a relabeling opportunity for the ZCR heuristic, which
@@ -265,7 +298,10 @@ class AudioEventClassifier(
             confidence = yamnetResult?.confidence,
             snoreProbability = yamnetResult?.snoreProbability,
             rawLabel = yamnetResult?.rawLabel,
-            excludedFromStats = type == AudioEventType.AMBIENT || type == AudioEventType.DEVICE_NOISE
+            excludedFromStats = type == AudioEventType.AMBIENT || type == AudioEventType.DEVICE_NOISE,
+            maxSpeechFamilyProbability = yamnetResult?.maxSpeechFamilyProbability,
+            hasSpeechVeto = hasSpeechVeto,
+            yamnetInferenceFailed = yamnetInferenceFailed
         )
 
         val peakOverFloor = maxDbOverFloor

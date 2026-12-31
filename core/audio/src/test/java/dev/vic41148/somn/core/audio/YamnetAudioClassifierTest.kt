@@ -3,9 +3,6 @@ package dev.vic41148.somn.core.audio
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.concurrent.CancellationException
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
@@ -113,40 +110,46 @@ class YamnetAudioClassifierTest {
     }
 
     @Test
-    fun `YamnetActor drops oldest queued window when capacity is exceeded`() {
-        val gate = CountDownLatch(1)
-        val started = CountDownLatch(1)
-        val singleExec = Executors.newSingleThreadExecutor()
-        val actor = YamnetActor(
-            capacity = 2,
-            executor = singleExec,
-            work = { arr ->
-                if (arr[0] == 0f) {
-                    started.countDown()
-                    gate.await(5, TimeUnit.SECONDS)
-                }
-                arr[0]
-            }
-        )
+    fun `YamnetActor scores all 31 windows of a 30 second event sequentially with zero drops`() {
+        // Regression: the old 8-slot drop-oldest queue silently skipped most windows
+        // of a 30s event (31 windows), so a speech veto could miss whole seconds.
+        val executed = java.util.Collections.synchronizedList(mutableListOf<Float>())
+        val actor = YamnetActor<Float>(work = { arr ->
+            executed += arr[0]
+            arr[0]
+        })
         try {
-            val f0 = actor.submit(floatArrayOf(0f))
-            assertTrue(started.await(5, TimeUnit.SECONDS))
-            val f1 = actor.submit(floatArrayOf(1f))
-            val f2 = actor.submit(floatArrayOf(2f))
-            val f3 = actor.submit(floatArrayOf(3f))
+            val windows = (0 until 31).map { floatArrayOf(it.toFloat()) }
+            val results = actor.submitBatch(windows).get(5, TimeUnit.SECONDS)
 
-            assertEquals(1, actor.droppedCount)
-            assertTrue(f1.isCancelled)
-            val thrown = runCatching { f1.get(1, TimeUnit.SECONDS) }.exceptionOrNull()
-            assertTrue(thrown is CancellationException)
-
-            gate.countDown()
-            assertEquals(0f, f0.get(5, TimeUnit.SECONDS), 0.0001f)
-            assertEquals(2f, f2.get(5, TimeUnit.SECONDS), 0.0001f)
-            assertEquals(3f, f3.get(5, TimeUnit.SECONDS), 0.0001f)
+            assertEquals(31, results.size)
+            assertTrue(results.all { it.isSuccess })
+            assertEquals((0 until 31).map { it.toFloat() }, executed.toList())
+            assertEquals(0, actor.droppedCount)
         } finally {
-            gate.countDown()
+            actor.close()
+        }
+    }
+
+    @Test
+    fun `YamnetActor batch failure on one window does not drop the remaining windows`() {
+        val actor = YamnetActor<Float>(work = { arr ->
+            if (arr[0] == 13f) throw IllegalStateException("window failed")
+            arr[0]
+        })
+        try {
+            val windows = (0 until 31).map { floatArrayOf(it.toFloat()) }
+            val results = actor.submitBatch(windows).get(5, TimeUnit.SECONDS)
+
+            assertEquals(31, results.size)
+            assertTrue(results[13].isFailure)
+            assertTrue(results.allSuccessfulExcept(13))
+            assertEquals(0, actor.droppedCount)
+        } finally {
             actor.close()
         }
     }
 }
+
+private fun List<Result<Float>>.allSuccessfulExcept(failedIndex: Int): Boolean =
+    indices.all { index -> index == failedIndex || this[index].isSuccess }

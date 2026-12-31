@@ -8,7 +8,9 @@ import org.junit.Test
 /**
  * Master audio-clip opt-in: with `saveAudioClips` off no event type may persist
  * a WAV clip (the service then inserts the row with a null clipPath, so no file
- * is written); with it on, only TALK/ANOMALY still need their own opt-in.
+ * is written); with it on, only TALK/ANOMALY still need their own opt-in. The
+ * direct YAMNet speech veto and fail-closed inference failure additionally
+ * suppress non-talk clips while talk clips are off and YAMNet is active.
  */
 class AudioClipPersistenceGateTest {
 
@@ -54,6 +56,100 @@ class AudioClipPersistenceGateTest {
                 )
             )
         }
+    }
+
+    @Test
+    fun `speech veto suppresses non-talk clips when yamnet is active and talk clips are off`() {
+        listOf(
+            AudioEventType.SNORE,
+            AudioEventType.COUGH,
+            AudioEventType.AMBIENT,
+            AudioEventType.SNEEZE,
+            AudioEventType.BREATHING,
+            AudioEventType.MOVEMENT,
+            AudioEventType.DEVICE_NOISE
+        ).forEach { type ->
+            assertFalse(
+                "expected speech veto to block clip for $type",
+                shouldPersistAudioClip(
+                    type = type,
+                    saveAudioClips = true,
+                    recordTalkAnomalyClips = false,
+                    hasSpeechVeto = true,
+                    yamnetInferenceFailed = false,
+                    yamnetActive = true
+                )
+            )
+        }
+    }
+
+    @Test
+    fun `failed yamnet inference suppresses non-talk clips fail-closed when talk clips are off`() {
+        listOf(AudioEventType.SNORE, AudioEventType.COUGH, AudioEventType.AMBIENT).forEach { type ->
+            assertFalse(
+                "expected failed inference to block clip for $type",
+                shouldPersistAudioClip(
+                    type = type,
+                    saveAudioClips = true,
+                    recordTalkAnomalyClips = false,
+                    hasSpeechVeto = false,
+                    yamnetInferenceFailed = true,
+                    yamnetActive = true
+                )
+            )
+        }
+    }
+
+    @Test
+    fun `speech veto and failed inference do not suppress clips when yamnet is inactive`() {
+        assertTrue(
+            shouldPersistAudioClip(
+                type = AudioEventType.SNORE,
+                saveAudioClips = true,
+                recordTalkAnomalyClips = false,
+                hasSpeechVeto = true,
+                yamnetInferenceFailed = true,
+                yamnetActive = false
+            )
+        )
+    }
+
+    @Test
+    fun `explicit talk clip opt-in overrides the speech veto and the failed inference gate`() {
+        assertTrue(
+            shouldPersistAudioClip(
+                type = AudioEventType.SNORE,
+                saveAudioClips = true,
+                recordTalkAnomalyClips = true,
+                hasSpeechVeto = true,
+                yamnetInferenceFailed = true,
+                yamnetActive = true
+            )
+        )
+        assertTrue(
+            shouldPersistAudioClip(
+                type = AudioEventType.TALK,
+                saveAudioClips = true,
+                recordTalkAnomalyClips = true,
+                hasSpeechVeto = true,
+                yamnetInferenceFailed = false,
+                yamnetActive = true
+            )
+        )
+    }
+
+    @Test
+    fun `clean yamnet event without speech passes the clip gate`() {
+        assertTrue(
+            shouldPersistAudioClip(
+                type = AudioEventType.SNORE,
+                saveAudioClips = true,
+                recordTalkAnomalyClips = false,
+                hasSpeechVeto = false,
+                yamnetInferenceFailed = false,
+                yamnetActive = true
+            )
+        )
     }
 
     @Test

@@ -521,4 +521,137 @@ class AudioEventClassifierTest {
         }
         assertEquals(listOf(AudioEventType.TALK), emitted)
     }
+
+    private fun emitSingleEvent(
+        classifier: AudioEventClassifier
+    ): dev.vic41148.somn.core.domain.model.AudioEvent {
+        val burst = toneWithAmp(150.0, 0.5)
+        val emitted = mutableListOf<dev.vic41148.somn.core.domain.model.AudioEvent>()
+        for (i in 0 until 6) {
+            val buf = if (i < 2) burst else quietBuffer()
+            classifier.processBuffer(buf, sessionId = 1, timestampMillis = i * 1000L)?.let {
+                emitted += it.first
+            }
+        }
+        assertEquals(1, emitted.size)
+        return emitted.single()
+    }
+
+    @Test
+    fun `speech burst inside a snore event sets hasSpeechVeto without changing the snore label`() {
+        // The detailed result stands in for the aggregate over every window: snore
+        // wins the top label, but one speech-heavy window pushed the max
+        // speech-family probability over the veto threshold.
+        val classifier = AudioEventClassifier(
+            yamnetClassifyDetailed = {
+                YamnetInferenceResult(
+                    type = AudioEventType.SNORE,
+                    confidence = 0.9f,
+                    snoreProbability = 0.9f,
+                    rawLabel = "Snoring",
+                    maxSpeechFamilyProbability = 0.95f
+                )
+            }
+        )
+
+        val event = emitSingleEvent(classifier)
+
+        assertEquals(AudioEventType.SNORE, event.type)
+        assertEquals(0.95f, event.maxSpeechFamilyProbability!!, 0.0001f)
+        assertTrue(event.hasSpeechVeto)
+        assertFalse(event.yamnetInferenceFailed)
+    }
+
+    @Test
+    fun `speech veto boundary is inclusive at the threshold`() {
+        fun classifierFor(speechProbability: Float) = AudioEventClassifier(
+            yamnetClassifyDetailed = {
+                YamnetInferenceResult(
+                    type = AudioEventType.SNORE,
+                    confidence = 0.9f,
+                    snoreProbability = 0.9f,
+                    rawLabel = "Snoring",
+                    maxSpeechFamilyProbability = speechProbability
+                )
+            }
+        )
+
+        assertTrue(
+            emitSingleEvent(classifierFor(AudioEventClassifier.SPEECH_VETO_THRESHOLD)).hasSpeechVeto
+        )
+        assertFalse(emitSingleEvent(classifierFor(0.69f)).hasSpeechVeto)
+    }
+
+    @Test
+    fun `yamnet returning null fails closed without changing the fallback label`() {
+        val classifier = AudioEventClassifier(yamnetClassifyDetailed = { null })
+
+        val emitted = mutableListOf<dev.vic41148.somn.core.domain.model.AudioEvent>()
+        for (i in 0 until 5) {
+            val buf = if (i == 0) coughShapedBuffer() else quietBuffer()
+            classifier.processBuffer(buf, sessionId = 1, timestampMillis = i * 1000L)?.let {
+                emitted += it.first
+            }
+        }
+
+        assertEquals(1, emitted.size)
+        val event = emitted.single()
+        assertEquals(AudioEventType.COUGH, event.type)
+        assertEquals(null, event.maxSpeechFamilyProbability)
+        assertFalse(event.hasSpeechVeto)
+        assertTrue(event.yamnetInferenceFailed)
+    }
+
+    @Test
+    fun `yamnet throwing fails closed instead of propagating out of processBuffer`() {
+        val classifier = AudioEventClassifier(
+            yamnetClassifyDetailed = { throw IllegalStateException("model died") }
+        )
+
+        val event = emitSingleEvent(classifier)
+
+        assertEquals(AudioEventType.SNORE, event.type)
+        assertTrue(event.yamnetInferenceFailed)
+        assertFalse(event.hasSpeechVeto)
+    }
+
+    @Test
+    fun `partial yamnet window failure on the result fails closed`() {
+        val classifier = AudioEventClassifier(
+            yamnetClassifyDetailed = {
+                YamnetInferenceResult(
+                    type = AudioEventType.SNORE,
+                    confidence = 0.9f,
+                    snoreProbability = 0.9f,
+                    rawLabel = "Snoring",
+                    maxSpeechFamilyProbability = 0.1f,
+                    inferenceFailed = true
+                )
+            }
+        )
+
+        val event = emitSingleEvent(classifier)
+
+        assertEquals(AudioEventType.SNORE, event.type)
+        assertTrue(event.yamnetInferenceFailed)
+    }
+
+    @Test
+    fun `heuristic only mode is neither a speech veto nor an inference failure`() {
+        val classifier = AudioEventClassifier()
+
+        val emitted = mutableListOf<dev.vic41148.somn.core.domain.model.AudioEvent>()
+        for (i in 0 until 5) {
+            val buf = if (i == 0) coughShapedBuffer() else quietBuffer()
+            classifier.processBuffer(buf, sessionId = 1, timestampMillis = i * 1000L)?.let {
+                emitted += it.first
+            }
+        }
+
+        val event = emitted.single()
+        assertEquals(AudioEventType.COUGH, event.type)
+        assertFalse(event.hasSpeechVeto)
+        assertFalse(event.yamnetInferenceFailed)
+        assertEquals(null, event.maxSpeechFamilyProbability)
+    }
 }

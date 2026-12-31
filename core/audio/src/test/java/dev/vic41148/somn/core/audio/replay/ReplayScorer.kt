@@ -12,7 +12,11 @@ data class DetectedEvent(
     val type: String,
     val startMs: Long,
     val durationSec: Int,
-    val intensityDecibels: Int
+    val intensityDecibels: Int,
+    /** Speech-veto telemetry from the emitted event (not scored against golden.json). */
+    val hasSpeechVeto: Boolean = false,
+    val yamnetInferenceFailed: Boolean = false,
+    val maxSpeechFamilyProbability: Float? = null
 )
 
 /** Precision/recall of detected events against golden expectations. */
