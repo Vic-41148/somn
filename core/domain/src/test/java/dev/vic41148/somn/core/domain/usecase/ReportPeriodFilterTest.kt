@@ -27,4 +27,60 @@ class ReportPeriodFilterTest {
         )
         assertThat(report.sessionIds).containsExactly(inWeekId)
     }
+
+    @Test
+    fun `night starting before midnight and waking on firstDay is inside the week`() {
+        val zone = java.time.ZoneId.systemDefault()
+        val today = java.time.LocalDate.now(zone)
+        val firstDay = today.minusDays(6)
+        val nowMillis = today.atTime(8, 0).atZone(zone).toInstant().toEpochMilli()
+        val nightId = 7L
+        val night = SleepSession(
+            id = nightId,
+            startTimeMillis = firstDay.minusDays(1).atTime(23, 0).atZone(zone).toInstant().toEpochMilli(),
+            endTimeMillis = firstDay.atTime(7, 0).atZone(zone).toInstant().toEpochMilli(),
+            sleepDurationMinutes = 480,
+            isCompleted = true
+        )
+
+        val report = buildPeriodReport(
+            sessions = listOf(night),
+            window = ReportWindow.WEEK,
+            nowMillis = nowMillis
+        )
+
+        assertThat(report.sessionIds).containsExactly(nightId)
+        assertThat(report.nightsTracked).isEqualTo(1)
+    }
+
+    @Test
+    fun `duplicate wake day exposes only the longest session id`() {
+        val zone = java.time.ZoneId.systemDefault()
+        val today = java.time.LocalDate.now(zone)
+        val nowMillis = today.atTime(8, 0).atZone(zone).toInstant().toEpochMilli()
+        val shortId = 11L
+        val longId = 12L
+        val shortBlock = SleepSession(
+            id = shortId,
+            startTimeMillis = today.minusDays(1).atTime(23, 0).atZone(zone).toInstant().toEpochMilli(),
+            endTimeMillis = today.atTime(7, 0).atZone(zone).toInstant().toEpochMilli(),
+            sleepDurationMinutes = 180,
+            isCompleted = true
+        )
+        val longBlock = shortBlock.copy(
+            id = longId,
+            sleepDurationMinutes = 420,
+            sleepScore = 90
+        )
+
+        val report = buildPeriodReport(
+            sessions = listOf(shortBlock, longBlock),
+            window = ReportWindow.WEEK,
+            nowMillis = nowMillis
+        )
+
+        assertThat(report.sessionIds).containsExactly(longId)
+        assertThat(report.nightsTracked).isEqualTo(1)
+        assertThat(report.calibration).isEqualTo("1/7 nights")
+    }
 }

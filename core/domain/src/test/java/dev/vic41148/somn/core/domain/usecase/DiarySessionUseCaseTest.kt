@@ -214,7 +214,14 @@ class DiarySessionUseCaseTest {
     @Test
     fun summarizeCountsDiaryDurationButNotItsStagesOrScore() {
         val tracked = trackedNight(startMillis, 480, deepPercent = 24f, score = 90)
-        val diary = build()!!.copy(deepSleepPercent = 0f, sleepScore = 40)
+        // Next wake day: summarizeSessions dedupes to one representative per
+        // wake day, so the diary night must not share the tracked night's day.
+        val diary = build()!!.copy(
+            startTimeMillis = startMillis + 15 * 60_000L + 86_400_000L,
+            endTimeMillis = stopMillis + 86_400_000L,
+            deepSleepPercent = 0f,
+            sleepScore = 40
+        )
 
         val summary = summarizeSessions(listOf(tracked, diary))!!
 
@@ -261,7 +268,11 @@ class DiarySessionUseCaseTest {
     @Test
     fun diaryEfficiencyExcludedFromSensorBaselineAndScoredFlagTracksSurvivors() {
         val tracked = trackedNight(startMillis, 480, deepPercent = 24f, score = 90)
-        val diary = build()!!
+        // Separate wake day from the tracked night (see dedup note above).
+        val diary = build()!!.copy(
+            startTimeMillis = startMillis + 15 * 60_000L + 86_400_000L,
+            endTimeMillis = stopMillis + 86_400_000L
+        )
 
         val mixed = summarizeSessions(listOf(tracked, diary))!!
         // Tracked efficiency is 90; the diary's self-reported ~92.7 must not move it.

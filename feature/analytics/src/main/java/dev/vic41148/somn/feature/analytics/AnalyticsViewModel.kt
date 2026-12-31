@@ -158,10 +158,10 @@ class AnalyticsViewModel @Inject constructor(
         preferencesRepository.allowSleepDetailScreenshots
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
-    private val graceMonth: StateFlow<String?> = preferencesRepository.graceMonth
+    val graceMonth: StateFlow<String?> = preferencesRepository.graceMonth
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    private val graceDatesCsv: StateFlow<String?> = preferencesRepository.graceDatesCsv
+    val graceDatesCsv: StateFlow<String?> = preferencesRepository.graceDatesCsv
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     /** Aggregate stats for the selected range. A null value means an empty range, and the caller shows the empty state. */

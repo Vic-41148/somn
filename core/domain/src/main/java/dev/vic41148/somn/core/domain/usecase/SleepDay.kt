@@ -1,6 +1,5 @@
 package dev.vic41148.somn.core.domain.usecase
 
-import dev.vic41148.somn.core.domain.model.SessionType
 import dev.vic41148.somn.core.domain.model.SleepSession
 import java.time.Instant
 import java.time.LocalDate
@@ -32,21 +31,28 @@ fun SleepSession.wakeDay(zone: ZoneId = ZoneId.systemDefault()): LocalDate {
 }
 
 /**
- * The one session that represents each wake day: completed [SessionType.MAIN_SLEEP] only
- * (naps, commute and shift sessions never stand in for a night, SESS-04), and when a day
- * holds several main sleeps (a night split by a long wake, or two short sleeps ending the
- * same day) the longest wins, ties broken by the later end. This is Fitbit's
+ * The one session that represents each wake day: completed primary nights only
+ * ([countsAsPrimaryNight]: MAIN_SLEEP, DIARY and SHIFT count; naps and commute
+ * sessions never stand in for a night), and when a day holds several primary sleeps
+ * (a night split by a long wake, or two short sleeps ending the same day) the longest
+ * wins, ties broken by the later end. This is Fitbit's
  * "main sleep = longest" rule, and unlike "latest start wins" it cannot let a short
  * early-morning fragment or a late session displace the real night.
+ * [excludeSinceMillis] is the Rest Mode boundary: sessions starting on/after it are
+ * sick nights and leave every wake-day baseline.
  */
 fun mainSleepByWakeDay(
     sessions: List<SleepSession>,
-    zone: ZoneId = ZoneId.systemDefault()
+    zone: ZoneId = ZoneId.systemDefault(),
+    excludeSinceMillis: Long? = null
 ): Map<LocalDate, SleepSession> {
     val longestFirst = compareBy<SleepSession> { it.sleepDurationMinutes }
         .thenBy { it.endTimeMillis }
     return sessions
-        .filter { it.isCompleted && it.countsAsPrimaryNight() }
+        .filter {
+            it.isCompleted && it.countsAsPrimaryNight() &&
+                (excludeSinceMillis == null || it.startTimeMillis < excludeSinceMillis)
+        }
         .groupBy { it.wakeDay(zone) }
         .mapValues { (_, daySessions) -> daySessions.maxWithOrNull(longestFirst)!! }
 }
@@ -60,9 +66,10 @@ fun weeklyRhythm(
     sessions: List<SleepSession>,
     zone: ZoneId = ZoneId.systemDefault(),
     today: LocalDate = LocalDate.now(zone),
-    days: Int = 7
+    days: Int = 7,
+    excludeSinceMillis: Long? = null
 ): List<Pair<LocalDate, SleepSession?>> {
-    val byDay = mainSleepByWakeDay(sessions, zone)
+    val byDay = mainSleepByWakeDay(sessions, zone, excludeSinceMillis)
     return (days - 1 downTo 0).map { ago ->
         val day = today.minusDays(ago.toLong())
         day to byDay[day]

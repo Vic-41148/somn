@@ -59,20 +59,33 @@ fun summarizeSessions(
     /** This month's already-forgiven gap dates, read from DataStore by the caller. */
     spentDates: Set<LocalDate> = emptySet(),
     /** Session IDs that have at least one recorded epoch row (distinguishes flat tracked vs manual/diary). */
-    sessionIdsWithEpochs: Set<Long> = emptySet()
+    sessionIdsWithEpochs: Set<Long> = emptySet(),
+    /**
+     * Canonical calendar window on wake day: only the longest primary session per
+     * wake day inside this range counts, so a 7-day window can never report more
+     * nights than days and future-dated rows cannot enter it.
+     */
+    wakeWindow: ClosedRange<LocalDate>? = null
 ): ReportSummary? {
-    val completed = sessions.filter {
+    val primary = sessions.filter {
         it.isCompleted && it.countsAsPrimaryNight() &&
             (excludeSinceMillis == null || it.startTimeMillis < excludeSinceMillis)
     }
-    if (completed.isEmpty()) return null
+    if (primary.isEmpty()) return null
     val zone = ZoneId.systemDefault()
     fun dayOf(millis: Long) = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+    // One representative night per wake day (longest wins), the same rule the
+    // Weekly Rhythm bars use, so split nights and duplicate primary blocks on
+    // one day cannot double-count nights or skew duration/score averages.
+    val completed = mainSleepByWakeDay(primary, zone).values.filter {
+        wakeWindow == null || it.wakeDay(zone) in wakeWindow
+    }
+    if (completed.isEmpty()) return null
     val frozenDays = if (excludeSinceMillis == null) emptySet()
     else generateSequence(dayOf(excludeSinceMillis)) { it.plusDays(1) }
         .takeWhile { !it.isAfter(today) }.toSet()
     val consistency = computeConsistency(
-        loggedDays = completed.map { dayOf(it.startTimeMillis) }.toSet(),
+        loggedDays = completed.map { it.wakeDay(zone) }.toSet(),
         today = today,
         spentDates = spentDates,
         frozenDays = frozenDays

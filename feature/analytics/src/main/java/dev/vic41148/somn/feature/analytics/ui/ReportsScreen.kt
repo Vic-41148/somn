@@ -39,6 +39,7 @@ import dev.vic41148.somn.core.domain.usecase.ReportWindow
 import dev.vic41148.somn.core.domain.usecase.buildPeriodReport
 import dev.vic41148.somn.core.domain.usecase.formatDurationShort
 import dev.vic41148.somn.core.domain.usecase.toClinicianPdfModel
+import dev.vic41148.somn.core.domain.usecase.spentDatesForMonth
 import dev.vic41148.somn.core.domain.usecase.toReportPdfModel
 import dev.vic41148.somn.core.ui.components.MetricChip
 import dev.vic41148.somn.core.ui.components.PillRow
@@ -65,6 +66,8 @@ fun ReportsScreen(
     val sessions by viewModel.sessions.collectAsState()
     val sessionIdsWithEpochs by viewModel.sessionIdsWithEpochs.collectAsState()
     val restModeSince by viewModel.restModeSince.collectAsState()
+    val graceMonth by viewModel.graceMonth.collectAsState()
+    val graceDatesCsv by viewModel.graceDatesCsv.collectAsState()
     /** Spec §6.6: off hides every score-derived chip and PDF row, raw sleep numbers stay. */
     val showScores by viewModel.showStreaksScores.collectAsState()
     var window by remember { mutableStateOf(ReportWindow.WEEK) }
@@ -75,13 +78,20 @@ fun ReportsScreen(
     val appLocale = LocalConfiguration.current.locales[0]
     val shareChooserTitle = stringResource(R.string.share_sleep_report)
 
-    val report = remember(sessions, window, restModeSince, sessionIdsWithEpochs) {
+    val report = remember(sessions, window, restModeSince, sessionIdsWithEpochs, graceMonth, graceDatesCsv) {
+        val reportToday = java.time.LocalDate.now()
         buildPeriodReport(
             sessions,
             window,
             restModeSince,
             locale = appLocale,
-            sessionIdsWithEpochs = sessionIdsWithEpochs
+            sessionIdsWithEpochs = sessionIdsWithEpochs,
+            today = reportToday,
+            spentDates = spentDatesForMonth(
+                graceMonth,
+                graceDatesCsv,
+                java.time.YearMonth.from(reportToday)
+            )
         )
     }
 

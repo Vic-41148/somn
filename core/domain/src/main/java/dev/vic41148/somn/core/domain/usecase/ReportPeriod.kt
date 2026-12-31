@@ -45,31 +45,42 @@ fun buildPeriodReport(
     // Defaults stay English so the pure-domain tests and PDF copy are deterministic;
     // the UI passes the active app locale explicitly.
     locale: Locale = Locale.US,
-    sessionIdsWithEpochs: Set<Long> = emptySet()
+    sessionIdsWithEpochs: Set<Long> = emptySet(),
+    /** Explicit today so callers and the summary streak share one date; derived from [nowMillis] when null. */
+    today: LocalDate? = null,
+    /** This month's already-forgiven streak grace dates, threaded into the summary like History. */
+    spentDates: Set<LocalDate> = emptySet()
 ): PeriodReport {
-    // F-6: the window is [window.days] calendar days ending today, inclusive:
-    // Week = today-6..today (7 days), not an 8-day inclusive ms range.
+    // F-6: the window is [window.days] WAKE days ending today, inclusive:
+    // Week = today-6..today (7 days), not an 8-day inclusive ms range. A night
+    // that starts before midnight on firstDay-1 and wakes on firstDay belongs to
+    // firstDay, so filtering on startTimeMillis would drop the oldest night of
+    // every normal week.
     val zone = ZoneId.systemDefault()
-    val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
-    val firstDay = today.minusDays(window.days - 1L)
+    val resolvedToday = today ?: Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+    val firstDay = resolvedToday.minusDays(window.days - 1L)
     val cutoff = firstDay.atStartOfDay(zone).toInstant().toEpochMilli()
-    val inWindow = sessions.filter { it.isCompleted && it.startTimeMillis >= cutoff }
+    val wakeWindow = firstDay..resolvedToday
+    val inWindow = sessions.filter { it.isCompleted && it.wakeDay(zone) in wakeWindow }
     val summary = summarizeSessions(
         sessions = inWindow,
         excludeSinceMillis = excludeSinceMillis,
-        sessionIdsWithEpochs = sessionIdsWithEpochs
+        today = resolvedToday,
+        spentDates = spentDates,
+        sessionIdsWithEpochs = sessionIdsWithEpochs,
+        wakeWindow = wakeWindow
     )
     val nights = summary?.nights ?: 0
-    val activeInWindow = inWindow
-        .filter {
-            it.countsAsPrimaryNight() &&
-                (excludeSinceMillis == null || it.startTimeMillis < excludeSinceMillis)
-        }
-        .sortedBy { it.startTimeMillis }
+    val activeInWindow = mainSleepByWakeDay(inWindow, zone, excludeSinceMillis)
+        .values.sortedBy { it.startTimeMillis }
     return PeriodReport(
         window = window,
         nightsTracked = nights,
-        windowLabel = formatPeriodLabel(cutoff, nowMillis, locale),
+        windowLabel = formatPeriodLabel(
+            cutoff,
+            resolvedToday.atStartOfDay(zone).toInstant().toEpochMilli(),
+            locale
+        ),
         calibration = if (locale.language == "ru") "$nights/${window.days} ночей"
         else "$nights/${window.days} nights",
         summary = summary,

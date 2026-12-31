@@ -209,4 +209,46 @@ class SleepDayTest {
         )
         assertThat(byDay[LocalDate.of(2026, 10, 25)]?.id).isEqualTo(1L)
     }
+
+    @Test
+    fun `rest mode nights are excluded from wake day map and weekly rhythm`() {
+        val healthy = session(1, at(11, 30, 23, 0), at(12, 1, 7, 0))
+        val sick = session(2, at(12, 1, 23, 0), at(12, 2, 7, 0))
+        val sessions = listOf(healthy, sick)
+
+        val byDay = mainSleepByWakeDay(sessions, utc, excludeSinceMillis = sick.startTimeMillis)
+        assertThat(byDay.keys).containsExactly(LocalDate.of(2026, 12, 1))
+
+        val rows = weeklyRhythm(
+            sessions, utc,
+            today = LocalDate.of(2026, 12, 2),
+            excludeSinceMillis = sick.startTimeMillis
+        )
+        assertThat(rows.last().second).isNull()
+        assertThat(rows[rows.lastIndex - 1].second?.id).isEqualTo(1L)
+    }
+
+    @Test
+    fun `weekly rhythm crosses the year boundary by wake day`() {
+        fun wakingOn(day: LocalDate, id: Long): SleepSession {
+            val start = day.minusDays(1).atTime(23, 30).atZone(utc).toInstant().toEpochMilli()
+            val end = day.atTime(7, 0).atZone(utc).toInstant().toEpochMilli()
+            return session(id, start, end)
+        }
+        val firstWake = LocalDate.of(2026, 12, 28)
+        val sessions = (0L..6L).map { wakingOn(firstWake.plusDays(it), it + 1) }
+
+        val rows = weeklyRhythm(sessions, utc, today = LocalDate.of(2027, 1, 3))
+
+        assertThat(rows.map { it.first }).containsExactly(
+            LocalDate.of(2026, 12, 28),
+            LocalDate.of(2026, 12, 29),
+            LocalDate.of(2026, 12, 30),
+            LocalDate.of(2026, 12, 31),
+            LocalDate.of(2027, 1, 1),
+            LocalDate.of(2027, 1, 2),
+            LocalDate.of(2027, 1, 3)
+        ).inOrder()
+        assertThat(rows.count { it.second != null }).isEqualTo(7)
+    }
 }
