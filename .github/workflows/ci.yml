@@ -68,6 +68,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up JDK 17
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -85,6 +87,23 @@ jobs:
       - name: Assemble debug APK (standalone channel)
         run: ./gradlew assembleStandaloneDebug -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace
 
+      # KSP regenerates the Room schema JSON during the assemble above
+      # (core/data/build.gradle.kts room.schemaLocation). If an entity changed
+      # without a version bump + migration, or the regenerated schema was not
+      # committed, the schemas directory is dirty here — fail instead of
+      # letting the drift reach a release. Scoped to schemas/ only.
+      - name: Room schema files up to date
+        run: |
+          set -euo pipefail
+          DIRTY=$(git status --porcelain -- core/data/schemas)
+          if [ -n "$DIRTY" ]; then
+            echo "::error::Room schema drift — commit the regenerated schema (and bump the DB version + add a migration if the shape changed):"
+            echo "$DIRTY"
+            git diff --stat -- core/data/schemas | head -20
+            exit 1
+          fi
+          echo "OK: core/data/schemas matches the compiled entities."
+
       # The core:notifications-vs-core:ui compileSdk split (35 vs 36) compiled fine in
       # debug and only exploded on a release assemble. Nothing else in CI builds the
       # minified standalone artifact, so that whole class of break hid until tag day.
@@ -92,13 +111,30 @@ jobs:
       - name: Assemble release APK (standalone channel, catches release-only breaks)
         run: ./gradlew :app:assembleStandaloneRelease -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace
 
+      # The YAMNet model is downloaded at runtime and checksum-pinned, never
+      # bundled (4.1 MB would otherwise hide in assets/); assets/ as a whole
+      # is budgeted too. Checked on the built artifacts, all splits.
+      - name: APK content budget (standalone)
+        run: |
+          set -euo pipefail
+          for APK in app/build/outputs/apk/standalone/release/*.apk; do
+            bash scripts/check-apk-budget.sh "$APK"
+          done
+
       # Runs BOTH the flavored-module suite (testStandaloneDebugUnitTest) and the non-flavored
       # modules' suite (testDebugUnitTest). core:domain/core:ui/core:health are deliberately kept
       # on compileSdk 35 without the channel dimension, so their unit tests only exist under
       # testDebugUnitTest — running just testStandaloneDebugUnitTest would silently skip the whole
       # domain layer and over-report coverage.
+      #
+      # Also runs the store-variant suites for the only modules with flavor source sets
+      # (app, core:data, feature:settings): shared tests execute against the store classpath
+      # (NoOpNasClient, store SettingsScreen), which standalone-only runs never compile.
+      # Tests that legitimately exercise standalone-only APIs live in src/testStandalone.
+      # The README test-count step below counts only testStandaloneDebugUnitTest and
+      # non-flavored testDebugUnitTest XMLs, so store results never double-count.
       - name: Run unit tests
-        run: ./gradlew testStandaloneDebugUnitTest testDebugUnitTest -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace
+        run: ./gradlew testStandaloneDebugUnitTest testDebugUnitTest :app:testStoreDebugUnitTest :core:data:testStoreDebugUnitTest :feature:settings:testStoreDebugUnitTest -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace
 
       # A transitive constraint (androidx.emoji2 -> foundation 1.9.0) once forced the app runtime
       # to a newer compose foundation than modules compiled against; FlowRow's changed signature
@@ -160,14 +196,12 @@ jobs:
           [ "$FAIL" -eq 0 ] && echo "OK: README ($README_CLAIMED) and CONTRIBUTING ($CONTRIBUTING_CLAIMED) match the suite ($TOTAL)."
           exit "$FAIL"
 
-      - name: Android Lint
-        run: ./gradlew lintStandaloneDebug -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace
-
       # Debug lint and release lint are different configs (minify/shrink flags change
       # what lint can see); release-only findings hid until now. Runs after the release
-      # assemble above so the intermediates it inspects exist.
-      - name: Android Lint (release)
-        run: ./gradlew lintStandaloneRelease -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace
+      # assemble above so the intermediates it inspects exist. One Gradle invocation
+      # for both tasks saves a daemon/JVM startup versus two separate steps.
+      - name: Android Lint (debug + release)
+        run: ./gradlew lintStandaloneDebug lintStandaloneRelease -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace
 
       # The CycloneDX BOM lists every resolvable artifact including Gradle-plugin
       # internals (Netty, Bouncy Castle) that never enter the APK, so gating on the
@@ -191,7 +225,7 @@ jobs:
       # for weeks unnoticed. Compiling the test APK needs no emulator — running it still
       # does, on a maintainer device before release.
       - name: Compile instrumented tests
-        run: ./gradlew :core:data:assembleStandaloneDebugAndroidTest :core:audio:assembleStandaloneDebugAndroidTest -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace
+        run: ./gradlew :core:data:assembleStandaloneDebugAndroidTest :core:audio:assembleStandaloneDebugAndroidTest :app:assembleStandaloneDebugAndroidTest -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace
 
       - name: Upload test results
         if: always()
@@ -220,6 +254,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up JDK 17
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -296,6 +332,9 @@ jobs:
             exit 1
           fi
           echo "OK: store APK has no updater permission, INTERNET permission, or updater classes."
+          for APK in app/build/outputs/apk/store/release/*.apk; do
+            bash scripts/check-apk-budget.sh "$APK"
+          done
 
       # Play blocks updates with unaligned natives, and real 16KB-page hardware crashes
       # on them — re-checked every push because any native-dependency bump can regress it.
@@ -317,6 +356,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           fetch-depth: 2
 
       # Refactors, features and fixes are tracked in CHANGELOG.md by hand; nobody re-remembers to
@@ -339,6 +379,12 @@ jobs:
           fi
           echo "OK: changelog discipline holds."
 
+      # Tag-time surfaces must agree on every PR, not just at release: version
+      # derivation, a unique CHANGELOG header for the version, and a
+      # <=500-byte Fastlane changelog for the current versionCode.
+      - name: Release metadata in sync
+        run: python3 scripts/check-release-metadata.py
+
   secrets-scan:
     name: Secrets scan
     runs-on: ubuntu-latest
@@ -349,6 +395,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       # Open-source by definition means the source is public: a committed key, token or
@@ -370,6 +417,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # CONTRIBUTING.md's "no emoji in source or user-facing text" is a promise to users exactly
       # like the privacy claims above: cheap to assert, expensive to notice breaking, because a
@@ -401,5 +450,18 @@ jobs:
       # named values-<locale> file shows up as missing there and then as a
       # duplicate. The script also checks format arguments against English.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Translated strings live in same-named files
         run: scripts/check-translation-layout.sh
+
+      # Cheap static guardrails that need no Gradle: settings literal-shim
+      # coverage, Room schema invariants, workflow pinning/credentials, and
+      # log-secret/test-hygiene scans. Each script is repo-root relative.
+      - name: Static guardrail scripts
+        run: |
+          set -euo pipefail
+          python3 scripts/check-settings-literals.py
+          python3 scripts/check-room-schema.py
+          python3 scripts/check-workflow-hygiene.py
+          python3 scripts/check-log-secrets.py
