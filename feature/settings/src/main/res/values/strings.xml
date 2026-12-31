@@ -84,6 +84,7 @@
     <string name="updates_status_ready">Update ready</string>
     <string name="home_card_readiness_today">Morning Ready &amp; Today Cards</string>
     <string name="home_card_readiness_today_description">Shows your daily readiness verdict, outlook, tonight\'s target, and caffeine estimate on Home.</string>
+    <string name="home_card_this_week">This Week Card</string>
     <string name="home_card_weekly_rhythm">Weekly Rhythm Card</string>
     <string name="home_card_sleep_debt">Sleep Debt Card</string>
     <string name="home_card_wind_down">Wind-Down Card</string>

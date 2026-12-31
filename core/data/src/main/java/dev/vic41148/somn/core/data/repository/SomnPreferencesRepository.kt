@@ -123,6 +123,7 @@ class SomnPreferencesRepository @Inject constructor(
         /** R1: Morning Ready verdict + Today outlook cards on Home, on by default. */
         val SHOW_READINESS_CARD = booleanPreferencesKey("show_readiness_card")
         /** Toggleable Home cards (#210), all enabled by default. */
+        val SHOW_HOME_THIS_WEEK = booleanPreferencesKey("show_home_this_week")
         val SHOW_HOME_WEEKLY_RHYTHM = booleanPreferencesKey("show_home_weekly_rhythm")
         val SHOW_HOME_SLEEP_DEBT = booleanPreferencesKey("show_home_sleep_debt")
         val SHOW_HOME_WIND_DOWN = booleanPreferencesKey("show_home_wind_down")
@@ -410,6 +411,14 @@ class SomnPreferencesRepository @Inject constructor(
 
     suspend fun updateShowReadinessCard(enabled: Boolean) {
         context.dataStore.edit { it[PreferencesKeys.SHOW_READINESS_CARD] = enabled }
+    }
+
+    /** Home "This Week" rings card visibility, on by default. */
+    val showHomeThisWeek: Flow<Boolean> =
+        observeBoolPreference(PreferencesKeys.SHOW_HOME_THIS_WEEK)
+
+    suspend fun updateShowHomeThisWeek(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.SHOW_HOME_THIS_WEEK] = enabled }
     }
 
     /** Home Weekly Rhythm card visibility, on by default (#210). */

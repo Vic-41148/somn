@@ -179,6 +179,7 @@ fun HomeScreen(
     val sleepDebt by habitViewModel.sleepDebt.collectAsState()
     /** Spec §6.6: off hides every score ring and streak on this screen, raw data stays. */
     val showScores by viewModel.showStreaksScores.collectAsState()
+    val showHomeThisWeek by viewModel.showHomeThisWeek.collectAsState()
     val showHomeWeeklyRhythm by viewModel.showHomeWeeklyRhythm.collectAsState()
     val showHomeSleepDebt by viewModel.showHomeSleepDebt.collectAsState()
     val showHomeWindDown by viewModel.showHomeWindDown.collectAsState()
@@ -274,11 +275,12 @@ fun HomeScreen(
 
     // 7-day rollup for the rings, the same math the History header uses, so the numbers agree.
     val sessionIdsWithEpochs by viewModel.sessionIdsWithEpochs.collectAsState()
-    val weekSummary = remember(recentSessions, sessionIdsWithEpochs) {
-        val cutoff = System.currentTimeMillis() - 7 * 24 * 60 * 60 * 1000L
+    val weekSummary = remember(recentSessions, sessionIdsWithEpochs, currentDateKey, restModeSince) {
         summarizeSessions(
-            sessions = recentSessions.filter { it.startTimeMillis >= cutoff },
-            sessionIdsWithEpochs = sessionIdsWithEpochs
+            sessions = recentSessions,
+            excludeSinceMillis = restModeSince,
+            sessionIdsWithEpochs = sessionIdsWithEpochs,
+            wakeWindow = currentDateKey.minusDays(6)..currentDateKey
         )
     }
 
@@ -916,7 +918,7 @@ fun HomeScreen(
         }
 
         // This week, per-stat rings so each stat's current state reads at a glance.
-        weekSummary?.let { summary ->
+        weekSummary.takeIf { showHomeThisWeek }?.let { summary ->
             Spacer(modifier = Modifier.height(16.dp))
             SleepCard(title = stringResource(R.string.tracking_home_this_week)) {
                 Row(
@@ -962,9 +964,12 @@ fun HomeScreen(
 
         // Spec §5 Weekly Rhythm card: 7 tappable day bars plus the x/7 ring,
         // the widget-level expression of the Consistency Streak (showing up only).
-        // A night is filed under the day you woke up (issue #143), main sleep only, the
-        // longest one when a day holds several. See SleepDay.kt for the rule.
-        val rhythmDays = remember(recentSessions) { weeklyRhythm(recentSessions) }
+        // A night is filed under the day you woke up (issue #143), primary nights
+        // (MAIN_SLEEP, DIARY, SHIFT) only, the longest one when a day holds several.
+        // See SleepDay.kt for the rule.
+        val rhythmDays = remember(recentSessions, currentDateKey, restModeSince) {
+            weeklyRhythm(recentSessions, excludeSinceMillis = restModeSince)
+        }
         if (showHomeWeeklyRhythm && rhythmDays.any { it.second != null }) {
             Spacer(modifier = Modifier.height(16.dp))
             WeeklyRhythmCard(
@@ -1503,6 +1508,17 @@ private fun baselinePendingLabel(count: Int): String {
     return stringResource(res, count)
 }
 
+/**
+ * True when a rhythm bar may wear the sensor score color. Diary nights carry a
+ * synthetic self-reported sub-score and unscored rows carry 0, so both stay in the
+ * neutral primary color instead of impersonating a measured score.
+ */
+internal fun rhythmBarUsesScoreColor(session: SleepSession, showScores: Boolean): Boolean =
+    showScores &&
+        session.sessionType != dev.vic41148.somn.core.domain.model.SessionType.DIARY &&
+        session.sessionType.isOvernightScored() &&
+        session.sleepScore > 0
+
 @Composable
 private fun WeeklyRhythmCard(
     days: List<Pair<java.time.LocalDate, SleepSession?>>,
@@ -1565,7 +1581,8 @@ private fun WeeklyRhythmCard(
                                         when {
                                             session == null ->
                                                 MaterialTheme.colorScheme.surfaceVariant
-                                            showScores -> scoreColor(session.sleepScore)
+                                            rhythmBarUsesScoreColor(session, showScores) ->
+                                                scoreColor(session.sleepScore)
                                             else -> MaterialTheme.colorScheme.primary
                                         }
                                     )
@@ -1578,6 +1595,8 @@ private fun WeeklyRhythmCard(
                                 locale
                             ),
                             style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (day == days.last().first) FontWeight.SemiBold
+                            else FontWeight.Normal,
                             color = if (session != null) MaterialTheme.colorScheme.onSurface
                             else MaterialTheme.colorScheme.onSurfaceVariant
                         )

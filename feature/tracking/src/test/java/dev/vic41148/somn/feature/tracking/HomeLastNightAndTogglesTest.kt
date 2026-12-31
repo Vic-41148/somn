@@ -290,6 +290,7 @@ class HomeLastNightAndTogglesTest {
     fun `home card visibility flows mirror preference updates`() = runBlocking {
         val vm = newViewModel()
         val jobs = listOf(
+            launch { vm.showHomeThisWeek.collect {} },
             launch { vm.showHomeWeeklyRhythm.collect {} },
             launch { vm.showHomeSleepDebt.collect {} },
             launch { vm.showHomeWindDown.collect {} },
@@ -297,6 +298,7 @@ class HomeLastNightAndTogglesTest {
             launch { vm.showHomeDiary.collect {} }
         )
 
+        preferences.updateShowHomeThisWeek(false)
         preferences.updateShowHomeWeeklyRhythm(false)
         preferences.updateShowHomeSmartAlarm(false)
         preferences.updateShowHomeDiary(false)
@@ -305,11 +307,56 @@ class HomeLastNightAndTogglesTest {
             delay(20)
         }
 
+        assertThat(vm.showHomeThisWeek.first()).isFalse()
         assertThat(vm.showHomeWeeklyRhythm.first()).isFalse()
         assertThat(vm.showHomeSleepDebt.first()).isTrue()
         assertThat(vm.showHomeWindDown.first()).isTrue()
         assertThat(vm.showHomeSmartAlarm.first()).isFalse()
         assertThat(vm.showHomeDiary.first()).isFalse()
         jobs.forEach { it.cancel() }
+    }
+
+    @Test
+    fun `rhythm bars wear score color only for scored sensor nights`() {
+        fun session(type: SessionType, score: Int) = dev.vic41148.somn.core.domain.model.SleepSession(
+            startTimeMillis = 1_767_841_200_000L,
+            endTimeMillis = 1_767_841_200_000L + 420 * 60_000L,
+            sleepDurationMinutes = 420,
+            sleepScore = score,
+            isCompleted = true,
+            sessionType = type
+        )
+
+        assertThat(
+            dev.vic41148.somn.feature.tracking.ui.rhythmBarUsesScoreColor(
+                session(SessionType.MAIN_SLEEP, 85), showScores = true
+            )
+        ).isTrue()
+        assertThat(
+            dev.vic41148.somn.feature.tracking.ui.rhythmBarUsesScoreColor(
+                session(SessionType.SHIFT, 85), showScores = true
+            )
+        ).isTrue()
+        // Diary scores are synthetic and 0 means unscored: neutral color either way.
+        assertThat(
+            dev.vic41148.somn.feature.tracking.ui.rhythmBarUsesScoreColor(
+                session(SessionType.DIARY, 85), showScores = true
+            )
+        ).isFalse()
+        assertThat(
+            dev.vic41148.somn.feature.tracking.ui.rhythmBarUsesScoreColor(
+                session(SessionType.MAIN_SLEEP, 0), showScores = true
+            )
+        ).isFalse()
+        assertThat(
+            dev.vic41148.somn.feature.tracking.ui.rhythmBarUsesScoreColor(
+                session(SessionType.NAP, 85), showScores = true
+            )
+        ).isFalse()
+        assertThat(
+            dev.vic41148.somn.feature.tracking.ui.rhythmBarUsesScoreColor(
+                session(SessionType.MAIN_SLEEP, 85), showScores = false
+            )
+        ).isFalse()
     }
 }

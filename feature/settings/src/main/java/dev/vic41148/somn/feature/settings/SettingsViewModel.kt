@@ -331,6 +331,9 @@ class SettingsViewModel @Inject constructor(
         collectInto(preferencesRepository.showReadinessCard) { state, enabled ->
             state.copy(showReadinessCard = enabled)
         }
+        collectInto(preferencesRepository.showHomeThisWeek) { state, enabled ->
+            state.copy(showHomeThisWeek = enabled)
+        }
         collectInto(preferencesRepository.showHomeWeeklyRhythm) { state, enabled ->
             state.copy(showHomeWeeklyRhythm = enabled)
         }
@@ -463,6 +466,7 @@ class SettingsViewModel @Inject constructor(
         /** R1: whether the Morning Ready verdict + Today outlook cards show on Home. */
         val showReadinessCard: Boolean = true,
         /** Home card visibility toggles (#210), all shown by default. */
+        val showHomeThisWeek: Boolean = true,
         val showHomeWeeklyRhythm: Boolean = true,
         val showHomeSleepDebt: Boolean = true,
         val showHomeWindDown: Boolean = true,
@@ -774,6 +778,10 @@ class SettingsViewModel @Inject constructor(
 
     fun updateShowReadinessCard(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.updateShowReadinessCard(enabled) }
+    }
+
+    fun updateShowHomeThisWeek(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateShowHomeThisWeek(enabled) }
     }
 
     fun updateShowHomeWeeklyRhythm(enabled: Boolean) {

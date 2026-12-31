@@ -148,6 +148,8 @@ class SleepTrackingViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
     /** Toggleable Home cards (#210), all enabled by default. */
+    val showHomeThisWeek: StateFlow<Boolean> = preferencesRepository.showHomeThisWeek
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     val showHomeWeeklyRhythm: StateFlow<Boolean> = preferencesRepository.showHomeWeeklyRhythm
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     val showHomeSleepDebt: StateFlow<Boolean> = preferencesRepository.showHomeSleepDebt

@@ -23,6 +23,7 @@ import dev.vic41148.somn.core.domain.usecase.spentDatesToCsv
 import dev.vic41148.somn.core.domain.usecase.summarizeSessions
 import dev.vic41148.somn.core.domain.usecase.toGraceMonthKey
 import dev.vic41148.somn.core.domain.usecase.weeklyConsistency
+import dev.vic41148.somn.core.domain.usecase.wakeDay
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -90,13 +91,17 @@ class AnalyticsViewModel @Inject constructor(
         _rangeDays.value = days
     }
 
-    /** Sessions inside the selected range, newest first, drives both the header stats and the list. */
-    val rangedSessions: StateFlow<List<SleepSession>> = combine(sessions, rangeDays) { list, days ->
-        if (days == null) list
-        else {
-            val cutoff = System.currentTimeMillis() - days * 24 * 60 * 60 * 1000L
-            list.filter { it.startTimeMillis >= cutoff }
-        }
+    /** Calendar day key for ranged windows; refreshed by the init ticker so ranges roll over at midnight. */
+    private val currentDay = MutableStateFlow(java.time.LocalDate.now())
+
+    /** Personal sleep target in minutes (profile goal, 8h fallback), the History Sleep-ring denominator. */
+    val targetSleepMinutes: StateFlow<Int> = userProfileRepository.observeProfile()
+        .map { targetSleepMinutesForHours(it?.targetSleepHours) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 480)
+
+    /** Sessions inside the selected wake-day range, newest first, drives both the header stats and the list. */
+    val rangedSessions: StateFlow<List<SleepSession>> = combine(sessions, rangeDays, currentDay) { list, days, day ->
+        filterSessionsByWakeWindow(list, days, day, java.time.ZoneId.systemDefault())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** User clock-format preference, resolved at the UI layer via resolve24h. */
@@ -220,6 +225,13 @@ class AnalyticsViewModel @Inject constructor(
     )
 
     init {
+        viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(60_000L)
+                val now = java.time.LocalDate.now()
+                if (currentDay.value != now) currentDay.value = now
+            }
+        }
         viewModelScope.launch {
             ledger.collect { entry ->
                 if (entry != null && entry.result.newlySpent.isNotEmpty()) {
@@ -606,4 +618,25 @@ class AnalyticsViewModel @Inject constructor(
         _exportStatus.value = null
         _csvExport.value = null
     }
+}
+
+/** Profile sleep target in minutes, 8h fallback when no profile/target is stored. */
+internal fun targetSleepMinutesForHours(targetSleepHours: Float?): Int =
+    ((targetSleepHours ?: 8.0f) * 60).toInt()
+
+/**
+ * Sessions whose wake day falls inside the last [days] calendar days ending
+ * [today] (null [days] = all history), the canonical window shared with Home
+ * "This Week" and Reports. A night starting the evening before [today] minus
+ * days-1 and waking on that first day is inside; future wake days are not.
+ */
+internal fun filterSessionsByWakeWindow(
+    sessions: List<SleepSession>,
+    days: Int?,
+    today: java.time.LocalDate,
+    zone: java.time.ZoneId
+): List<SleepSession> {
+    if (days == null) return sessions
+    val window = today.minusDays(days - 1L)..today
+    return sessions.filter { it.wakeDay(zone) in window }
 }

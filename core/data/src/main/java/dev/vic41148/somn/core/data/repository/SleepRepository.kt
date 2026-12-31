@@ -303,7 +303,7 @@ class SleepRepository @Inject constructor(
         return sessionDao.getAllCompletedSessions().map { it.toDomain() }
     }
 
-    /** SESS-04: main-sleep-only variant for consistency/streak/circadian aggregates, excludes naps/commute/shift. */
+    /** SESS-04: primary-night variant (MAIN_SLEEP/DIARY/SHIFT) for consistency/streak/circadian aggregates, excludes naps/commute. */
     suspend fun getRecentMainSleepSessions(limit: Int): List<SleepSession> {
         return sessionDao.getRecentMainSleepSessions(limit).map { it.toDomain() }
     }
@@ -312,12 +312,12 @@ class SleepRepository @Inject constructor(
         return sessionDao.getSessionsSince(fromMillis).map { it.toDomain() }
     }
 
-    /** SESS-04: main-sleep-only variant for consistency/streak/circadian aggregates, excludes naps/commute/shift. */
+    /** SESS-04: primary-night variant (MAIN_SLEEP/DIARY/SHIFT) for consistency/streak/circadian aggregates, excludes naps/commute. */
     suspend fun getMainSleepSessionsSince(fromMillis: Long): List<SleepSession> {
         return sessionDao.getMainSleepSessionsSince(fromMillis).map { it.toDomain() }
     }
 
-    /** SESS-04: main-sleep-only variant for consistency/streak/circadian aggregates, excludes naps/commute/shift. */
+    /** SESS-04: primary-night variant (MAIN_SLEEP/DIARY/SHIFT) for consistency/streak/circadian aggregates, excludes naps/commute. */
     fun observeMainSleepSessions(): Flow<List<SleepSession>> {
         return sessionDao.observeMainSleepSessions().map { list -> list.map { it.toDomain() } }
     }

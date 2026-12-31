@@ -29,7 +29,7 @@ class WeeklyReportGenerator @AssistedInject constructor(
     override suspend fun doWork(): Result {
         return try {
             val sevenDaysAgoMillis = System.currentTimeMillis() - (7 * 24 * 60 * 60 * 1000L)
-            // SESS-04: naps/commute/shift sessions would dilute the nightly score/duration/efficiency averages.
+            // SESS-04: naps/commute sessions would dilute the nightly score/duration/efficiency averages; SHIFT counts as a primary night.
             val sessions = sleepRepository.getMainSleepSessionsSince(sevenDaysAgoMillis)
 
             if (sessions.isEmpty()) {

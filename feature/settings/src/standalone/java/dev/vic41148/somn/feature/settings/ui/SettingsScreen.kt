@@ -999,6 +999,11 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     SettingToggle(
+                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.home_card_this_week),
+                        checked = settings.showHomeThisWeek,
+                        onCheckedChange = { viewModel.updateShowHomeThisWeek(it) }
+                    )
+                    SettingToggle(
                         title = stringResource(dev.vic41148.somn.feature.settings.R.string.home_card_weekly_rhythm),
                         checked = settings.showHomeWeeklyRhythm,
                         onCheckedChange = { viewModel.updateShowHomeWeeklyRhythm(it) }
