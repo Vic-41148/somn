@@ -11,6 +11,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,6 +46,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -165,6 +169,10 @@ class AudioClipPlayer(
     private var loadJob: Job? = null
     @Volatile
     private var released = false
+    @Volatile
+    private var seeking = false
+    internal val isSeekingForTest: Boolean
+        get() = seeking
     /**
      * Monotonic token identifying the current load. The load coroutine finishes
      * as soon as `prepareAsync()` returns, so its `isActive` is already false when
@@ -178,6 +186,7 @@ class AudioClipPlayer(
         if (released) return
         if ((state as? ClipPlayback.Loading)?.eventId == event.id) return
         val generation = ++playbackGeneration
+        seeking = false
         loadJob?.cancel()
         loadJob = scope.launch {
             stopInternal()
@@ -204,6 +213,11 @@ class AudioClipPlayer(
                 }
                 tempFile = resolvedTemp
                 mediaPlayer.reset()
+                mediaPlayer.setOnSeekCompleteListener {
+                    if (!released && generation == playbackGeneration) {
+                        seeking = false
+                    }
+                }
                 mediaPlayer.setOnCompletionListener {
                     // Stale callback from a superseded/stopped load: never advance
                     // the queue or touch state for a clip that is no longer current.
@@ -212,12 +226,15 @@ class AudioClipPlayer(
                     if (current !is ClipPlayback.Active || current.eventId != event.id) {
                         return@setOnCompletionListener
                     }
+                    seeking = false
                     val next = queue.getOrNull(currentIndex + 1)
-                    clearTemp()
                     if (clipCompletionAction(autoAdvanceOnCompletion, next != null) == ClipCompletionAction.ADVANCE && next != null) {
+                        clearTemp()
                         play(next)
                     } else {
-                        state = ClipPlayback.Idle
+                        // Keep the docked player visible and ready to replay instead of
+                        // collapsing to Idle (which snapped the page layout upward on 1s clips).
+                        state = current.copy(paused = true, positionMs = 0)
                     }
                 }
                 mediaPlayer.setOnErrorListener { _, what, extra ->
@@ -242,6 +259,7 @@ class AudioClipPlayer(
                     if ((state as? ClipPlayback.Loading)?.eventId != event.id) {
                         return@setOnPreparedListener
                     }
+                    seeking = false
                     applySpeed()
                     it.start()
                     state = ClipPlayback.Active(
@@ -275,11 +293,18 @@ class AudioClipPlayer(
         when (val current = state) {
             is ClipPlayback.Active if current.eventId == event.id -> {
                 if (current.paused) {
+                    if (current.positionMs == 0) {
+                        runCatching { mediaPlayer.seekTo(0) }
+                    }
+                    applySpeed()
                     mediaPlayer.start()
                     state = current.copy(paused = false)
                 } else {
                     mediaPlayer.pause()
-                    state = current.copy(paused = true, positionMs = mediaPlayer.currentPosition)
+                    val pos = runCatching { mediaPlayer.currentPosition }
+                        .getOrDefault(current.positionMs)
+                        .coerceIn(0, current.durationMs)
+                    state = current.copy(paused = true, positionMs = pos)
                 }
             }
             else -> play(event)
@@ -288,6 +313,7 @@ class AudioClipPlayer(
 
     fun stop() {
         playbackGeneration++
+        seeking = false
         loadJob?.cancel()
         loadJob = null
         stopInternal()
@@ -317,8 +343,11 @@ class AudioClipPlayer(
     fun seekTo(ms: Int) {
         val current = state
         if (current is ClipPlayback.Active) {
-            runCatching { mediaPlayer.seekTo(ms) }
-            state = current.copy(positionMs = ms.coerceIn(0, current.durationMs))
+            val clamped = ms.coerceIn(0, current.durationMs)
+            seeking = true
+            runCatching { mediaPlayer.seekTo(clamped) }
+                .onFailure { seeking = false }
+            state = current.copy(positionMs = clamped)
         }
     }
 
@@ -331,9 +360,9 @@ class AudioClipPlayer(
     /** Polls progress while playing. Called from a LaunchedEffect loop. */
     fun refresh() {
         val current = state
-        if (current is ClipPlayback.Active && !current.paused) {
+        if (current is ClipPlayback.Active && !current.paused && !seeking) {
             state = try {
-                current.copy(positionMs = mediaPlayer.currentPosition)
+                current.copy(positionMs = mediaPlayer.currentPosition.coerceIn(0, current.durationMs))
             } catch (_: IllegalStateException) {
                 ClipPlayback.Idle
             }
@@ -342,6 +371,7 @@ class AudioClipPlayer(
 
     fun release() {
         playbackGeneration++
+        seeking = false
         released = true
         loadJob?.cancel()
         loadJob = null
@@ -356,6 +386,7 @@ class AudioClipPlayer(
     }
 
     private fun stopInternal() {
+        seeking = false
         runCatching {
             if (mediaPlayer.isPlaying) mediaPlayer.stop()
         }
@@ -466,8 +497,9 @@ private fun NowPlayingCard(
                 var scrubValue by remember(event.id) {
                     mutableFloatStateOf(playback.positionMs.toFloat())
                 }
+                val maxRange = playback.durationMs.coerceAtLeast(1).toFloat()
                 Slider(
-                    value = if (scrubbing) scrubValue else playback.positionMs.toFloat(),
+                    value = (if (scrubbing) scrubValue else playback.positionMs.toFloat()).coerceIn(0f, maxRange),
                     onValueChange = {
                         scrubbing = true
                         scrubValue = it
@@ -476,7 +508,7 @@ private fun NowPlayingCard(
                         player.seekTo(scrubValue.toInt())
                         scrubbing = false
                     },
-                    valueRange = 0f..playback.durationMs.coerceAtLeast(1).toFloat(),
+                    valueRange = 0f..maxRange,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(
@@ -530,8 +562,67 @@ private fun NowPlayingCard(
 }
 
 /**
- * Recordings section: a now-playing deck for the current clip over the full
- * clip list. Tapping a row loads it into the deck and plays.
+ * Bottom-docked now-playing deck for [SessionDetailScreen]'s Scaffold `bottomBar`.
+ * Keeping the deck outside the scrolling column avoids layout/scroll snapping when
+ * short clips start, load, or finish, while polling at 50 ms (~20 fps) for smooth
+ * slider motion even on 1-3 s clips.
+ */
+@Composable
+fun AudioNowPlayingDeck(
+    events: List<AudioEvent>,
+    player: AudioClipPlayer,
+    formatTime: (Long) -> String,
+    modifier: Modifier = Modifier
+) {
+    player.queue = events
+    val playback = player.state
+    if (playback is ClipPlayback.Active && !playback.paused) {
+        LaunchedEffect(playback.eventId, playback.paused) {
+            while (true) {
+                delay(50)
+                player.refresh()
+            }
+        }
+    }
+    val nowPlayingId = when (playback) {
+        is ClipPlayback.Active -> playback.eventId
+        is ClipPlayback.Loading -> playback.eventId
+        is ClipPlayback.Failed -> playback.eventId
+        ClipPlayback.Idle -> null
+    }
+    val activeEvent = events.find { it.id == nowPlayingId }
+    var lastEvent by remember { mutableStateOf<AudioEvent?>(null) }
+    if (activeEvent != null) {
+        lastEvent = activeEvent
+    }
+    AnimatedVisibility(
+        visible = activeEvent != null,
+        enter = slideInVertically { it } + fadeIn(animationSpec = tween(durationMillis = 150)),
+        exit = slideOutVertically { it } + fadeOut(animationSpec = tween(durationMillis = 150)),
+        modifier = modifier
+    ) {
+        lastEvent?.let { event ->
+            Surface(
+                tonalElevation = 3.dp,
+                shadowElevation = 8.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                NowPlayingCard(
+                    player = player,
+                    event = event,
+                    formatTime = formatTime,
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Recordings section: collapsible clip list. Playback controls live in
+ * [AudioNowPlayingDeck] so toggling play/stop never shifts the scroll position.
  */
 @Composable
 fun AudioRecordingsCard(
@@ -555,34 +646,17 @@ fun AudioRecordingsCard(
         visibleCount = recordingsVisibleCountForSelection(visibleCount, events, selectedEventId)
     }
 
-    if (playback is ClipPlayback.Active && !playback.paused) {
-        LaunchedEffect(playback.eventId) {
-            while (true) {
-                delay(250)
-                player.refresh()
-            }
-        }
-    }
-
     val nowPlayingId = when (playback) {
         is ClipPlayback.Active -> playback.eventId
         is ClipPlayback.Loading -> playback.eventId
         is ClipPlayback.Failed -> playback.eventId
         ClipPlayback.Idle -> null
     }
-    events.find { it.id == nowPlayingId }?.let { event ->
-        NowPlayingCard(
-            player = player,
-            event = event,
-            formatTime = formatTime,
-            modifier = modifier
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-    }
 
     SleepCard(
         title = stringResource(R.string.recordings_count, events.size),
         modifier = modifier,
+        onHeaderClick = { listExpanded = !listExpanded },
         action = {
             IconButton(onClick = { listExpanded = !listExpanded }) {
                 Icon(

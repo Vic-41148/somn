@@ -245,6 +245,9 @@ fun SessionDetailScreen(
         if (eventFilter == null) audioEvents
         else audioEvents.filter { it.type == eventFilter }
     }
+    val clipEvents = remember(visibleEvents) {
+        visibleEvents.filter { it.clipPath != null }
+    }
     val clipPlayer = rememberAudioClipPlayer { path ->
         withContext(Dispatchers.IO) { viewModel.playableClip(path) }
     }
@@ -321,6 +324,15 @@ fun SessionDetailScreen(
                     }
                 }
             )
+        },
+        bottomBar = {
+            if (clipEvents.isNotEmpty()) {
+                AudioNowPlayingDeck(
+                    events = clipEvents,
+                    player = clipPlayer,
+                    formatTime = { millis -> timeFormat.format(Date(millis)) }
+                )
+            }
         }
     ) { padding ->
         Column(
@@ -619,7 +631,6 @@ fun SessionDetailScreen(
             }
 
             // Recordings: every event that kept a clip, with one shared player.
-            val clipEvents = visibleEvents.filter { it.clipPath != null }
             if (clipEvents.isNotEmpty()) {
                 AudioRecordingsCard(
                     events = clipEvents,
