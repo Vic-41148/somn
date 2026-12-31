@@ -24,3 +24,17 @@ data class AudioEvent(
     /** v16 (4.4): true when excluded from stats (awake/external audio/device noise); row is retained. */
     val excludedFromStats: Boolean = false
 )
+
+/**
+ * True when an audio event represents a notable sleep sound worth counting in user-facing
+ * summaries ("Sounds heard (N)" / "Sounds" chip): excludes rows marked [AudioEvent.excludedFromStats]
+ * as well as background/mechanical types (AMBIENT, DEVICE_NOISE, MOVEMENT).
+ */
+fun AudioEvent.isNotableSound(): Boolean =
+    !excludedFromStats &&
+        type != AudioEventType.AMBIENT &&
+        type != AudioEventType.DEVICE_NOISE &&
+        type != AudioEventType.MOVEMENT
+
+/** Count of notable sleep sounds across this list (excludes ambient, device noise, movement, and excluded rows). */
+fun List<AudioEvent>.notableSoundsCount(): Int = count { it.isNotableSound() }

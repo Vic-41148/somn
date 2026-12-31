@@ -15,7 +15,9 @@ import dev.vic41148.somn.core.domain.model.SleepScore
 import dev.vic41148.somn.core.domain.model.SleepSession
 import dev.vic41148.somn.core.domain.model.SleepStage
 import dev.vic41148.somn.core.domain.model.AudioEvent
+import dev.vic41148.somn.core.domain.model.PhonePlacement
 import dev.vic41148.somn.core.domain.model.TrackingMode
+import dev.vic41148.somn.core.domain.model.notableSoundsCount
 import dev.vic41148.somn.core.domain.usecase.ActivityDeviation
 import dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase
 import dev.vic41148.somn.core.domain.usecase.ClassifySleepStageUseCase
@@ -83,6 +85,8 @@ class SleepTrackingViewModel @Inject constructor(
     val lowMovementSignalSessionId = SleepTrackingService.lowMovementSignalSessionId
     val trackingMode: StateFlow<TrackingMode> = preferencesRepository.trackingMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TrackingMode.ACCELEROMETER)
+    val phonePlacement: StateFlow<PhonePlacement> = preferencesRepository.phonePlacement
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PhonePlacement.MATTRESS)
 
     /** 4.12 F14: personal sleep target in minutes (profile goal, 8h fallback). */
     val targetSleepMinutes: StateFlow<Int> = userProfileRepository.observeProfile()
@@ -168,7 +172,7 @@ class SleepTrackingViewModel @Inject constructor(
         .map { it?.id }
         .distinctUntilChanged()
         .flatMapLatest { id ->
-            if (id == null) flowOf(0) else sleepRepository.observeAudioEvents(id).map { it.size }
+            if (id == null) flowOf(0) else sleepRepository.observeAudioEvents(id).map { it.notableSoundsCount() }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 

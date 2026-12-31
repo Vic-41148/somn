@@ -17,8 +17,16 @@ import dev.vic41148.somn.app.MainActivity
 import dev.vic41148.somn.app.R
 import dev.vic41148.somn.core.data.database.dao.SleepEpochDao
 import dev.vic41148.somn.core.data.database.dao.SleepSessionDao
+import dev.vic41148.somn.core.data.database.entity.SleepEpochEntity
 import dev.vic41148.somn.core.data.database.entity.SleepSessionEntity
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
+import dev.vic41148.somn.core.domain.model.PhonePlacement
+import dev.vic41148.somn.core.domain.model.SleepEpoch
+import dev.vic41148.somn.core.domain.model.SleepStage
+import dev.vic41148.somn.core.domain.model.TrackingMode
+import dev.vic41148.somn.core.domain.usecase.AdaptiveStageClassifier
+import dev.vic41148.somn.core.domain.usecase.efficiencyNotEstimated
+import dev.vic41148.somn.core.domain.usecase.timestampDerivedSleepDurationMinutes
 import kotlinx.coroutines.flow.first
 import dev.vic41148.somn.feature.tracking.service.SleepTrackingService
 import kotlinx.coroutines.CoroutineScope
@@ -79,16 +87,23 @@ class DailyStatsWidget : AppWidgetProvider() {
                 )
                 val session = entryPoint.sleepSessionDao()
                     .getRecentMainSleepSessions(1).firstOrNull()
-                val hasEpochs = if (session != null) {
-                    runCatching { entryPoint.sleepEpochDao().hasEpochs(session.id) }.getOrDefault(false)
-                } else false
+                val epochEntities = if (session != null) {
+                    runCatching { entryPoint.sleepEpochDao().getBySession(session.id) }.getOrDefault(emptyList())
+                } else emptyList()
+                val epochs = epochEntities.map { it.toDomainEpoch() }
                 // Gamification kill-switch (spec §6.6): hide the numeric score and ring,
                 // raw duration/efficiency/stages stay. Best-effort read like RhythmWidget.
                 val showScores = runCatching {
                     entryPoint.preferencesRepository().showStreaksScores.first()
                 }.getOrDefault(true)
+                val mode = runCatching {
+                    entryPoint.preferencesRepository().trackingMode.first()
+                }.getOrDefault(TrackingMode.ACCELEROMETER)
+                val placement = runCatching {
+                    entryPoint.preferencesRepository().phonePlacement.first()
+                }.getOrDefault(PhonePlacement.MATTRESS)
 
-                val state = buildDailyWidgetState(session, hasEpochs, showScores)
+                val state = buildDailyWidgetState(session, epochs, showScores, mode, placement)
                 applyDailyWidgetState(context, localized, views, state)
             } catch (e: Exception) {
                 applyDailyWidgetState(context, localized, views, DailyWidgetState.Empty)
@@ -136,10 +151,15 @@ internal fun buildDailyWidgetState(
     if (session == null) return DailyWidgetState.Empty
     val stagesEstimated = (session.deepSleepPercent + session.lightSleepPercent + session.remSleepPercent) > 0f
     val efficiencyEstimated = !(hasEpochs && !stagesEstimated)
+    val cappedDuration = if (session.timeInBedMinutes > 0) {
+        session.sleepDurationMinutes.coerceIn(0, session.timeInBedMinutes)
+    } else {
+        session.sleepDurationMinutes.coerceAtLeast(0)
+    }
     return DailyWidgetState.Content(
         sleepScore = session.sleepScore,
         showScores = showScores,
-        durationMinutes = session.sleepDurationMinutes,
+        durationMinutes = cappedDuration,
         efficiencyPercent = session.sleepEfficiency.toInt(),
         efficiencyEstimated = efficiencyEstimated,
         stagesEstimated = stagesEstimated,
@@ -148,6 +168,51 @@ internal fun buildDailyWidgetState(
         remPercent = session.remSleepPercent
     )
 }
+
+internal fun buildDailyWidgetState(
+    session: SleepSessionEntity?,
+    epochs: List<SleepEpoch>,
+    showScores: Boolean,
+    mode: TrackingMode = TrackingMode.ACCELEROMETER,
+    placement: PhonePlacement = PhonePlacement.MATTRESS
+): DailyWidgetState {
+    if (session == null) return DailyWidgetState.Empty
+    val hasStageSums = (session.deepSleepPercent + session.lightSleepPercent + session.remSleepPercent) > 0f
+    val stagesEstimated = hasStageSums && !AdaptiveStageClassifier.stagesNotEstimated(epochs, mode, placement)
+    val efficiencyEstimated = !efficiencyNotEstimated(epochs, mode, placement) &&
+        !(epochs.isNotEmpty() && !stagesEstimated)
+    val durationMinutes = if (epochs.isNotEmpty()) {
+        timestampDerivedSleepDurationMinutes(epochs, session.startTimeMillis, session.endTimeMillis)
+    } else if (session.timeInBedMinutes > 0) {
+        session.sleepDurationMinutes.coerceIn(0, session.timeInBedMinutes)
+    } else {
+        session.sleepDurationMinutes.coerceAtLeast(0)
+    }
+    return DailyWidgetState.Content(
+        sleepScore = session.sleepScore,
+        showScores = showScores,
+        durationMinutes = durationMinutes,
+        efficiencyPercent = session.sleepEfficiency.toInt(),
+        efficiencyEstimated = efficiencyEstimated,
+        stagesEstimated = stagesEstimated,
+        deepPercent = session.deepSleepPercent,
+        lightPercent = session.lightSleepPercent,
+        remPercent = session.remSleepPercent
+    )
+}
+
+private fun SleepEpochEntity.toDomainEpoch(): SleepEpoch = SleepEpoch(
+    id = id,
+    sessionId = sessionId,
+    timestampMillis = timestampMillis,
+    stage = runCatching { SleepStage.valueOf(stage) }.getOrDefault(SleepStage.UNKNOWN),
+    movementMagnitude = movementMagnitude,
+    movementVariability = movementVariability,
+    vecRms = vecRms,
+    deltaThetaMaxDeg = deltaThetaMaxDeg,
+    audioMarginDb = audioMarginDb,
+    featureVersion = featureVersion
+)
 
 internal fun applyDailyWidgetState(
     context: Context,

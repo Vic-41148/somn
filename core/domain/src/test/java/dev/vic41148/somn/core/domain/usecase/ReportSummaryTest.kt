@@ -100,7 +100,7 @@ class ReportSummaryTest {
 
     @Test
     fun `single gap in summary is forgiven by grace`() {
-        val today = LocalDate.now()
+        val today = LocalDate.of(2026, 6, 15)
         val sessions = listOf(
             sessionOn(today.minusDays(3)),
             sessionOn(today.minusDays(1)),

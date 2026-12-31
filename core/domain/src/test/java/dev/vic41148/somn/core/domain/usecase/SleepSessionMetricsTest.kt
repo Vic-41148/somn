@@ -346,21 +346,41 @@ class SleepSessionMetricsTest {
     fun midNightLiftAndNormalFinalAwakeEpochStillCountAsWakeEvents() {
         val midNightLift = listOf(
             SleepEpoch(sessionId = 1L, timestampMillis = startMs, stage = SleepStage.LIGHT, movementMagnitude = 0.02f, movementVariability = 0.01f, vecRms = 0.01f, featureVersion = 2),
-            SleepEpoch(sessionId = 1L, timestampMillis = startMs + EPOCH_DURATION_MS, stage = SleepStage.AWAKE, movementMagnitude = 1.66f, movementVariability = 1.0f, vecRms = null, deltaThetaMaxDeg = null, featureVersion = null),
-            SleepEpoch(sessionId = 1L, timestampMillis = startMs + 2 * EPOCH_DURATION_MS, stage = SleepStage.LIGHT, movementMagnitude = 0.02f, movementVariability = 0.01f, vecRms = 0.01f, featureVersion = 2)
+            SleepEpoch(sessionId = 1L, timestampMillis = startMs + 3 * EPOCH_DURATION_MS, stage = SleepStage.AWAKE, movementMagnitude = 1.66f, movementVariability = 1.0f, vecRms = null, deltaThetaMaxDeg = null, featureVersion = null),
+            SleepEpoch(sessionId = 1L, timestampMillis = startMs + 4 * EPOCH_DURATION_MS, stage = SleepStage.LIGHT, movementMagnitude = 0.02f, movementVariability = 0.01f, vecRms = 0.01f, featureVersion = 2)
         )
         assertEquals(
             1,
-            summarizeEpochsIntoSession(baseSession(), midNightLift, startMs + 3 * EPOCH_DURATION_MS).wakeEvents
+            summarizeEpochsIntoSession(baseSession(), midNightLift, startMs + 5 * EPOCH_DURATION_MS).wakeEvents
         )
 
         val normalFinalAwake = listOf(
             SleepEpoch(sessionId = 1L, timestampMillis = startMs, stage = SleepStage.LIGHT, movementMagnitude = 0.02f, movementVariability = 0.01f, vecRms = 0.01f, featureVersion = 2),
-            SleepEpoch(sessionId = 1L, timestampMillis = startMs + EPOCH_DURATION_MS, stage = SleepStage.AWAKE, movementMagnitude = 0.25f, movementVariability = 0.12f, vecRms = 0.20f, featureVersion = 2)
+            SleepEpoch(sessionId = 1L, timestampMillis = startMs + 3 * EPOCH_DURATION_MS, stage = SleepStage.AWAKE, movementMagnitude = 0.25f, movementVariability = 0.12f, vecRms = 0.20f, featureVersion = 2),
+            SleepEpoch(sessionId = 1L, timestampMillis = startMs + 4 * EPOCH_DURATION_MS, stage = SleepStage.AWAKE, movementMagnitude = 0.25f, movementVariability = 0.12f, vecRms = 0.20f, featureVersion = 2)
         )
+        // Wake run starting > 90 s before stop still counts as 1 wake event.
         assertEquals(
             1,
-            summarizeEpochsIntoSession(baseSession(), normalFinalAwake, startMs + EPOCH_DURATION_MS + 5_000L).wakeEvents
+            summarizeEpochsIntoSession(baseSession(), normalFinalAwake, startMs + 7 * EPOCH_DURATION_MS).wakeEvents
+        )
+    }
+
+    @Test
+    fun edgePlacementAndTrailingPickupAwakeRunsAreExcludedFromWakeEvents() {
+        val epochs = listOf(
+            SleepEpoch(sessionId = 1L, timestampMillis = startMs, stage = SleepStage.LIGHT, movementMagnitude = 0.02f, movementVariability = 0.01f, vecRms = 0.01f, featureVersion = 2),
+            // Put-down handling inside initial 60 s placement window.
+            SleepEpoch(sessionId = 1L, timestampMillis = startMs + EPOCH_DURATION_MS, stage = SleepStage.AWAKE, movementMagnitude = 0.22f, movementVariability = 0.10f, vecRms = 0.18f, featureVersion = 2),
+            SleepEpoch(sessionId = 1L, timestampMillis = startMs + 2 * EPOCH_DURATION_MS, stage = SleepStage.LIGHT, movementMagnitude = 0.02f, movementVariability = 0.01f, vecRms = 0.01f, featureVersion = 2),
+            SleepEpoch(sessionId = 1L, timestampMillis = startMs + 3 * EPOCH_DURATION_MS, stage = SleepStage.LIGHT, movementMagnitude = 0.02f, movementVariability = 0.01f, vecRms = 0.01f, featureVersion = 2),
+            // 2-epoch trailing pickup run starting 60 s before stop (regular vector epochs).
+            SleepEpoch(sessionId = 1L, timestampMillis = startMs + 4 * EPOCH_DURATION_MS, stage = SleepStage.AWAKE, movementMagnitude = 0.25f, movementVariability = 0.12f, vecRms = 0.20f, featureVersion = 2),
+            SleepEpoch(sessionId = 1L, timestampMillis = startMs + 5 * EPOCH_DURATION_MS, stage = SleepStage.AWAKE, movementMagnitude = 0.25f, movementVariability = 0.12f, vecRms = 0.20f, featureVersion = 2)
+        )
+        assertEquals(
+            0,
+            summarizeEpochsIntoSession(baseSession(), epochs, startMs + 6 * EPOCH_DURATION_MS).wakeEvents
         )
     }
 

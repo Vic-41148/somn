@@ -11,6 +11,8 @@ import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import dev.vic41148.somn.app.R
 import dev.vic41148.somn.core.data.database.entity.SleepSessionEntity
+import dev.vic41148.somn.core.domain.model.SleepEpoch
+import dev.vic41148.somn.core.domain.model.SleepStage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -148,5 +150,33 @@ class DailyStatsWidgetHonestyTest {
             }
         }
         assertEquals(0, redPixels)
+    }
+
+    @Test
+    fun preV027FlatAllLightEpochs_hidesStagesAndEfficiencyAndCapsDuration() {
+        val start = 1_767_841_200_000L
+        val flatLightEpochs = (0 until 12).map { i ->
+            SleepEpoch(
+                sessionId = 1L,
+                timestampMillis = start + i * 30_000L,
+                stage = SleepStage.LIGHT,
+                movementMagnitude = 0.0005f,
+                movementVariability = 0.0002f
+            )
+        }
+        val state = buildDailyWidgetState(
+            session = sessionEntity(efficiency = 100f, deep = 0f, light = 100f, rem = 0f).copy(
+                startTimeMillis = start,
+                endTimeMillis = start + 12 * 30_000L,
+                sleepDurationMinutes = 40,
+                timeInBedMinutes = 6
+            ),
+            epochs = flatLightEpochs,
+            showScores = true
+        ) as DailyWidgetState.Content
+
+        assertFalse(state.stagesEstimated)
+        assertFalse(state.efficiencyEstimated)
+        assertEquals(6, state.durationMinutes)
     }
 }

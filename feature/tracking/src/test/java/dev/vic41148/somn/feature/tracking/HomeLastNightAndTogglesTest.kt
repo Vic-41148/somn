@@ -143,6 +143,37 @@ class HomeLastNightAndTogglesTest {
                 intensityDecibels = 58
             )
         )
+        // Non-notable rows must be ignored by lastSessionAudioCount.
+        database.audioEventDao().insert(
+            AudioEventEntity(
+                sessionId = sessionId,
+                timestampMillis = now - 4 * 3600_000L,
+                durationSeconds = 2,
+                type = "AMBIENT",
+                intensityDecibels = 40,
+                excludedFromStats = true
+            )
+        )
+        database.audioEventDao().insert(
+            AudioEventEntity(
+                sessionId = sessionId,
+                timestampMillis = now - 3 * 3600_000L,
+                durationSeconds = 2,
+                type = "COUGH",
+                intensityDecibels = 52,
+                excludedFromStats = true
+            )
+        )
+        database.audioEventDao().insert(
+            AudioEventEntity(
+                sessionId = sessionId,
+                timestampMillis = now - 2 * 3600_000L,
+                durationSeconds = 2,
+                type = "MOVEMENT",
+                intensityDecibels = 45,
+                excludedFromStats = false
+            )
+        )
 
         val vm = newViewModel()
         val epochsSub = launch { vm.lastSessionEpochs.collect {} }

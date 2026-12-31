@@ -323,4 +323,49 @@ class HonestNumbersTest {
         assertThat(clinRowRu).contains("—")
         assertThat(clinRowRu).doesNotContain("100%")
     }
+
+    @Test
+    fun sessionDisplayMetrics_honorsPhonePlacementAndTrackingMode() {
+        val start = 1_767_841_200_000L
+        val session = sessionDaysAgo(id = 42L, daysAgo = 1, efficiency = 90f, deep = 20f, light = 60f, rem = 20f)
+        // IQR = 0.0015f, p75 = 0.0030f: flat under MATTRESS (1.0x), valid under UNDER_PILLOW (0.55x).
+        val epochs = (0 until 20).map { i ->
+            SleepEpoch(
+                sessionId = 42L,
+                timestampMillis = start + i * 30_000L,
+                stage = SleepStage.LIGHT,
+                movementMagnitude = if (i % 2 == 0) 0.0015f else 0.0030f,
+                movementVariability = if (i % 2 == 0) 0.0010f else 0.0020f
+            )
+        }
+
+        val mattress = sessionDisplayMetrics(
+            session = session,
+            epochs = epochs,
+            mode = dev.vic41148.somn.core.domain.model.TrackingMode.ACCELEROMETER,
+            placement = dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS
+        )
+        assertThat(mattress.stagesNotEstimated).isTrue()
+        assertThat(mattress.efficiencyNotEstimated).isTrue()
+        assertThat(mattress.efficiencyText).isEqualTo("—")
+
+        val underPillow = sessionDisplayMetrics(
+            session = session,
+            epochs = epochs,
+            mode = dev.vic41148.somn.core.domain.model.TrackingMode.ACCELEROMETER,
+            placement = dev.vic41148.somn.core.domain.model.PhonePlacement.UNDER_PILLOW
+        )
+        assertThat(underPillow.stagesNotEstimated).isFalse()
+        assertThat(underPillow.efficiencyNotEstimated).isFalse()
+        assertThat(underPillow.efficiencyText).isEqualTo("90%")
+
+        val sonar = sessionDisplayMetrics(
+            session = session,
+            epochs = epochs,
+            mode = dev.vic41148.somn.core.domain.model.TrackingMode.SONAR,
+            placement = dev.vic41148.somn.core.domain.model.PhonePlacement.UNDER_PILLOW
+        )
+        assertThat(sonar.stagesNotEstimated).isTrue()
+        assertThat(sonar.efficiencyNotEstimated).isTrue()
+    }
 }

@@ -74,6 +74,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import dev.vic41148.somn.core.domain.model.AudioEvent
 import dev.vic41148.somn.core.domain.model.AudioEventType
 import dev.vic41148.somn.core.domain.model.SessionType
+import dev.vic41148.somn.core.domain.model.SleepScore
+import dev.vic41148.somn.core.domain.model.notableSoundsCount
 import dev.vic41148.somn.core.domain.usecase.AdaptiveStageClassifier
 import dev.vic41148.somn.core.domain.usecase.EditSessionTimeError
 import dev.vic41148.somn.core.domain.usecase.sessionDisplayMetrics
@@ -189,8 +191,17 @@ fun SessionDetailScreen(
     }
 
     val timeFormatPref by viewModel.timeFormatPreference.collectAsState()
+    val trackingMode by viewModel.trackingMode.collectAsState()
+    val phonePlacement by viewModel.phonePlacement.collectAsState()
     val showScores by viewModel.showStreaksScores.collectAsState()
     val allowSleepDetailScreenshots by viewModel.allowSleepDetailScreenshots.collectAsState()
+    val scoreDetails by produceState<SleepScore?>(
+        initialValue = null,
+        key1 = session,
+        key2 = epochs
+    ) {
+        value = viewModel.scoreDetailsForSession(session, epochs)
+    }
     val locale = LocalConfiguration.current.locales[0]
     val use24h = resolve24h(timeFormatPref, locale, DateFormat.is24HourFormat(LocalContext.current))
     val sessionZone = remember(session.timezoneId) {
@@ -256,8 +267,14 @@ fun SessionDetailScreen(
     }
     // F-1/F-12/v0.2.8: flat-signal (or all-UNKNOWN) nights show stages and efficiency as not estimated,
     // retroactively for stored pre-F-1 sessions whose epochs are all one flat stage.
-    val metrics = remember(session, epochs, displayEfficiencyPercent) {
-        sessionDisplayMetrics(session, epochs, efficiencyPercentOverride = displayEfficiencyPercent)
+    val metrics = remember(session, epochs, displayEfficiencyPercent, trackingMode, phonePlacement) {
+        sessionDisplayMetrics(
+            session = session,
+            epochs = epochs,
+            efficiencyPercentOverride = displayEfficiencyPercent,
+            mode = trackingMode,
+            placement = phonePlacement
+        )
     }
     val stagesNotEstimated = metrics.stagesNotEstimated
     val displayEpochs = remember(epochs, stagesNotEstimated) {
@@ -318,6 +335,16 @@ fun SessionDetailScreen(
             if (showScores) {
                 if (session.sessionType.isOvernightScored() && session.sleepScore > 0) {
                     SleepScoreRing(score = session.sleepScore, size = 120.dp, strokeWidth = 10.dp)
+                    scoreDetails?.let { details ->
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = details.explanationFor(locale),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
                 }
             }
@@ -382,7 +409,7 @@ fun SessionDetailScreen(
                 PillRow {
                     MetricChip(label = stringResource(R.string.light), value = metrics.lightText, modifier = Modifier.weight(1f).fillMaxHeight())
                     MetricChip(label = stringResource(R.string.wakes), value = "${session.wakeEvents}", modifier = Modifier.weight(1f).fillMaxHeight())
-                    MetricChip(label = stringResource(R.string.sounds), value = "${audioEvents.size}", modifier = Modifier.weight(1f).fillMaxHeight())
+                    MetricChip(label = stringResource(R.string.sounds), value = "${audioEvents.notableSoundsCount()}", modifier = Modifier.weight(1f).fillMaxHeight())
                 }
             }
 
@@ -397,7 +424,8 @@ fun SessionDetailScreen(
                         audioEvents = audioEvents,
                         startTimeMillis = session.startTimeMillis,
                         epochTimestampsMillis = remember(displayEpochs) { displayEpochs.map { it.timestampMillis } },
-                        sessionEndMillis = session.endTimeMillis
+                        sessionEndMillis = session.endTimeMillis,
+                        showStageLabels = !stagesNotEstimated
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
@@ -567,7 +595,7 @@ fun SessionDetailScreen(
                     PillRow {
                         val snoreCount = audioEvents.count { it.type == AudioEventType.SNORE && !it.excludedFromStats }
                         val coughCount = audioEvents.count { it.type == AudioEventType.COUGH && !it.excludedFromStats }
-                        val talkCount = audioEvents.count { it.type == AudioEventType.TALK }
+                        val talkCount = audioEvents.count { it.type == AudioEventType.TALK && !it.excludedFromStats }
                         MetricChip(label = stringResource(R.string.snoring), value = "$snoreCount", modifier = Modifier.weight(1f).fillMaxHeight())
                         MetricChip(label = stringResource(R.string.coughs), value = "$coughCount", modifier = Modifier.weight(1f).fillMaxHeight())
                         MetricChip(label = stringResource(R.string.talking), value = "$talkCount", modifier = Modifier.weight(1f).fillMaxHeight())

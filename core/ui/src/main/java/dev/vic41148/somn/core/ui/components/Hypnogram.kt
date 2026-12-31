@@ -239,7 +239,9 @@ fun Hypnogram(
     /** F-4: real per-epoch timestamps; when size matches [stages], bars position by elapsed time. */
     epochTimestampsMillis: List<Long> = emptyList(),
     sessionEndMillis: Long? = null,
-    epochSeconds: Int = 30
+    epochSeconds: Int = 30,
+    /** When false, omits the 4-stage Awake/REM/Light/Deep Y-axis labels (e.g. unestimated flat nights). */
+    showStageLabels: Boolean = true
 ) {
     if (stages.isEmpty()) return
 
@@ -291,46 +293,52 @@ fun Hypnogram(
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(modifier = Modifier.fillMaxWidth()) {
-            // Pinned stage labels: size to the widest single-word label so "Awake" never clips (#230).
-            Column(modifier = Modifier.width(IntrinsicSize.Max).widthIn(min = 48.dp)) {
-                Column(modifier = Modifier.fillMaxWidth().height(height)) {
-                    listOf(SleepStage.AWAKE, SleepStage.REM, SleepStage.LIGHT, SleepStage.DEEP)
-                        .forEach { stage ->
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f)
-                                    .padding(end = 6.dp),
-                                contentAlignment = Alignment.CenterEnd
-                            ) {
-                                Text(
-                                    text = stringResource(stage.shortLabelRes()),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
+            if (showStageLabels || showAudioStrip) {
+                // Pinned stage labels: size to the widest single-word label so "Awake" never clips (#230).
+                Column(modifier = Modifier.width(IntrinsicSize.Max).widthIn(min = 48.dp)) {
+                    if (showStageLabels) {
+                        Column(modifier = Modifier.fillMaxWidth().height(height)) {
+                            listOf(SleepStage.AWAKE, SleepStage.REM, SleepStage.LIGHT, SleepStage.DEEP)
+                                .forEach { stage ->
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f)
+                                            .padding(end = 6.dp),
+                                        contentAlignment = Alignment.CenterEnd
+                                    ) {
+                                        Text(
+                                            text = stringResource(stage.shortLabelRes()),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
                         }
-                }
-                if (hourLabels.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(18.dp))
-                }
-                if (showAudioStrip) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(AUDIO_STRIP_HEIGHT_DP.dp)
-                            .padding(end = 6.dp),
-                        contentAlignment = Alignment.CenterEnd
-                    ) {
-                        Text(
-                            text = stringResource(R.string.hypnogram_audio_strip_label),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                    } else {
+                        Spacer(modifier = Modifier.height(height))
+                    }
+                    if (hourLabels.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(18.dp))
+                    }
+                    if (showAudioStrip) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(AUDIO_STRIP_HEIGHT_DP.dp)
+                                .padding(end = 6.dp),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            Text(
+                                text = stringResource(R.string.hypnogram_audio_strip_label),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
@@ -535,7 +543,8 @@ fun HypnogramWithTable(
     zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
     /** F-4: real per-epoch timestamps for true-time positioning (chart mode). */
     epochTimestampsMillis: List<Long> = emptyList(),
-    sessionEndMillis: Long? = null
+    sessionEndMillis: Long? = null,
+    showStageLabels: Boolean = true
 ) {
     if (stages.isEmpty()) return
     var showTable by remember { mutableStateOf(false) }
@@ -574,7 +583,8 @@ fun HypnogramWithTable(
                 use24h = use24h,
                 epochTimestampsMillis = epochTimestampsMillis,
                 sessionEndMillis = sessionEndMillis,
-                epochSeconds = epochSeconds
+                epochSeconds = epochSeconds,
+                showStageLabels = showStageLabels
             )
         }
     }

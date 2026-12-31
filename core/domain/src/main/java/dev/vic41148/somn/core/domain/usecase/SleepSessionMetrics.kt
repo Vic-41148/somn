@@ -13,7 +13,9 @@ const val DEFAULT_BEDTIME_VARIANCE_MINUTES = 30f
 
 /** Minimum completed primary nights required before scoring bedtime consistency. */
 const val MIN_CONSISTENCY_NIGHTS = 3
+private const val INITIAL_PLACEMENT_QUIET_MS = 60_000L
 private const val TERMINAL_STOP_LIFT_WINDOW_MS = 60_000L
+private const val TERMINAL_STOP_PICKUP_WINDOW_MS = 90_000L
 private const val LIFT_INSERT_MIN_MAGNITUDE = 1.5f
 private const val LIFT_INSERT_VARIABILITY_SENTINEL = 1.0f
 
@@ -79,6 +81,26 @@ internal fun isTerminalStopPickupLiftEpoch(
     if (!isLiftArtifact) return false
     val deltaToStop = endTimeMillis - epoch.timestampMillis
     return deltaToStop in -5_000L..TERMINAL_STOP_LIFT_WINDOW_MS
+}
+
+/**
+ * True when a sleep-to-AWAKE transition at [sortedEpochs][[index]] is an edge placement
+ * artifact (inside the first 60 s after tracking start) or a terminal stop pickup wake
+ * (either the synthetic lift-insert artifact or any trailing AWAKE run starting within
+ * 90 s of [endTimeMillis]).
+ */
+internal fun isEdgePlacementOrTerminalPickupWake(
+    sortedEpochs: List<SleepEpoch>,
+    index: Int,
+    startTimeMillis: Long,
+    endTimeMillis: Long
+): Boolean {
+    val epoch = sortedEpochs[index]
+    if (epoch.timestampMillis - startTimeMillis < INITIAL_PLACEMENT_QUIET_MS) return true
+    if (isTerminalStopPickupLiftEpoch(sortedEpochs, index, endTimeMillis)) return true
+    val deltaToStop = endTimeMillis - epoch.timestampMillis
+    if (deltaToStop !in -5_000L..TERMINAL_STOP_PICKUP_WINDOW_MS) return false
+    return (index..sortedEpochs.lastIndex).all { sortedEpochs[it].stage == SleepStage.AWAKE }
 }
 
 /**
@@ -156,7 +178,7 @@ fun summarizeEpochsIntoSession(
     for (i in 1 until sortedEpochs.size) {
         if (sortedEpochs[i].stage == SleepStage.AWAKE &&
             sortedEpochs[i - 1].stage != SleepStage.AWAKE &&
-            !isTerminalStopPickupLiftEpoch(sortedEpochs, i, endTimeMillis)
+            !isEdgePlacementOrTerminalPickupWake(sortedEpochs, i, startTimeMillis, endTimeMillis)
         ) {
             wakeEvents++
         }

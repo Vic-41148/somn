@@ -89,7 +89,7 @@ class ExportClinicianPacketUseCaseTest {
         assertTrue(packet.epochsCsv, packet.epochsCsv.contains("0.010000,1.500000"))
         assertTrue(packet.epochsCsv, packet.epochsCsv.contains("0.040000,-0.500000"))
         assertEquals(
-            "session_id,timestamp_iso_with_offset,type,duration_seconds,intensity_db,has_clip",
+            "session_id,timestamp_iso_with_offset,type,duration_seconds,intensity_db,has_clip,excluded_from_stats",
             packet.audioEventsCsv.lineSequence().first()
         )
         assertEquals(
@@ -141,7 +141,31 @@ class ExportClinicianPacketUseCaseTest {
             zone = zone
         )
 
-        assertTrue(packet.audioEventsCsv, packet.audioEventsCsv.contains("SNORE,4,61,true"))
+        assertTrue(packet.audioEventsCsv, packet.audioEventsCsv.contains("SNORE,4,61,true,false"))
+    }
+
+    @Test
+    fun audioRowReportsExcludedFromStatsFlag() {
+        val events = listOf(
+            audioEvents().single(),
+            AudioEvent(
+                sessionId = 7L,
+                timestampMillis = 1_767_842_100_000L,
+                durationSeconds = 2,
+                type = AudioEventType.AMBIENT,
+                intensityDecibels = 42,
+                excludedFromStats = true
+            )
+        )
+        val packet = ExportClinicianPacketUseCase(clipFileExists = { false }).build(
+            sessions = listOf(session()),
+            epochsBySessionId = emptyMap(),
+            audioBySessionId = mapOf(7L to events),
+            zone = zone
+        )
+
+        assertTrue(packet.audioEventsCsv, packet.audioEventsCsv.contains("SNORE,4,61,false,false"))
+        assertTrue(packet.audioEventsCsv, packet.audioEventsCsv.contains("AMBIENT,2,42,false,true"))
     }
 
     @Test

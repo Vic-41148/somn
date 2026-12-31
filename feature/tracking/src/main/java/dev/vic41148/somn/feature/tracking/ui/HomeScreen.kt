@@ -163,6 +163,7 @@ fun HomeScreen(
     val lastScore by viewModel.lastScore.collectAsState()
     val lastSessionEpochs by viewModel.lastSessionEpochs.collectAsState()
     val lastSessionAudioCount by viewModel.lastSessionAudioCount.collectAsState()
+    val phonePlacement by viewModel.phonePlacement.collectAsState()
     val recentSessions by viewModel.recentSessions.collectAsState()
     val readinessVitals by viewModel.readinessVitals.collectAsState()
     val readinessActivity by viewModel.readinessActivity.collectAsState()
@@ -621,8 +622,34 @@ fun HomeScreen(
             exit = fadeOut()
         ) {
             lastSession?.let { session ->
-                SleepCard(title = stringResource(R.string.tracking_home_last_night)) {
-                    if (showScores) {
+                val lastNightTitle = remember(session, currentDateKey, locale) {
+                    lastNightCardDateTitle(session, currentDateKey, locale)
+                } ?: stringResource(R.string.tracking_home_last_night)
+                val sessionBadgeRes = when (session.sessionType) {
+                    dev.vic41148.somn.core.domain.model.SessionType.SHIFT -> R.string.tracking_home_session_type_shift
+                    dev.vic41148.somn.core.domain.model.SessionType.DIARY -> R.string.tracking_home_session_type_diary
+                    else -> null
+                }
+                val hasDisplayScore = showScores && session.sessionType.isOvernightScored() && session.sleepScore > 0
+                SleepCard(
+                    title = lastNightTitle,
+                    action = sessionBadgeRes?.let { badgeRes ->
+                        {
+                            androidx.compose.material3.Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer
+                            ) {
+                                Text(
+                                    text = stringResource(badgeRes),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                ) {
+                    if (hasDisplayScore) {
                         Text(
                             text = scoreTone(session.sleepScore),
                             style = MaterialTheme.typography.labelLarge,
@@ -661,7 +688,7 @@ fun HomeScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        if (showScores) {
+                        if (hasDisplayScore) {
                         SleepScoreRing(
                             score = session.sleepScore,
                             size = 80.dp,
@@ -673,8 +700,13 @@ fun HomeScreen(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     // F-1/v0.2.8: flat-signal nights have no estimable stages or efficiency (retroactive too).
-                    val metrics = remember(session, lastSessionEpochs) {
-                        sessionDisplayMetrics(session, lastSessionEpochs)
+                    val metrics = remember(session, lastSessionEpochs, trackingMode, phonePlacement) {
+                        sessionDisplayMetrics(
+                            session = session,
+                            epochs = lastSessionEpochs,
+                            mode = trackingMode,
+                            placement = phonePlacement
+                        )
                     }
                     val homeStagesNotEstimated = metrics.stagesNotEstimated
                     PillRow {
@@ -696,7 +728,7 @@ fun HomeScreen(
                     }
 
                     // Score explanation, hidden with the kill-switch (score-derived copy).
-                    if (showScores) {
+                    if (hasDisplayScore) {
                     lastScore?.let { score ->
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
@@ -1020,6 +1052,24 @@ fun HomeScreen(
         // clearance so the last card scrolls clear of the pill (#214).
         Spacer(modifier = Modifier.height(96.dp))
     }
+}
+
+/**
+ * Returns a formatted calendar date (e.g. "Mon, Dec 28") when [session] woke up
+ * before yesterday relative to [today]; returns null when it is from today or
+ * yesterday so Home shows the localized "Last Night" label.
+ */
+internal fun lastNightCardDateTitle(
+    session: SleepSession,
+    today: java.time.LocalDate,
+    locale: java.util.Locale
+): String? {
+    val zone = runCatching { java.time.ZoneId.of(session.timezoneId) }
+        .getOrDefault(java.time.ZoneId.systemDefault())
+    val refMillis = if (session.endTimeMillis > 0L) session.endTimeMillis else session.startTimeMillis
+    val wakeDate = java.time.Instant.ofEpochMilli(refMillis).atZone(zone).toLocalDate()
+    if (!wakeDate.isBefore(today.minusDays(1))) return null
+    return java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d", locale).format(wakeDate)
 }
 
 /** Spec §4.1/§6: neutral-to-warm band words, never "poor" or "bad". */

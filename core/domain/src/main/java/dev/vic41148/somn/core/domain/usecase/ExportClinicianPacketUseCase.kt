@@ -126,7 +126,8 @@ class ExportClinicianPacketUseCase(
                     .append(csvField(event.type.name)).append(',')
                     .append(event.durationSeconds).append(',')
                     .append(event.intensityDecibels).append(',')
-                    .append(event.clipPath?.let { clipFileExists(it) } ?: false)
+                    .append(event.clipPath?.let { clipFileExists(it) } ?: false).append(',')
+                    .append(event.excludedFromStats)
                     .append(CRLF)
             }
         }
@@ -181,7 +182,7 @@ class ExportClinicianPacketUseCase(
         const val EPOCHS_HEADER =
             "session_id,timestamp_iso_with_offset,stage,movement_magnitude,movement_variability,audio_margin_db"
         const val AUDIO_HEADER =
-            "session_id,timestamp_iso_with_offset,type,duration_seconds,intensity_db,has_clip"
+            "session_id,timestamp_iso_with_offset,type,duration_seconds,intensity_db,has_clip,excluded_from_stats"
         const val QUALITY_HEADER =
             "session_id,date_iso,duration_minutes,efficiency_percent,sleep_score," +
                 "epoch_count,known_stage_percent,avg_breathing_rate_brpm,cough_event_count,alarm_used"

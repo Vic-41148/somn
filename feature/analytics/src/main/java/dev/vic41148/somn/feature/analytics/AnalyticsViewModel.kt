@@ -103,6 +103,52 @@ class AnalyticsViewModel @Inject constructor(
     val timeFormatPreference: StateFlow<TimeFormatPreference> = preferencesRepository.timeFormatPreference
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TimeFormatPreference.SYSTEM)
 
+    val trackingMode: StateFlow<dev.vic41148.somn.core.domain.model.TrackingMode> =
+        preferencesRepository.trackingMode
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5000),
+                dev.vic41148.somn.core.domain.model.TrackingMode.ACCELEROMETER
+            )
+
+    val phonePlacement: StateFlow<dev.vic41148.somn.core.domain.model.PhonePlacement> =
+        preferencesRepository.phonePlacement
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5000),
+                dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS
+            )
+
+    /** Builds the score explanation matching persisted score inputs for Session Detail. */
+    suspend fun scoreDetailsForSession(
+        session: SleepSession,
+        epochs: List<dev.vic41148.somn.core.domain.model.SleepEpoch>
+    ): dev.vic41148.somn.core.domain.model.SleepScore? {
+        if (!session.sessionType.isOvernightScored() || session.sleepScore <= 0) return null
+        val profile = runCatching { userProfileRepository.getProfile() }.getOrNull()
+        if (session.sessionType == dev.vic41148.somn.core.domain.model.SessionType.DIARY) {
+            return calculateSleepScoreUseCase.diaryScoreDetails(
+                session = session,
+                targetHours = profile?.targetSleepHours ?: 8.0f
+            )
+        }
+        val cyclePhase = runCatching { userProfileRepository.getCurrentCyclePhase() }.getOrNull()
+        val recent = runCatching { sleepRepository.getRecentMainSleepSessions(14) }
+            .getOrDefault(emptyList())
+        return calculateSleepScoreUseCase.scoreDetailsForSession(
+            session = session,
+            profile = profile,
+            efficiencyAndStagesEstimated = scoreIncludesEfficiencyAndStages(
+                session = session,
+                epochs = epochs,
+                mode = trackingMode.value,
+                placement = phonePlacement.value
+            ),
+            cyclePhase = cyclePhase,
+            averageBedtimeVarianceMinutes = bedtimeVarianceMinutes(recent, currentSession = session)
+        )
+    }
+
     /** Spec §6.6 gamification kill-switch, hides streaks/rings/badges everywhere downstream. */
     val showStreaksScores: StateFlow<Boolean> = preferencesRepository.showStreaksScores
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)

@@ -75,10 +75,12 @@ data class SessionDisplayMetrics(
 fun sessionDisplayMetrics(
     session: SleepSession,
     epochs: List<SleepEpoch>,
-    efficiencyPercentOverride: Int? = null
+    efficiencyPercentOverride: Int? = null,
+    mode: TrackingMode = TrackingMode.ACCELEROMETER,
+    placement: PhonePlacement = PhonePlacement.MATTRESS
 ): SessionDisplayMetrics {
-    val stagesHidden = AdaptiveStageClassifier.stagesNotEstimated(epochs) || !session.hasEstimatedStages()
-    val efficiencyHidden = efficiencyNotEstimated(epochs)
+    val stagesHidden = AdaptiveStageClassifier.stagesNotEstimated(epochs, mode, placement) || !session.hasEstimatedStages()
+    val efficiencyHidden = efficiencyNotEstimated(epochs, mode, placement)
     val effPct = efficiencyPercentOverride ?: session.sleepEfficiency.toInt()
     return SessionDisplayMetrics(
         stagesNotEstimated = stagesHidden,
