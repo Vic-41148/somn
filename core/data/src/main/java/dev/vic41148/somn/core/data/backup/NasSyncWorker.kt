@@ -210,7 +210,7 @@ class NasSyncWorker @AssistedInject constructor(
             } else {
                 val dbFile = backupRepository.databaseFile()
                 if (!dbFile.exists()) {
-                    Log.e(TAG, "Database missing at ${dbFile.path}. No snapshot uploaded.")
+                    Log.e(TAG, "Database missing (${dbFile.name}). No snapshot uploaded.")
                     nasFailureDetails += "db: CONNECTION"
                 } else {
                     val staging = File.createTempFile("nas-db-snapshot", ".enc", applicationContext.cacheDir)
