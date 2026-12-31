@@ -239,7 +239,14 @@ fun SessionDetailScreen(
     val epochsCsvLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/csv")
     ) { uri ->
-        if (uri != null) viewModel.exportEpochsCsvTo(context, epochs, sessionZone, uri)
+        // Placement/mode are the current preference values, the same source the
+        // display metrics above use; sessions do not persist their own values.
+        if (uri != null) {
+            viewModel.exportEpochsCsvTo(
+                context, epochs, sessionZone, uri,
+                placement = phonePlacement, mode = trackingMode
+            )
+        }
     }
     val visibleEvents = remember(audioEvents, eventFilter) {
         if (eventFilter == null) audioEvents

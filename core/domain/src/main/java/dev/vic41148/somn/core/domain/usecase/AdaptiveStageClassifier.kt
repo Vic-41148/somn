@@ -67,6 +67,21 @@ class AdaptiveStageClassifier {
 
         private const val ACCEL_FLAT_IQR_FLOOR = 0.002f
         private const val ACCEL_FLAT_P75_FLOOR = 0.008f
+
+        // Relative noise-floor guard (P1): a motionless phone's per-epoch
+        // magnitudes are means of ~300 rectified samples, so by CLT they cluster
+        // tightly around sigma * sqrt(2/pi) at ANY sensor noise level: p90/p25
+        // ~= 1.09 and IQR/p50 ~= 0.06, with the maximum epoch over 960 epochs
+        // only ~1.2x p25. (The per-sample rectified-Gaussian ratio of ~3.5 does
+        // not survive averaging over an epoch.) The thresholds below sit far
+        // above those stationary values; a night is only stationary if no
+        // interior epoch stands out above its own resting floor either.
+        private const val REL_NOISE_P90_P25_MAX = 1.5f
+        private const val REL_NOISE_IQR_P50_MAX = 0.20f
+        private const val REL_NOISE_SPIKE_MULTIPLIER = 3.0f
+        private const val REL_NOISE_MIN_INTERIOR_SPIKES = 4
+        private const val REL_NOISE_EDGE_TRIM_EPOCHS = 10
+        private const val REL_EPS = 1e-6f
         private const val ACCEL_MIN_SPREAD = 0.01f
         private const val ACCEL_MIN_VAR_SPREAD = 0.005f
         private const val ACCEL_AWAKE_MAG = 0.15f
@@ -138,7 +153,12 @@ class AdaptiveStageClassifier {
                 else epoch.copy(stage = SleepStage.UNKNOWN)
             }
 
-        /** Same flat-signal guard as [classifyAdaptive], for retroactive display checks. */
+        /**
+         * Same flat-signal guard as [classifyAdaptive], for retroactive display checks.
+         * The absolute floor plus, for accelerometer mode only, the relative
+         * noise-floor guard: sonar magnitudes are calibration z-scores (they can
+         * be at or below zero), so ratios against their own p25 are meaningless.
+         */
         fun isFlatMovementSignal(
             epochs: List<SleepEpoch>,
             mode: TrackingMode = TrackingMode.ACCELEROMETER,
@@ -151,7 +171,38 @@ class AdaptiveStageClassifier {
             val magP75 = percentile(mags, 0.75f)
             val flatIqrFloor = (if (mode == TrackingMode.SONAR) SONAR_FLAT_IQR_FLOOR else ACCEL_FLAT_IQR_FLOOR) * scale
             val flatP75Floor = (if (mode == TrackingMode.SONAR) SONAR_FLAT_P75_FLOOR else ACCEL_FLAT_P75_FLOOR) * scale
-            return (magP75 - magFloor) < flatIqrFloor && magP75 < flatP75Floor
+            val absoluteFlat = (magP75 - magFloor) < flatIqrFloor && magP75 < flatP75Floor
+            return absoluteFlat ||
+                (mode != TrackingMode.SONAR && hasNoMovementAboveNoiseFloor(epochs, mags))
+        }
+
+        /**
+         * True when scalar magnitudes never stand out above the night's own resting
+         * floor: the distribution is as tight as stationary Gaussian epoch means
+         * (see [REL_NOISE_P90_P25_MAX]) AND fewer than
+         * [REL_NOISE_MIN_INTERIOR_SPIKES] interior epochs exceed
+         * [REL_NOISE_SPIKE_MULTIPLIER] x p25. Sparse real turns move neither p90
+         * nor the IQR, so the interior-spike count is what rescues a quiet night
+         * with genuine turns; placement handling at both edges is trimmed.
+         */
+        private fun hasNoMovementAboveNoiseFloor(
+            epochs: List<SleepEpoch>,
+            sortedMags: List<Float>
+        ): Boolean {
+            val magFloor = max(percentile(sortedMags, 0.25f), REL_EPS)
+            if (percentile(sortedMags, 0.90f) / magFloor >= REL_NOISE_P90_P25_MAX) return false
+            val magP50 = max(percentile(sortedMags, 0.50f), REL_EPS)
+            val relativeIqr = (percentile(sortedMags, 0.75f) - percentile(sortedMags, 0.25f)) / magP50
+            if (relativeIqr >= REL_NOISE_IQR_P50_MAX) return false
+            val chronological = epochs.sortedBy { it.timestampMillis }
+            val interior = if (chronological.size > 2 * REL_NOISE_EDGE_TRIM_EPOCHS) {
+                chronological.drop(REL_NOISE_EDGE_TRIM_EPOCHS).dropLast(REL_NOISE_EDGE_TRIM_EPOCHS)
+            } else {
+                chronological
+            }
+            val spikeThreshold = REL_NOISE_SPIKE_MULTIPLIER * magFloor
+            val interiorSpikes = interior.count { it.movementMagnitude > spikeThreshold }
+            return interiorSpikes < REL_NOISE_MIN_INTERIOR_SPIKES
         }
 
         /**
@@ -341,7 +392,9 @@ class AdaptiveStageClassifier {
         val flatIqrFloor = (if (mode == TrackingMode.SONAR) SONAR_FLAT_IQR_FLOOR else ACCEL_FLAT_IQR_FLOOR) * scale
         val flatP75Floor = (if (mode == TrackingMode.SONAR) SONAR_FLAT_P75_FLOOR else ACCEL_FLAT_P75_FLOOR) * scale
 
-        if (rawIqr < flatIqrFloor && magP75 < flatP75Floor) {
+        val absoluteFlat = rawIqr < flatIqrFloor && magP75 < flatP75Floor
+        val relativeFlat = mode != TrackingMode.SONAR && hasNoMovementAboveNoiseFloor(epochs, mags)
+        if (absoluteFlat || relativeFlat) {
             // F-1: a flat night is "asleep, stage not estimable", never a fake
             // 100% LIGHT result. AWAKE epochs stay AWAKE; UNKNOWN still counts
             // as sleep for duration/debt/readiness downstream.

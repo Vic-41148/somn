@@ -6,8 +6,9 @@ import org.junit.Test
 
 /**
  * Locks in the significant-motion insert debounce: sustained shaking fires a motion event
- * per sensor sample, but only the first per epoch window may insert an epoch row (and arm
- * the skip that suppresses the regular epoch carrying the smart-wake check).
+ * per sensor sample, but only the first per epoch window may insert an epoch row. The
+ * regular 30s epoch for the covered window is always kept (P5) so its real movement
+ * and vector features reach storage and the calibration CSV.
  */
 class MotionEpochDebounceTest {
 

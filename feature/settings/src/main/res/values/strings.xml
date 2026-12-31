@@ -148,6 +148,9 @@
     <string name="smart_wake_test_start">Test movement</string>
     <string name="smart_wake_test_stop">Stop test</string>
     <string name="smart_wake_test_live">Live (~3s): %1$s m/s² (%2$s)</string>
+    <string name="smart_wake_test_rolling_waiting">Tracking epoch (30s rolling): collecting %1$s%%…</string>
+    <string name="smart_wake_test_rolling_wake">Tracking epoch (30s rolling): %1$s m/s² — would wake</string>
+    <string name="smart_wake_test_rolling_hold">Tracking epoch (30s rolling): %1$s m/s² — below threshold</string>
     <string name="smart_wake_test_epoch_waiting">Sustained (30s): collecting first epoch…</string>
     <string name="smart_wake_test_epoch_wake">Sustained (30s): %1$s m/s² — would wake</string>
     <string name="smart_wake_test_epoch_hold">Sustained (30s): %1$s m/s² — below threshold</string>

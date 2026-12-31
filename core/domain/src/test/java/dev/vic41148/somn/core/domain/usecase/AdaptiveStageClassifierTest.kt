@@ -77,12 +77,109 @@ class AdaptiveStageClassifierTest {
 
     @Test
     fun allUnknownEpochsAreStagesNotEstimatedWithoutFlatSignal() {
+        // Genuinely varying magnitudes (p90/p25 = 8x), so the flat guards stay
+        // silent and only the all-UNKNOWN path marks stages as not estimated.
+        // A constant magnitude at any level has no dynamic range and now flags
+        // flat under the relative noise-floor guard (see P1 test below).
         val epochs = List(60) { i ->
-            epoch(i, mag = 0.05f, variab = 0.02f, stage = SleepStage.UNKNOWN)
+            epoch(
+                i,
+                mag = if (i % 2 == 0) 0.005f else 0.04f,
+                variab = if (i % 2 == 0) 0.002f else 0.02f,
+                stage = SleepStage.UNKNOWN
+            )
         }
 
         assertThat(AdaptiveStageClassifier.isFlatMovementSignal(epochs)).isFalse()
         assertThat(AdaptiveStageClassifier.stagesNotEstimated(epochs)).isTrue()
+    }
+
+    /**
+     * Mirrors the report simulation at epoch level: 10 Hz gravity on z with
+     * independent Gaussian noise per axis, deviation = | |a| - g | per sample,
+     * epoch mean/population SD over 300 samples. The slow GravityBaseline only
+     * tracks g + O(sigma^2 / g), which does not change the epoch-mean ratios.
+     * [turnEveryEpochs] adds a 5 s, 0.5 m/s^2 square-wave z burst (echoing a
+     * turn) starting 0 s into every Nth epoch from epoch 10 on.
+     */
+    private fun syntheticEpochs(
+        sigma: Double,
+        seed: Int,
+        turnEveryEpochs: Int? = null,
+        epochCount: Int = 960
+    ): List<SleepEpoch> {
+        val rnd = java.util.Random(seed.toLong())
+        val gravity = 9.81
+        return (0 until epochCount).map { e ->
+            var sum = 0.0
+            var sumSq = 0.0
+            for (sample in 0 until 300) {
+                val isTurnSample = turnEveryEpochs != null && e >= 10 &&
+                    e % turnEveryEpochs == 10 % turnEveryEpochs && sample < 50
+                val burst = if (isTurnSample) {
+                    if (sample % 2 == 0) 0.5 else -0.5
+                } else {
+                    0.0
+                }
+                val ax = rnd.nextGaussian() * sigma
+                val ay = rnd.nextGaussian() * sigma
+                val az = gravity + burst + rnd.nextGaussian() * sigma
+                val deviation = kotlin.math.abs(kotlin.math.sqrt(ax * ax + ay * ay + az * az) - gravity)
+                sum += deviation
+                sumSq += deviation * deviation
+            }
+            val mean = sum / 300.0
+            val variance = (sumSq / 300.0 - mean * mean).coerceAtLeast(0.0)
+            epoch(
+                e,
+                mag = mean.toFloat(),
+                variab = kotlin.math.sqrt(variance).toFloat(),
+                stage = SleepStage.LIGHT
+            )
+        }
+    }
+
+    @Test
+    fun motionlessPhoneAtAnyNoiseLevelIsNeverScoredDeepOrRem() {
+        // P1: with only the absolute floor, noisier MEMS chips bypassed it and
+        // scored as 100% Deep, mostly Light, or partly REM with zero motion.
+        // CLT over 300-sample epoch means keeps every stationary night at
+        // p90/p25 ~= 1.09 and IQR/p50 ~= 0.06 regardless of sigma, so the
+        // relative guard must flag all of these as low movement.
+        for (sigma in listOf(0.005, 0.01, 0.02, 0.03, 0.04, 0.06, 0.10, 0.20)) {
+            for (seed in listOf(1, 2, 3)) {
+                val epochs = syntheticEpochs(sigma, seed)
+
+                val result = classifier.finalizeTrackedEpochs(epochs)
+
+                assertThat(AdaptiveStageClassifier.isFlatMovementSignal(epochs)).isTrue()
+                assertThat(result.lowMovementSignal).isTrue()
+                assertThat(result.epochs.count { it.stage == SleepStage.DEEP }).isEqualTo(0)
+                assertThat(result.epochs.count { it.stage == SleepStage.REM }).isEqualTo(0)
+                assertThat(result.epochs.all { it.stage == SleepStage.UNKNOWN }).isTrue()
+            }
+        }
+    }
+
+    @Test
+    fun sparseTurnsAboveTheNoiseFloorKeepANightEstimated() {
+        // Same stationary noise (sigma = 0.02 flags flat on its own, above)
+        // plus sparse turn bursts: p90 and the IQR barely move, so only the
+        // interior-spike rescue ([3.0x p25] epochs) keeps this night estimated.
+        val epochs = syntheticEpochs(sigma = 0.02, seed = 1, turnEveryEpochs = 45)
+
+        val result = classifier.finalizeTrackedEpochs(epochs)
+
+        assertThat(AdaptiveStageClassifier.isFlatMovementSignal(epochs)).isFalse()
+        assertThat(result.lowMovementSignal).isFalse()
+        // Pre-post-processing, turn epochs classify AWAKE; post-processing then
+        // merges each isolated single AWAKE epoch into LIGHT, so the finalized
+        // night is estimated but no turn epoch stays DEEP.
+        val classified = classifier.classifyAdaptive(epochs)
+        assertThat(classified.epochs[55].stage).isEqualTo(SleepStage.AWAKE)
+        assertThat(result.epochs[55].stage).isEqualTo(SleepStage.LIGHT)
+        assertThat(result.epochs.count { it.stage == SleepStage.DEEP })
+            .isLessThan(result.epochs.size)
     }
 
     @Test

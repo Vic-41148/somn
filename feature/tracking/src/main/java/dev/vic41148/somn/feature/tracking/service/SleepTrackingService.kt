@@ -117,7 +117,6 @@ class SleepTrackingService : Service() {
     private var epochConfSum = 0.0
     private var epochConfCount = 0
     private var lastMotionEpochInsertMillis = 0L
-    private var skipNextEpoch = false
 
     // 3.2: recent bump/vibration spike timestamps (oldest first), written by the
     // motion collector coroutine and read by the audio coroutine - hence the lock.
@@ -499,7 +498,6 @@ class SleepTrackingService : Service() {
         rejectedAudioCounts.clear()
         activeDiagnosticSessionId = sessionId
         activeAudioSourceName = if (effectiveMode == TrackingMode.SONAR) "SONAR" else "MIC_OFF"
-        skipNextEpoch = false
         pendingRawEpoch = null
         prevPrevStage   = null
         prevStage       = null
@@ -688,17 +686,21 @@ class SleepTrackingService : Service() {
 
         // Phone-lifted → immediate AWAKE epoch. Written raw, bypassing the stage-smoothing
         // buffer in handleEpoch() - a real lift is a strong signal, not single-epoch noise.
-        // Note the skip it causes (skipNextEpoch below) can make the next smoothing window
-        // non-consecutive (e.g. [E1, E2, E4]), harmless, mode-of-3 stays sane.
         //
         // SIGNIFICANT_MOTION fires per sensor sample above threshold, so sustained shaking
-        // used to insert an epoch row per sample (217 rows in 101s on a Samsung) AND keep
-        // re-arming skipNextEpoch, which then suppressed the regular 30s epoch — the one
-        // carrying the smart-wake check — for exactly the windows that should trigger it.
+        // used to insert an epoch row per sample (217 rows in 101s on a Samsung).
         // Debounce lift/motion inserts to one per epoch window (F-9: also quiet during
         // the first-minute placement window) and run the smart-wake check on
-        // this path too, so a motion burst inside the wake window fires early wake even
-        // when its regular epoch is skipped.
+        // this path too, so a motion burst inside the wake window fires early wake
+        // immediately instead of waiting for the regular epoch.
+        //
+        // The regular 30s epoch covering this window is KEPT (P5): it carries the
+        // real magnitude/variability and vector features for the calibration CSV.
+        // This insert row itself stays an instantaneous marker with sentinel
+        // values (magnitude floored at the 1.5 detector threshold, variability
+        // 1.0, no vector features — those accumulators belong to the 30s epoch
+        // and are consumed at its boundary), which is exactly the shape
+        // isTerminalStopPickupLiftEpoch recognises for a stop-button pickup.
         val collectionStartMillis = System.currentTimeMillis()
         activeScope.launch {
             accelerometerCollector.liftEvents.collect { liftEvent ->
@@ -740,14 +742,12 @@ class SleepTrackingService : Service() {
                     alarmTimeMillis = nextAlarmTimeMillis,
                     wakeWindowMinutes = nextAlarm?.wakeWindowMinutes ?: 30
                 )
-                skipNextEpoch = true
                 checkSmartWake(SleepStage.AWAKE, liftEvent.movementMagnitude.coerceAtLeast(1.5f))
             }
         }
 
         collectionJob = activeScope.launch {
             accelerometerCollector.epochFlow.collect { epochData ->
-                if (skipNextEpoch) { skipNextEpoch = false; return@collect }
                 handleEpoch(epochData, sessionId)
             }
         }
@@ -1477,8 +1477,7 @@ internal const val START_FOREGROUND_TWO_ARG = -1
 /**
  * Whether a significant-motion event may insert its immediate AWAKE epoch: at most one per
  * [MOTION_EPOCH_DEBOUNCE_MS] window. Without the debounce every above-threshold sensor
- * sample inserted a row (hundreds during one shake) and re-armed the skip that suppresses
- * the regular epoch carrying the smart-wake check. Pure seam, unit-tested like the others.
+ * sample inserted a row (hundreds during one shake). Pure seam, unit-tested like the others.
  */
 internal fun motionEpochDue(lastInsertMillis: Long, nowMillis: Long): Boolean =
     nowMillis - lastInsertMillis >= SleepTrackingService.MOTION_EPOCH_DEBOUNCE_MS

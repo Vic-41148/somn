@@ -486,16 +486,32 @@ class AnalyticsViewModel @Inject constructor(
 
     private val exportEpochsCsv = dev.vic41148.somn.core.domain.usecase.ExportSessionEpochsCsvUseCase()
 
-    /** #204 Step 1: one night of epochs as CSV, written to the SAF file the user picked. */
+    /**
+     * #204 Step 1: one night of epochs as CSV, written to the SAF file the user picked.
+     * Supplied [placement]/[mode] are recorded as leading `#` calibration-context
+     * lines (P5); app version and device model come from this device at export time.
+     */
     fun exportEpochsCsvTo(
         context: android.content.Context,
         epochs: List<dev.vic41148.somn.core.domain.model.SleepEpoch>,
         zone: java.time.ZoneId,
-        uri: android.net.Uri
+        uri: android.net.Uri,
+        placement: dev.vic41148.somn.core.domain.model.PhonePlacement? = null,
+        mode: dev.vic41148.somn.core.domain.model.TrackingMode? = null
     ) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val ok = runCatching {
-                val csv = exportEpochsCsv(epochs, zone)
+                val appVersion = runCatching {
+                    context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                }.getOrNull()
+                val csv = exportEpochsCsv(
+                    epochs = epochs,
+                    zone = zone,
+                    placement = placement,
+                    mode = mode,
+                    appVersion = appVersion,
+                    deviceModel = android.os.Build.MODEL
+                )
                 context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
                     out.write(csv.toByteArray(Charsets.UTF_8))
                 } ?: error("Could not open the destination")
