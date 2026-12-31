@@ -114,6 +114,12 @@ fun HomeScreen(
     val context = LocalContext.current
     val trackingState by viewModel.trackingState.collectAsState()
     val trackingMode by viewModel.trackingMode.collectAsState()
+    // Diary block state, collected up here so the widget tap-through effect and
+    // the Moon button below can guard sensor starts before the Diary card renders.
+    val diaryStart by viewModel.diaryStartMillis.collectAsState()
+    val diaryPendingStop by viewModel.diaryPendingStopMillis.collectAsState()
+    val isSavingDiary by viewModel.isSavingDiary.collectAsState()
+    val diaryBlockActive = diaryStart != null || diaryPendingStop != null
     var currentDateKey by remember { mutableStateOf(java.time.LocalDate.now()) }
     var currentHour by remember {
         mutableIntStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
@@ -153,10 +159,13 @@ fun HomeScreen(
         val intent = activity?.intent ?: return@LaunchedEffect
         if (intent.getBooleanExtra(SleepTrackingService.EXTRA_START_TRACKING, false)) {
             intent.removeExtra(SleepTrackingService.EXTRA_START_TRACKING)
-            if (trackingState == TrackingState.IDLE) {
+            // Widget tap-through onto an open diary block: the ViewModel re-checks
+            // persisted values before starting sensors, and Home must not navigate
+            // to a tracking screen that never started.
+            if (trackingState == TrackingState.IDLE && !diaryBlockActive) {
                 viewModel.startTracking(context, mode = null)
+                onNavigateToTracking()
             }
-            onNavigateToTracking()
         }
     }
     val lastSession by viewModel.lastSession.collectAsState()
@@ -411,7 +420,7 @@ fun HomeScreen(
         val micLauncher = rememberLauncherForActivityResult(
             ActivityResultContracts.RequestPermission()
         ) { granted ->
-            if (granted) {
+            if (granted && !diaryBlockActive) {
                 viewModel.startTracking(context, trackingMode, selectedSessionType)
                 onNavigateToTracking()
             }
@@ -448,17 +457,21 @@ fun HomeScreen(
                 )
                 .clickable {
                     when (trackingState) {
-                        // Start a new session and open the tracking screen.
+                        // Start a new session and open the tracking screen. An open
+                        // diary block wins: sensors never start on top of it (the
+                        // hint under the Moon button says to finish it first).
                         TrackingState.IDLE -> {
-                            val micGranted = ContextCompat.checkSelfPermission(
-                                context,
-                                android.Manifest.permission.RECORD_AUDIO
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (micGranted) {
-                                viewModel.startTracking(context, trackingMode, selectedSessionType)
-                                onNavigateToTracking()
-                            } else {
-                                showMicDialog = true
+                            if (!diaryBlockActive) {
+                                val micGranted = ContextCompat.checkSelfPermission(
+                                    context,
+                                    android.Manifest.permission.RECORD_AUDIO
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (micGranted) {
+                                    viewModel.startTracking(context, trackingMode, selectedSessionType)
+                                    onNavigateToTracking()
+                                } else {
+                                    showMicDialog = true
+                                }
                             }
                         }
                         // A session is running but this screen is showing (app relaunched, or the
@@ -496,6 +509,17 @@ fun HomeScreen(
             }
         }
 
+        if (diaryBlockActive && trackingState == TrackingState.IDLE) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = stringResource(R.string.diary_block_blocks_tracking),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
         if (showMicDialog) {
             AlertDialog(
                 onDismissRequest = { showMicDialog = false },
@@ -514,8 +538,10 @@ fun HomeScreen(
                 dismissButton = {
                     TextButton(onClick = {
                         showMicDialog = false
-                        viewModel.startTracking(context, trackingMode, selectedSessionType)
-                        onNavigateToTracking()
+                        if (!diaryBlockActive) {
+                            viewModel.startTracking(context, trackingMode, selectedSessionType)
+                            onNavigateToTracking()
+                        }
                     }) { Text(stringResource(R.string.tracking_home_continue_anyway)) }
                 }
             )
@@ -805,14 +831,13 @@ fun HomeScreen(
         // Diary mode (4.8): tapped block + morning form, no sensors. Shown only
         // while sensor tracking is idle so a night is never logged twice. Stay visible
         // while an entry is open or waiting for save even if the card toggle is off.
-        val diaryStart by viewModel.diaryStartMillis.collectAsState()
-        val diaryPendingStop by viewModel.diaryPendingStopMillis.collectAsState()
         if (trackingState == TrackingState.IDLE && (showHomeDiary || diaryStart != null || diaryPendingStop != null)) {
             Spacer(modifier = Modifier.height(16.dp))
             SleepCard(title = stringResource(R.string.diary_title)) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     when {
                         diaryPendingStop != null -> DiaryMorningForm(
+                            isSaving = isSavingDiary,
                             onSave = { latency, awakenings, waso, quality, onResult ->
                                 viewModel.saveDiaryEntry(
                                     latency, awakenings, waso, quality, onResult
@@ -1090,6 +1115,7 @@ private fun scoreTone(score: Int): String = when {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DiaryMorningForm(
+    isSaving: Boolean = false,
     onSave: (latencyMinutes: Int, awakenings: Int, wasoMinutes: Int, quality: Int, onResult: (Boolean) -> Unit) -> Unit,
     onCancel: () -> Unit
 ) {
@@ -1188,11 +1214,14 @@ private fun DiaryMorningForm(
             OutlinedButton(onClick = { showDiscardConfirm = true }) {
                 Text(stringResource(R.string.diary_cancel))
             }
-            Button(onClick = {
-                onSave(latency.toInt(), awakenings, waso.toInt(), quality) { ok ->
-                    if (!ok) showError = true
+            Button(
+                enabled = !isSaving,
+                onClick = {
+                    onSave(latency.toInt(), awakenings, waso.toInt(), quality) { ok ->
+                        if (!ok) showError = true
+                    }
                 }
-            }) {
+            ) {
                 Text(stringResource(R.string.diary_save))
             }
         }

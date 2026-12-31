@@ -436,6 +436,12 @@ class SleepTrackingViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val resolvedMode = mode ?: preferencesRepository.trackingMode.first()
+                // Mutual exclusion: an open diary block (or one waiting on the morning
+                // form) must be saved or discarded before sensors start on the same
+                // night. Read persisted values fresh - the StateFlow mirrors start at
+                // null on cold start and cannot be trusted here.
+                if (preferencesRepository.diaryStartMillis.first() != null) return@launch
+                if (preferencesRepository.diaryPendingStopMillis.first() != null) return@launch
                 val effectiveSessionType = coerceTrackableSessionType(sessionType)
                 // Re-check in-flight state and reuse any fresh (< 2 epochs old) unfinalized row
                 // rather than creating duplicate active sessions on double-tap or <60s restarts.
@@ -734,18 +740,42 @@ class SleepTrackingViewModel @Inject constructor(
 
     private val diarySessionUseCase = DiarySessionUseCase()
 
+    private val isStartingDiary = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val isSavingDiaryGuard = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private val _isSavingDiary = MutableStateFlow(false)
+
+    /** True while a morning-form save is in flight; the Save button disables on it. */
+    val isSavingDiary: StateFlow<Boolean> = _isSavingDiary.asStateFlow()
+
     fun startDiaryEntry(nowMillis: Long = System.currentTimeMillis()) {
         // One log at a time: a diary block during sensor tracking would double-count the night.
         if (SleepTrackingService.trackingState.value != TrackingState.IDLE) return
-        if (diaryStartMillis.value != null) return
+        if (diaryStartMillis.value != null || diaryPendingStopMillis.value != null) return
+        if (!isStartingDiary.compareAndSet(false, true)) return
         viewModelScope.launch {
-            preferencesRepository.setDiaryStartMillis(nowMillis)
+            try {
+                // Cold-start race: the StateFlow mirrors above can still hold their null
+                // initial values while DataStore has a persisted block from a previous
+                // process. Read the persisted values fresh and never overwrite them.
+                if (SleepTrackingService.trackingState.value != TrackingState.IDLE) return@launch
+                if (preferencesRepository.diaryStartMillis.first() != null) return@launch
+                if (preferencesRepository.diaryPendingStopMillis.first() != null) return@launch
+                preferencesRepository.setDiaryStartMillis(nowMillis)
+            } finally {
+                isStartingDiary.set(false)
+            }
         }
     }
 
     fun stopDiaryEntry(nowMillis: Long = System.currentTimeMillis()) {
-        if (diaryStartMillis.value == null) return
-        viewModelScope.launch { preferencesRepository.setDiaryPendingStopMillis(nowMillis) }
+        viewModelScope.launch {
+            // Persisted reads only: a cold-start mirror still showing null must not
+            // drop a Stop tap, and an already-pending stop keeps its original time.
+            if (preferencesRepository.diaryStartMillis.first() == null) return@launch
+            if (preferencesRepository.diaryPendingStopMillis.first() != null) return@launch
+            preferencesRepository.setDiaryPendingStopMillis(nowMillis)
+        }
     }
 
     fun cancelDiaryEntry() {
@@ -763,31 +793,49 @@ class SleepTrackingViewModel @Inject constructor(
         subjectiveQuality: Int,
         onResult: (Boolean) -> Unit
     ) {
-        val start = diaryStartMillis.value
-        val stop = diaryPendingStopMillis.value
-        if (start == null || stop == null) {
+        // Double-tap lock: a second Save while the first is in flight must never
+        // insert a duplicate row for the same block.
+        if (!isSavingDiaryGuard.compareAndSet(false, true)) {
             onResult(false)
             return
         }
+        _isSavingDiary.value = true
         viewModelScope.launch {
-            val targetMinutes = ((userProfileRepository.getProfile()?.targetSleepHours ?: 8.0f) * 60).toInt()
-            val session = diarySessionUseCase.build(
-                startMillis = start,
-                stopMillis = stop,
-                latencyMinutes = latencyMinutes,
-                awakenings = awakenings,
-                wasoMinutes = wasoMinutes,
-                subjectiveQuality = subjectiveQuality,
-                targetMinutes = targetMinutes,
-                timezoneId = java.time.ZoneId.systemDefault().id
-            )
-            if (session == null) {
-                onResult(false)
-                return@launch
+            try {
+                // Persisted reads: the mirrors can still be null on cold start, and a
+                // block cleared by the first of two racing saves must not save twice.
+                val start = preferencesRepository.diaryStartMillis.first()
+                val stop = preferencesRepository.diaryPendingStopMillis.first()
+                if (start == null || stop == null) {
+                    onResult(false)
+                    return@launch
+                }
+                val targetMinutes = ((userProfileRepository.getProfile()?.targetSleepHours ?: 8.0f) * 60).toInt()
+                val session = diarySessionUseCase.build(
+                    startMillis = start,
+                    stopMillis = stop,
+                    latencyMinutes = latencyMinutes,
+                    awakenings = awakenings,
+                    wasoMinutes = wasoMinutes,
+                    subjectiveQuality = subjectiveQuality,
+                    targetMinutes = targetMinutes,
+                    timezoneId = java.time.ZoneId.systemDefault().id
+                )
+                if (session == null) {
+                    onResult(false)
+                    return@launch
+                }
+                // NonCancellable so popping Home mid-save cannot drop the insert or
+                // leave the block half-cleared for a duplicate save.
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    sleepRepository.insertManualSession(session)
+                    preferencesRepository.clearDiaryBlock()
+                }
+                onResult(true)
+            } finally {
+                isSavingDiaryGuard.set(false)
+                _isSavingDiary.value = false
             }
-            sleepRepository.insertManualSession(session)
-            preferencesRepository.clearDiaryBlock()
-            onResult(true)
         }
     }
 

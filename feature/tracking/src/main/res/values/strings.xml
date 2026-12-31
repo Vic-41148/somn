@@ -64,6 +64,7 @@
     <string name="diary_discard_body">The recorded start and stop times will be deleted and no night will be saved. This cannot be undone.</string>
     <string name="diary_discard_keep">Keep entry</string>
     <string name="diary_form_invalid">That block is too short for these numbers (latency + awake time must be less than time in bed). Adjust the form or discard the entry.</string>
+    <string name="diary_block_blocks_tracking">Finish or discard the open diary entry before starting sensor tracking.</string>
     <string name="sensor_test_title">Sensor test</string>
     <string name="sensor_test_back">Back</string>
     <string name="sensor_test_permission_title">Microphone access for the level test</string>

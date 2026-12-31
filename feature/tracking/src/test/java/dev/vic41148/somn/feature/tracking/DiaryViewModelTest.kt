@@ -216,4 +216,109 @@ class DiaryViewModelTest {
         }
         Unit
     }
+
+    @Test
+    fun startTrackingBlockedWhileDiaryEntryOpen() {
+        val startMillis = 1_767_841_200_000L
+        runBlocking { preferences.setDiaryStartMillis(startMillis) }
+        val viewModel = newViewModel()
+
+        viewModel.startTracking(context)
+        pumpUntil(2_000) { false }
+
+        runBlocking {
+            assertThat(sleepRepository.getActiveSession()).isNull()
+            preferences.clearDiaryBlock()
+        }
+        Unit
+    }
+
+    @Test
+    fun startTrackingBlockedWhileDiaryPendingStop() {
+        val startMillis = 1_767_841_200_000L
+        runBlocking {
+            preferences.setDiaryStartMillis(startMillis)
+            preferences.setDiaryPendingStopMillis(startMillis + 8 * 60 * 60 * 1000L)
+        }
+        val viewModel = newViewModel()
+
+        viewModel.startTracking(context)
+        pumpUntil(2_000) { false }
+
+        runBlocking {
+            assertThat(sleepRepository.getActiveSession()).isNull()
+            preferences.clearDiaryBlock()
+        }
+        Unit
+    }
+
+    @Test
+    fun doubleTapSaveDiaryEntryInsertsExactlyOneRow() {
+        val startMillis = 1_767_841_200_000L
+        val viewModel = newViewModel()
+        viewModel.startDiaryEntry(startMillis)
+        pumpUntil(5_000) { viewModel.diaryStartMillis.value == startMillis }
+        viewModel.stopDiaryEntry(startMillis + 8 * 60 * 60 * 1000L)
+        pumpUntil(5_000) { viewModel.diaryPendingStopMillis.value != null }
+
+        val results = mutableListOf<Boolean>()
+        viewModel.saveDiaryEntry(
+            latencyMinutes = 15,
+            awakenings = 2,
+            wasoMinutes = 20,
+            subjectiveQuality = 4
+        ) { results.add(it) }
+        viewModel.saveDiaryEntry(
+            latencyMinutes = 15,
+            awakenings = 2,
+            wasoMinutes = 20,
+            subjectiveQuality = 4
+        ) { results.add(it) }
+        pumpUntil(5_000) { results.size == 2 }
+
+        assertThat(results.count { it }).isEqualTo(1)
+        runBlocking {
+            assertThat(sleepRepository.getAllCompletedSessions()).hasSize(1)
+        }
+        Unit
+    }
+
+    @Test
+    fun coldStartStartDiaryEntryDoesNotOverwritePersistedBlock() {
+        val persistedStart = 1_767_841_200_000L
+        val persistedStop = persistedStart + 8 * 60 * 60 * 1000L
+        runBlocking {
+            preferences.setDiaryStartMillis(persistedStart)
+            preferences.setDiaryPendingStopMillis(persistedStop)
+        }
+        // Fresh ViewModel: mirrors still hold their null initial values.
+        val viewModel = newViewModel()
+
+        viewModel.startDiaryEntry(persistedStart + 60_000L)
+        pumpUntil(2_000) { false }
+
+        runBlocking {
+            assertThat(preferences.diaryStartMillis.first()).isEqualTo(persistedStart)
+            assertThat(preferences.diaryPendingStopMillis.first()).isEqualTo(persistedStop)
+            preferences.clearDiaryBlock()
+        }
+        Unit
+    }
+
+    @Test
+    fun coldStartStartDiaryEntryBailsWhenPendingStopPersisted() {
+        val persistedStop = 1_767_841_200_000L
+        runBlocking { preferences.setDiaryPendingStopMillis(persistedStop) }
+        val viewModel = newViewModel()
+
+        viewModel.startDiaryEntry(persistedStop - 8 * 60 * 60 * 1000L)
+        pumpUntil(2_000) { false }
+
+        runBlocking {
+            assertThat(preferences.diaryStartMillis.first()).isNull()
+            assertThat(preferences.diaryPendingStopMillis.first()).isEqualTo(persistedStop)
+            preferences.clearDiaryBlock()
+        }
+        Unit
+    }
 }
