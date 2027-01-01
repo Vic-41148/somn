@@ -72,7 +72,7 @@ class YamnetActor<T>(
  * (4.3 / F02). Runs 15,600-sample windows across buffers up to 30 seconds and
  * aggregates per-class scores cleanly.
  */
-class YamnetAudioClassifier(modelFile: File) {
+class YamnetAudioClassifier(modelFile: File) : BedroomAudioClassifier {
 
     private val interpreter: Interpreter
     private val actor: YamnetActor<FloatArray>
@@ -93,10 +93,10 @@ class YamnetAudioClassifier(modelFile: File) {
         )
     }
 
-    val droppedWindowCount: Int get() = actor.droppedCount
+    override val droppedWindowCount: Int get() = actor.droppedCount
 
     /** Returns detailed multi-window inference metadata, or null if empty or dropped. */
-    fun classifyDetailed(buffer: ShortArray): YamnetInferenceResult? {
+    override fun classifyDetailed(buffer: ShortArray): YamnetInferenceResult? {
         if (buffer.isEmpty()) return null
         val windows = toYamnetWindows(buffer)
         val futures = windows.map { actor.submit(it) }
@@ -110,14 +110,14 @@ class YamnetAudioClassifier(modelFile: File) {
     }
 
     /** Convenience wrapper returning only the mapped [AudioEventType]. */
-    fun classify(buffer: ShortArray): AudioEventType? = classifyDetailed(buffer)?.type
+    override fun classify(buffer: ShortArray): AudioEventType? = classifyDetailed(buffer)?.type
 
     var lastTopClassName: String? = null
         private set
     var lastTopScore: Float = 0f
         private set
 
-    fun close() {
+    override fun close() {
         actor.close()
     }
 

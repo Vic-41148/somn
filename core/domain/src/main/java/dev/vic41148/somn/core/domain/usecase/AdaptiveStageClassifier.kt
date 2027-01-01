@@ -29,6 +29,23 @@ data class AdaptiveClassificationResult(
 )
 
 /**
+ * Result of the v0.2.9 shadow vector settling gate (Item 1.1). Shadow-only:
+ * never controls visible scalar staging or `UNKNOWN` guards.
+ */
+data class ShadowVectorGateResult(
+    val passed: Boolean,
+    val settledCount: Int,
+    val excludedCount: Int,
+    val p25All: Float,
+    val p25Settled: Float,
+    val p90Settled: Float,
+    val ratio: Float,
+    val movementEpochs: Int,
+    val interiorBouts: Int = 0,
+    val interiorMovementEpochs: Int = 0
+)
+
+/**
  * Per-night adaptive sleep stage classifier and plausibility post-processor
  * (F04 / #204). Runs at session finalization over persisted epochs; live
  * Smart Wake continues using the causal [ClassifySleepStageUseCase].
@@ -37,6 +54,16 @@ class AdaptiveStageClassifier {
 
     companion object {
         const val MIN_ADAPTIVE_EPOCHS = 10
+        const val SETTLE_CONSECUTIVE_EPOCHS = 2
+        const val SHADOW_GATE_MIN_SETTLED_EPOCHS = 240
+        const val SHADOW_GATE_MIN_RATIO = 3.0f
+        const val SHADOW_GATE_MIN_MOVEMENT_EPOCHS = 4
+        const val SHADOW_GATE_MIN_INTERIOR_BOUTS = 4
+        const val SHADOW_GATE_TAIL_TRIM_EPOCHS = 10
+        const val SHADOW_GATE_BOUT_GAP_EPOCHS = 2
+        const val SHADOW_MOVEMENT_MULTIPLIER = 4.0f
+        const val SHADOW_TILT_DEG_THRESHOLD = 0.5f
+        private const val SHADOW_VEC_FLOOR = 1e-6f
 
         private const val ACCEL_FLAT_IQR_FLOOR = 0.002f
         private const val ACCEL_FLAT_P75_FLOOR = 0.008f
@@ -141,6 +168,116 @@ class AdaptiveStageClassifier {
             if (isFlatMovementSignal(epochs, mode, placement)) return true
             val nonAwake = epochs.filter { it.stage != SleepStage.AWAKE }
             return nonAwake.isNotEmpty() && nonAwake.all { it.stage == SleepStage.UNKNOWN }
+        }
+
+        /**
+         * v0.2.9 Item 1.1 shadow-only vector settling gate (matches `somn_final_checks.py`).
+         * Never gates visible scalar staging or `UNKNOWN` guards.
+         */
+        fun evaluateShadowVectorSettlingGate(epochs: List<SleepEpoch>): ShadowVectorGateResult {
+            val sorted = epochs.sortedBy { it.timestampMillis }
+            val nonNullValues = sorted.mapNotNull { it.vecRms?.takeIf(Float::isFinite) }.sorted()
+            if (nonNullValues.isEmpty()) {
+                return ShadowVectorGateResult(
+                    passed = false,
+                    settledCount = 0,
+                    excludedCount = sorted.size,
+                    p25All = 0f,
+                    p25Settled = 0f,
+                    p90Settled = 0f,
+                    ratio = 0f,
+                    movementEpochs = 0
+                )
+            }
+            val p25All = percentile(nonNullValues, 0.25f)
+            val settleThreshold = SHADOW_MOVEMENT_MULTIPLIER * max(p25All, SHADOW_VEC_FLOOR)
+
+            val settledEpochs = ArrayList<SleepEpoch>(sorted.size)
+            var settled = false
+            var consecutiveQuiet = 0
+            for (epoch in sorted) {
+                val v = epoch.vecRms?.takeIf(Float::isFinite)
+                if (v == null) {
+                    settled = false
+                    consecutiveQuiet = 0
+                    continue
+                }
+                if (!settled) {
+                    if (v <= settleThreshold) {
+                        consecutiveQuiet++
+                        settled = consecutiveQuiet >= SETTLE_CONSECUTIVE_EPOCHS
+                    } else {
+                        consecutiveQuiet = 0
+                    }
+                }
+                if (settled) {
+                    settledEpochs.add(epoch)
+                }
+            }
+            val excludedCount = sorted.size - settledEpochs.size
+            if (settledEpochs.size < 2) {
+                return ShadowVectorGateResult(
+                    passed = false,
+                    settledCount = settledEpochs.size,
+                    excludedCount = excludedCount,
+                    p25All = p25All,
+                    p25Settled = 0f,
+                    p90Settled = 0f,
+                    ratio = 0f,
+                    movementEpochs = 0
+                )
+            }
+            val settledSorted = settledEpochs.map { it.vecRms!! }.sorted()
+            val p25Settled = percentile(settledSorted, 0.25f)
+            val p90Settled = percentile(settledSorted, 0.90f)
+            val denom = max(p25Settled, SHADOW_VEC_FLOOR)
+            val ratio = p90Settled / denom
+            val movementThreshold = SHADOW_MOVEMENT_MULTIPLIER * denom
+            val movementEpochs = settledEpochs.count { epoch ->
+                epoch.vecRms!! > movementThreshold ||
+                    (epoch.deltaThetaMaxDeg?.takeIf(Float::isFinite) ?: 0f) > SHADOW_TILT_DEG_THRESHOLD
+            }
+            val interiorEpochs = if (settledEpochs.size > 2 * SHADOW_GATE_TAIL_TRIM_EPOCHS) {
+                settledEpochs.dropLast(SHADOW_GATE_TAIL_TRIM_EPOCHS)
+            } else {
+                settledEpochs
+            }
+            var interiorMovementEpochs = 0
+            var interiorBouts = 0
+            var lastMoveIdx = -1
+            var interiorMaxVec = 0f
+            var interiorMaxTiltDeg = 0f
+            for (idx in interiorEpochs.indices) {
+                val epoch = interiorEpochs[idx]
+                val v = epoch.vecRms!!
+                val tilt = epoch.deltaThetaMaxDeg?.takeIf(Float::isFinite) ?: 0f
+                if (v > interiorMaxVec) interiorMaxVec = v
+                if (tilt > interiorMaxTiltDeg) interiorMaxTiltDeg = tilt
+                if (v > movementThreshold || tilt > SHADOW_TILT_DEG_THRESHOLD) {
+                    interiorMovementEpochs++
+                    if (lastMoveIdx < 0 || idx - lastMoveIdx > SHADOW_GATE_BOUT_GAP_EPOCHS) {
+                        interiorBouts++
+                    }
+                    lastMoveIdx = idx
+                }
+            }
+            val interiorMaxRatio = interiorMaxVec / denom
+            val passed = settledEpochs.size >= SHADOW_GATE_MIN_SETTLED_EPOCHS &&
+                interiorBouts >= SHADOW_GATE_MIN_INTERIOR_BOUTS &&
+                interiorMovementEpochs >= SHADOW_GATE_MIN_MOVEMENT_EPOCHS &&
+                (interiorMaxRatio >= SHADOW_GATE_MIN_RATIO || interiorMaxTiltDeg > SHADOW_TILT_DEG_THRESHOLD)
+            return ShadowVectorGateResult(
+                passed = passed,
+                settledCount = settledEpochs.size,
+                excludedCount = excludedCount,
+                p25All = p25All,
+                p25Settled = p25Settled,
+                p90Settled = p90Settled,
+                ratio = ratio,
+                movementEpochs = movementEpochs,
+                interiorBouts = interiorBouts,
+                interiorMovementEpochs = interiorMovementEpochs
+            )
         }
 
         private fun percentile(sorted: List<Float>, p: Float): Float {

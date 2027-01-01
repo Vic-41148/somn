@@ -931,6 +931,11 @@ class SettingsViewModel @Inject constructor(
                     backupRepository.withBackupLock {
                         sleepRepository.deleteAllData()
                         if (!backupRepository.deleteAppStorageBackupCopies()) fullyDeleted = false
+                        context?.let { ctx ->
+                            if (!dev.vic41148.somn.core.data.diagnostics.SensingDiagnosticLogStore.deleteAll(ctx)) {
+                                fullyDeleted = false
+                            }
+                        }
                         preferencesRepository.clearAll()
                     }
                 }

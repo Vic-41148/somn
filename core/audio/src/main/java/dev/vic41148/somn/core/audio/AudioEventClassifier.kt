@@ -21,7 +21,8 @@ class AudioEventClassifier(
     private val yamnetClassify: ((ShortArray) -> AudioEventType?)? = null,
     sensitivityOffsetDb: Float = 0f,
     private val noiseFloor: AdaptiveNoiseFloor = AdaptiveNoiseFloor(),
-    private val yamnetClassifyDetailed: ((ShortArray) -> YamnetInferenceResult?)? = null
+    private val yamnetClassifyDetailed: ((ShortArray) -> YamnetInferenceResult?)? = null,
+    private val onRejectedEvent: ((reason: String, db: Int, dbOverFloor: Double, rawLabel: String?, confidence: Float?) -> Unit)? = null
 ) {
 
     companion object {
@@ -30,8 +31,8 @@ class AudioEventClassifier(
         private const val SUB_WINDOW_SAMPLES = 1600 // 100ms at 16kHz for sub-second cough timing
         private const val FLOOR_WINDOW_SAMPLES = 4000 // 250ms at 16kHz (4 Hz floor updates)
         private const val LOUD_THRESHOLD_DB = 45.0
-        private const val ADAPTIVE_MARGIN_DB = 13.0
-        private const val MIN_SILENT_ROOM_DB = 36.0
+        const val ADAPTIVE_MARGIN_DB = 13.0
+        const val MIN_SILENT_ROOM_DB = 36.0
         private const val MAX_ROOM_FLOOR_DB = 70.0
         private const val MIN_FALLBACK_EMIT_DB = 50
 
@@ -64,6 +65,32 @@ class AudioEventClassifier(
     private var epochMarginDbSum = 0.0
     private var epochMarginDbCount = 0
 
+    @Volatile
+    var lastBufferWasLoud: Boolean = false
+        private set
+
+    val isInOpenEpisode: Boolean
+        get() = loudBufferCount > 0
+
+    /**
+     * Clears any in-progress open episode buffer and counters after an audio
+     * capture buffer drop (v0.2.9 Item 1.4), while keeping the warmed-up
+     * ambient [noiseFloor] intact.
+     */
+    fun resetStreamingState() {
+        loudBufferCount = 0
+        quietBufferCount = 0
+        eventStartTime = 0L
+        maxIntensity = 0
+        maxDbOverFloor = 0.0
+        sumZcr = 0L
+        maxZcr = 0
+        bufferedSampleCount = 0
+        epochMarginDbSum = 0.0
+        epochMarginDbCount = 0
+        lastBufferWasLoud = false
+    }
+
     /**
      * Returns the mean dB-over-noise-floor observed since the previous call
      * (4.4 / F03), or null if the adaptive floor is not yet warmed up or no
@@ -81,7 +108,10 @@ class AudioEventClassifier(
      * Processes an audio buffer and returns an AudioEvent if an event just finished.
      */
     fun processBuffer(buffer: ShortArray, sessionId: Long, timestampMillis: Long): Pair<AudioEvent, ShortArray>? {
-        if (buffer.isEmpty()) return null
+        if (buffer.isEmpty()) {
+            lastBufferWasLoud = false
+            return null
+        }
         val rms = calculateRMS(buffer)
         val db = calculateDecibels(rms)
         val zcr = calculateZCR(buffer)
@@ -95,6 +125,7 @@ class AudioEventClassifier(
         } else {
             db > (LOUD_THRESHOLD_DB - clampedOffsetDb)
         }
+        lastBufferWasLoud = isLoud
 
         // Freeze the ambient floor during open episodes once warm-up has completed,
         // and during warm-up itself if the input is far louder than any plausible
@@ -174,6 +205,24 @@ class AudioEventClassifier(
         // still runs untouched when YAMNet is unavailable (no detailed result).
         val yamnetGatedToAmbient = yamnetResult != null &&
             (yamnetResult.type == null || yamnetResult.confidence < MIN_YAMNET_CONFIDENCE)
+        if (yamnetResult != null) {
+            when {
+                yamnetResult.type == null -> onRejectedEvent?.invoke(
+                    "yamnet_unmapped",
+                    maxIntensity,
+                    maxDbOverFloor,
+                    yamnetResult.rawLabel,
+                    yamnetResult.confidence
+                )
+                yamnetResult.confidence < MIN_YAMNET_CONFIDENCE -> onRejectedEvent?.invoke(
+                    "yamnet_low_conf",
+                    maxIntensity,
+                    maxDbOverFloor,
+                    yamnetResult.rawLabel,
+                    yamnetResult.confidence
+                )
+            }
+        }
         val type = when {
             // F02: DEVICE_NOISE from YAMNet never falls back to ZCR SNORE.
             yamnetType == AudioEventType.DEVICE_NOISE -> AudioEventType.DEVICE_NOISE
@@ -198,10 +247,38 @@ class AudioEventClassifier(
 
         val peakOverFloor = maxDbOverFloor
         val accepted = if (noiseFloor.isReady) {
-            peakOverFloor >= (ADAPTIVE_MARGIN_DB - clampedOffsetDb) &&
-                event.intensityDecibels > (MIN_SILENT_ROOM_DB - clampedOffsetDb)
+            val clearsMargin = peakOverFloor >= (ADAPTIVE_MARGIN_DB - clampedOffsetDb)
+            val clearsFloor = event.intensityDecibels > (MIN_SILENT_ROOM_DB - clampedOffsetDb)
+            if (!clearsMargin) {
+                onRejectedEvent?.invoke(
+                    "below_margin",
+                    event.intensityDecibels,
+                    peakOverFloor,
+                    yamnetResult?.rawLabel,
+                    yamnetResult?.confidence
+                )
+            } else if (!clearsFloor) {
+                onRejectedEvent?.invoke(
+                    "below_floor",
+                    event.intensityDecibels,
+                    peakOverFloor,
+                    yamnetResult?.rawLabel,
+                    yamnetResult?.confidence
+                )
+            }
+            clearsMargin && clearsFloor
         } else {
-            event.intensityDecibels > (MIN_FALLBACK_EMIT_DB - clampedOffsetDb)
+            val clearsFallback = event.intensityDecibels > (MIN_FALLBACK_EMIT_DB - clampedOffsetDb)
+            if (!clearsFallback) {
+                onRejectedEvent?.invoke(
+                    "below_floor",
+                    event.intensityDecibels,
+                    peakOverFloor,
+                    yamnetResult?.rawLabel,
+                    yamnetResult?.confidence
+                )
+            }
+            clearsFallback
         }
 
         loudBufferCount = 0
