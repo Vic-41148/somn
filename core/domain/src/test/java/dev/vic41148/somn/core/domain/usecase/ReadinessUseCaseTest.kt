@@ -15,14 +15,17 @@ import java.util.Locale
 
 class ReadinessUseCaseTest {
 
+    private val zone: ZoneId = java.time.ZoneOffset.UTC
+    private val today: LocalDate = LocalDate.of(2026, 3, 15)
+
     private fun sessionOn(
         date: LocalDate,
         hour: Int = 23,
         score: Int = 75,
         durationMinutes: Int = 450
     ) = SleepSession(
-        startTimeMillis = date.atTime(hour, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
-        endTimeMillis = date.plusDays(1).atTime(7, 0).atZone(ZoneId.systemDefault()).toInstant()
+        startTimeMillis = date.atTime(hour, 0).atZone(zone).toInstant().toEpochMilli(),
+        endTimeMillis = date.plusDays(1).atTime(7, 0).atZone(zone).toInstant()
             .toEpochMilli(),
         sleepDurationMinutes = durationMinutes,
         timeInBedMinutes = durationMinutes + 20,
@@ -38,8 +41,8 @@ class ReadinessUseCaseTest {
         dailyBreakdown = emptyList()
     )
 
-    private fun nowMillis(): Long = LocalDate.now().atTime(12, 0)
-        .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    private fun nowMillis(): Long = today.atTime(12, 0)
+        .atZone(zone).toInstant().toEpochMilli()
 
     @Test
     fun `empty sessions return null`() {
@@ -48,7 +51,7 @@ class ReadinessUseCaseTest {
 
     @Test
     fun `zero duration accidental sessions are excluded from the window`() {
-        val today = LocalDate.now()
+        val today = this.today
         val zeroTap = sessionOn(today, score = 30, durationMinutes = 0)
 
         // A lone 0m row is not a night: nothing to assess.
@@ -62,7 +65,7 @@ class ReadinessUseCaseTest {
 
     @Test
     fun `great week is READY`() {
-        val today = LocalDate.now()
+        val today = this.today
         val sessions = (0..6).map { sessionOn(today.minusDays(it.toLong()), score = 85) }
         val result = assessReadiness(sessions, noDebt(), nowMillis = nowMillis())!!
         assertThat(result.zone).isEqualTo(ReadinessZone.READY)
@@ -72,7 +75,7 @@ class ReadinessUseCaseTest {
 
     @Test
     fun `heavy debt drags verdict to REST`() {
-        val today = LocalDate.now()
+        val today = this.today
         val badHours = listOf(21, 1, 23, 2, 0, 22, 3)
         val sessions = badHours.mapIndexed { i, h ->
             sessionOn(today.minusDays(i.toLong()), hour = h, score = 38, durationMinutes = 300)
@@ -84,7 +87,7 @@ class ReadinessUseCaseTest {
 
     @Test
     fun `short last night caps the zone despite perfect vitals`() {
-        val today = LocalDate.now()
+        val today = this.today
         val sessions = (1..6).map { sessionOn(today.minusDays(it.toLong()), score = 90) } +
             sessionOn(today, score = 30, durationMinutes = 180)
         val vitals = VitalsDeviation(restingHrDeltaBpm = 0f, hrvDeltaMs = 5f, tempDeltaCelsius = 0f)
@@ -94,7 +97,7 @@ class ReadinessUseCaseTest {
 
     @Test
     fun `missing debt and vitals still score from sleep signals`() {
-        val today = LocalDate.now()
+        val today = this.today
         val sessions = (0..4).map { sessionOn(today.minusDays(it.toLong()), score = 80) }
         val result = assessReadiness(sessions, null, null, nowMillis = nowMillis())!!
         assertThat(result.zone).isEqualTo(ReadinessZone.READY)
@@ -103,7 +106,7 @@ class ReadinessUseCaseTest {
 
     @Test
     fun `scattered bedtimes score lower than steady ones`() {
-        val today = LocalDate.now()
+        val today = this.today
         val steady = (0..4).map { sessionOn(today.minusDays(it.toLong()), hour = 23, score = 75) }
         val scatteredHours = listOf(21, 1, 23, 2, 22)
         val scattered = scatteredHours.mapIndexed { i, h ->
@@ -164,7 +167,7 @@ class ReadinessUseCaseTest {
 
     @Test
     fun `fewer than 3 nights is uncalibrated`() {
-        val today = LocalDate.now()
+        val today = this.today
         val sessions = listOf(sessionOn(today, score = 80), sessionOn(today.minusDays(1), score = 80))
         val result = assessReadiness(sessions, null, null, nowMillis = nowMillis())!!
         assertThat(result.isCalibrated).isFalse()
@@ -173,7 +176,7 @@ class ReadinessUseCaseTest {
 
     @Test
     fun `high prior-day activity adds contributor and boosts the verdict`() {
-        val today = LocalDate.now()
+        val today = this.today
         val sessions = (0..6).map { sessionOn(today.minusDays(it.toLong()), score = 80) }
         val activity = ActivityDeviation(priorDaySteps = 12_000, priorDayActiveMinutes = 60)
         val without = assessReadiness(sessions, noDebt(), nowMillis = nowMillis())!!
@@ -186,7 +189,7 @@ class ReadinessUseCaseTest {
 
     @Test
     fun `missing activity is skipped not scored as quiet`() {
-        val today = LocalDate.now()
+        val today = this.today
         val sessions = (0..6).map { sessionOn(today.minusDays(it.toLong()), score = 80) }
         val result = assessReadiness(sessions, noDebt(), nowMillis = nowMillis())!!
         assertThat(result.contributors.none { it.label == "Yesterday's activity" }).isTrue()
@@ -194,7 +197,7 @@ class ReadinessUseCaseTest {
 
     @Test
     fun `zero prior-day steps scores the activity contributor zero`() {
-        val today = LocalDate.now()
+        val today = this.today
         val sessions = (0..4).map { sessionOn(today.minusDays(it.toLong()), score = 80) }
         val activity = ActivityDeviation(priorDaySteps = 0, priorDayActiveMinutes = 0)
         val result = assessReadiness(sessions, noDebt(), activity = activity, nowMillis = nowMillis())!!
@@ -226,11 +229,13 @@ class ReadinessUseCaseTest {
 
     @Test
     fun `real debt and vitals change the verdict the null widget inputs produced`() {
-        val today = LocalDate.now()
+        val today = this.today
         val sessions = (0..6).map {
             sessionOn(today.minusDays(it.toLong()), score = 80, durationMinutes = 360)
         }
-        val debt = SleepDebtUseCase().calculate(sessions, targetSleepMinutes = 480).first
+        val debt = SleepDebtUseCase().calculate(
+            sessions, targetSleepMinutes = 480, zone = zone, today = today
+        ).first
         assertThat(debt.totalDebtMinutes).isGreaterThan(0)
         val snaps = (1..5).map { id ->
             ExternalVitalsSnapshot(
@@ -262,7 +267,7 @@ class ReadinessUseCaseTest {
 
     @Test
     fun `partial activity data averages only what is present`() {
-        val today = LocalDate.now()
+        val today = this.today
         val sessions = (0..4).map { sessionOn(today.minusDays(it.toLong()), score = 80) }
         val stepsOnly = ActivityDeviation(priorDaySteps = 5_000, priorDayActiveMinutes = null)
         val result = assessReadiness(sessions, noDebt(), activity = stepsOnly, nowMillis = nowMillis())!!

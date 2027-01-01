@@ -11,7 +11,8 @@ import java.time.ZoneId
 
 class BehaviorScienceTest {
 
-    private val zone = ZoneId.systemDefault()
+    private val zone: ZoneId = java.time.ZoneOffset.UTC
+    private val fixedToday: LocalDate = LocalDate.of(2026, 3, 15)
 
     private fun sessionOn(date: LocalDate, score: Int = 70, efficiency: Float = 88f) =
         SleepSession(
@@ -142,7 +143,8 @@ class BehaviorScienceTest {
 
     @Test
     fun `detectShifts finds alcohol doubling plus efficiency slide`() {
-        val today = LocalDate.now()
+        val today = fixedToday
+        val nowMillis = today.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
         val sessions = (1..60).map { ago ->
             sessionOn(
                 today.minusDays(ago.toLong()),
@@ -154,16 +156,17 @@ class BehaviorScienceTest {
             listOf(2, 5, 9, 13, 17, 21, 25, 29).forEach { add(alcoholLog(today.minusDays(it.toLong()))) }
             listOf(35, 45, 55).forEach { add(alcoholLog(today.minusDays(it.toLong()))) }
         }
-        val flags = detectShifts(sessions, logs)
+        val flags = detectShifts(sessions, logs, nowMillis = nowMillis, zone = zone)
         assertThat(flags.map { it.title }).contains("Alcohol frequency doubled this month")
         assertThat(flags.map { it.title }).hasSize(2)
     }
 
     @Test
     fun `detectShifts quiet on healthy data`() {
-        val today = LocalDate.now()
+        val today = fixedToday
+        val nowMillis = today.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
         val sessions = (1..60).map { sessionOn(today.minusDays(it.toLong())) }
-        assertThat(detectShifts(sessions, emptyList())).isEmpty()
+        assertThat(detectShifts(sessions, emptyList(), nowMillis = nowMillis, zone = zone)).isEmpty()
     }
 
     @Test

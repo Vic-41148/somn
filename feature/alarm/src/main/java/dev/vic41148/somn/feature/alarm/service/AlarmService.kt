@@ -105,6 +105,10 @@ class AlarmService : Service() {
      */
     private var alarmEpisode = 0
 
+    internal val currentEpisodeForTest: Int get() = alarmEpisode
+    internal val isSoundPlayingForTest: Boolean get() = mediaPlayer != null
+    internal var onStartAlarmSettledForTest: (() -> Unit)? = null
+
     /** WAKE-01/02: lifecycle of one alarm-firing episode, including the post-dismiss wake check. */
     enum class AlarmPhase { FIRING, AWAITING_WAKE_CONFIRMATION, DISMISSED }
 
@@ -116,7 +120,7 @@ class AlarmService : Service() {
         private const val WAKE_CONFIRM_REQUEST_CODE = 0x30000002
 
         /** Fail-open cap, after this many missed wake confirmations, dismiss outright rather than ring forever. */
-        private const val MAX_WAKE_CONFIRM_ATTEMPTS = 3
+        internal const val MAX_WAKE_CONFIRM_ATTEMPTS = 3
 
         private val _isAlarmFiring = MutableStateFlow(false)
         val isAlarmFiring: StateFlow<Boolean> = _isAlarmFiring.asStateFlow()
@@ -168,6 +172,16 @@ class AlarmService : Service() {
                 putExtra("snooze_minutes", durationMinutes)
             }
             context.startService(intent)
+        }
+
+        internal fun resetStaticStateForTest() {
+            _isAlarmFiring.value = false
+            _currentAlarmLabel.value = ""
+            _currentCaptchaType.value = "NONE"
+            _canSnooze.value = true
+            _phase.value = AlarmPhase.FIRING
+            _wakeConfirmDeadlineMillis.value = null
+            snoozeCount = 0
         }
     }
 
@@ -609,6 +623,7 @@ class AlarmService : Service() {
                     vibrator?.vibrate(effect)
                 }
             }
+            onStartAlarmSettledForTest?.invoke()
         }
     }
 

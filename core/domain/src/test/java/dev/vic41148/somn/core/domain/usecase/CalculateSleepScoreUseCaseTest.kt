@@ -236,17 +236,16 @@ class CalculateSleepScoreUseCaseTest {
         assertThat(scoreA.efficiencyScore).isEqualTo(0)
         assertThat(scoreA.deepSleepScore).isEqualTo(0)
 
-        // Moderate: dur=100, cons=79 (30m variance hits the <45 bucket: (60 + 15*1.33).toInt()), wake=75 (2 wakes) -> (2500+1580+1125)/60 = 86
+        // Moderate: dur=100, cons=79 (30m variance hits the <45 bucket), wake=75 (2 wakes) -> 86
         val modFlat = session(sleepDurationMinutes = 480, sleepEfficiency = 100f, deepSleepPercent = 0f, wakeEvents = 2)
         val modScore = useCase(modFlat, efficiencyAndStagesEstimated = false, averageBedtimeVarianceMinutes = 30f)
         assertThat(modScore.consistencyScore).isEqualTo(79)
-        assertThat(modScore.totalScore).isEqualTo((100 * 25 + 79 * 20 + 75 * 15) / 60)
+        assertThat(modScore.totalScore).isEqualTo(86)
 
         // Poor: dur=24 (180m), cons=10 (90m var), wake=20 (6 wakes) -> (600+200+300)/60 = 18
         val poorFlat = session(sleepDurationMinutes = 180, sleepEfficiency = 100f, deepSleepPercent = 0f, wakeEvents = 6)
         val poorScore = useCase(poorFlat, efficiencyAndStagesEstimated = false, averageBedtimeVarianceMinutes = 90f)
-        val expectedPoor = (poorScore.durationScore * 25 + poorScore.consistencyScore * 20 + poorScore.wakeEventsScore * 15) / 60
-        assertThat(poorScore.totalScore).isEqualTo(expectedPoor)
+        assertThat(poorScore.totalScore).isEqualTo(18)
     }
 
     @Test
@@ -492,5 +491,34 @@ class CalculateSleepScoreUseCaseTest {
         assertThat(details.russianExplanation.lowercase()).contains("дневника")
         assertThat(details.russianExplanation.lowercase()).doesNotContain("эффективность")
         assertThat(details.russianExplanation.lowercase()).doesNotContain("глубокий сон")
+    }
+
+    @Test
+    fun invoke_unequalDurationAndEfficiency_appliesDistinctWeights() {
+        // High duration (100 * 0.25 = 25) + low efficiency (28 * 0.20 = 5.6) + 20 + 20 + 15 = 85.6 -> 85.
+        // Swapping weights (0.20 <-> 0.25) would yield 82.
+        val highDurLowEff = session(
+            sleepDurationMinutes = 480,
+            sleepEfficiency = 40f,
+            deepSleepPercent = 20f,
+            wakeEvents = 0
+        )
+        val scoreA = useCase(highDurLowEff, efficiencyAndStagesEstimated = true, averageBedtimeVarianceMinutes = 0f)
+        assertThat(scoreA.durationScore).isEqualTo(100)
+        assertThat(scoreA.efficiencyScore).isEqualTo(28)
+        assertThat(scoreA.totalScore).isEqualTo(85)
+
+        // Reverse: low duration (360m = 75% uncapped, score 70 * 0.25 = 17.5) + high efficiency (100 * 0.20 = 20) + 20 + 20 + 15 = 92.5 -> 92.
+        // Swapping weights (0.20 <-> 0.25) would yield 94.
+        val lowDurHighEff = session(
+            sleepDurationMinutes = 360,
+            sleepEfficiency = 95f,
+            deepSleepPercent = 20f,
+            wakeEvents = 0
+        )
+        val scoreB = useCase(lowDurHighEff, efficiencyAndStagesEstimated = true, averageBedtimeVarianceMinutes = 0f)
+        assertThat(scoreB.durationScore).isEqualTo(70)
+        assertThat(scoreB.efficiencyScore).isEqualTo(100)
+        assertThat(scoreB.totalScore).isEqualTo(92)
     }
 }

@@ -110,9 +110,11 @@ class DatabaseKeyManager @Inject constructor(
      */
     private val nativeLoaded = AtomicBoolean(false)
 
+    internal var nativeLoader: () -> Unit = { System.loadLibrary("sqlcipher") }
+
     private fun loadNative() {
         if (nativeLoaded.compareAndSet(false, true)) {
-            System.loadLibrary("sqlcipher")
+            nativeLoader()
         }
     }
 

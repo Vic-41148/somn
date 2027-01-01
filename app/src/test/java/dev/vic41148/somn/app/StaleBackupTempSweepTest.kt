@@ -1,5 +1,6 @@
 package dev.vic41148.somn.app
 
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -11,8 +12,17 @@ class StaleBackupTempSweepTest {
 
     private val now = 1_800_000_000_000L
     private val hour = 3_600_000L
+    private val createdDirs = mutableListOf<File>()
 
-    private fun tempDir(): File = Files.createTempDirectory("sweep-test").toFile()
+    private fun tempDir(): File = Files.createTempDirectory("sweep-test").toFile().also {
+        createdDirs += it
+    }
+
+    @After
+    fun tearDown() {
+        createdDirs.forEach { it.deleteRecursively() }
+        createdDirs.clear()
+    }
 
     private fun fileIn(dir: File, name: String, ageMs: Long): File =
         File(dir, name).apply {

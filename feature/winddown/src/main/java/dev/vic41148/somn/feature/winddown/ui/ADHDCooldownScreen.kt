@@ -23,6 +23,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.vic41148.somn.feature.winddown.R
 
+internal const val ADHD_DOT_COUNT = 4
+
+internal fun adhdActiveDot(tapCount: Int): Int = Math.floorMod(tapCount, ADHD_DOT_COUNT)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ADHDCooldownScreen(
@@ -60,9 +64,9 @@ fun ADHDCooldownScreen(
             )
             Spacer(modifier = Modifier.height(32.dp))
 
-            val activeDot = count % 4
+            val activeDot = adhdActiveDot(count)
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                repeat(4) { idx ->
+                repeat(ADHD_DOT_COUNT) { idx ->
                     val dotLabel = stringResource(R.string.adhd_dot_label, idx + 1)
                     Box(
                         modifier = Modifier

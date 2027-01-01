@@ -134,19 +134,23 @@ class SleepTrackingDuplicateStartTest {
         vm.startTracking(context, TrackingMode.ACCELEROMETER, SessionType.MAIN_SLEEP)
         vm.startTracking(context, TrackingMode.ACCELEROMETER, SessionType.MAIN_SLEEP)
 
-        val deadline = System.currentTimeMillis() + 2_000L
-        while (System.currentTimeMillis() < deadline) {
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2)
+        while (System.nanoTime() < deadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             if (database.sleepSessionDao().getActiveSession() != null) break
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
         Shadows.shadowOf(Looper.getMainLooper()).idle()
 
         val allSessions = database.sleepSessionDao().getRecentSessions(10)
         val active = database.sleepSessionDao().getActiveSession()
         assertThat(active).isNotNull()
-        // Wait briefly to confirm no second insert raced through
-        Thread.sleep(50)
+        // Pump main looper briefly to confirm no second insert raced through
+        val settleDeadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(50)
+        while (System.nanoTime() < settleDeadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
+        }
         Shadows.shadowOf(Looper.getMainLooper()).idle()
         val count = database.query("SELECT COUNT(*) FROM sleep_sessions WHERE isCompleted = 0", null).use { c ->
             c.moveToFirst()
@@ -228,11 +232,11 @@ class SleepTrackingDuplicateStartTest {
             3
         )
 
-        val deadline = System.currentTimeMillis() + 3_000L
-        while (System.currentTimeMillis() < deadline) {
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3)
+        while (System.nanoTime() < deadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             if (database.sleepSessionDao().getById(newestId)?.isCompleted == true) break
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
 
         assertThat(database.sleepSessionDao().getById(newestId)?.isCompleted).isTrue()

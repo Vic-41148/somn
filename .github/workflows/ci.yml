@@ -131,10 +131,11 @@ jobs:
       # (app, core:data, feature:settings): shared tests execute against the store classpath
       # (NoOpNasClient, store SettingsScreen), which standalone-only runs never compile.
       # Tests that legitimately exercise standalone-only APIs live in src/testStandalone.
-      # The README test-count step below counts only testStandaloneDebugUnitTest and
-      # non-flavored testDebugUnitTest XMLs, so store results never double-count.
       - name: Run unit tests
         run: ./gradlew testStandaloneDebugUnitTest testDebugUnitTest :app:testStoreDebugUnitTest :core:data:testStoreDebugUnitTest :feature:settings:testStoreDebugUnitTest -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace
+
+      - name: Verify core coverage floors (Kover)
+        run: ./gradlew :core:domain:koverVerifyDebug :core:audio:koverVerifyStandaloneDebug :core:data:koverVerifyStandaloneDebug -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace
 
       # A transitive constraint (androidx.emoji2 -> foundation 1.9.0) once forced the app runtime
       # to a newer compose foundation than modules compiled against; FlowRow's changed signature
@@ -143,58 +144,6 @@ jobs:
       # :app ships, so the class of bug is caught in CI instead of by a user.
       - name: Compose foundation versions align (compile == shipped)
         run: ./gradlew verifyComposeFoundationAlignment -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace
-
-      # README.md (and CONTRIBUTING.md) advertise a unit-test count that drifts the moment
-      # anyone adds or removes a test, and nothing complains until a user notices the number is
-      # wrong — the same doc-accuracy problem the emoji guardrail solves. Sum the tests="..."
-      # attributes from the results this job just produced (a fresh checkout, so no stale XMLs)
-      # and fail if either doc's number no longer matches the suite — or if the count was removed
-      # from a doc altogether.
-      #
-      # The suite spans two task result trees because the module set is split by the channel
-      # flavor dimension: flavored modules report under testStandaloneDebugUnitTest, while the
-      # non-flavored core modules (domain/ui/health) report under testDebugUnitTest. To avoid
-      # double-counting a flavored module's src/test (present in BOTH trees), each module's
-      # testDebugUnitTest results are only counted when that module produces no standalone tree.
-      - name: README test count matches the suite
-        run: |
-          set -euo pipefail
-          # || true keeps the assignment from aborting under -o pipefail when no XMLs exist.
-          STANDALONE=$(find . -path '*/build/test-results/testStandaloneDebugUnitTest/TEST-*.xml' -print0 \
-            | xargs -0 grep -ho 'tests="[0-9]*"' 2>/dev/null \
-            | grep -o '[0-9]*' | awk '{s+=$1} END {print s+0}') || true
-          STANDALONE=${STANDALONE:-0}
-          NONFLAVORED=0
-          # core:domain is on compileSdk 35 while core:ui and core:health are on compileSdk 36;
-          # none of the three define a channel flavor, so their unit tests only exist under
-          # testDebugUnitTest. They are listed explicitly here rather than auto-detected: Gradle
-          # testStandaloneDebugUnitTest results dir for EVERY module, so any dir-based heuristic
-          # for "has a flavor" is unreliable. Keep this list in sync with those build files.
-          for module in core/domain core/ui core/health; do
-            for f in "$module"/build/test-results/testDebugUnitTest/TEST-*.xml; do
-              [ -f "$f" ] || continue
-              t=$(grep -o 'tests="[0-9]*"' "$f" | head -1 | grep -o '[0-9]*')
-              NONFLAVORED=$((NONFLAVORED + t))
-            done
-          done
-          TOTAL=$((STANDALONE + NONFLAVORED))
-          echo "Test suite: standalone=$STANDALONE non-flavored=$NONFLAVORED total=$TOTAL"
-          # Anchored to the claim lines so prose that repeats "N unit tests" can't double-match;
-          # tail -1 keeps the last (real) claim if the docs are ever edited to repeat it.
-          README_CLAIMED=$(grep -oE '# [0-9]+ unit tests' README.md | grep -oE '[0-9]+' | tail -1 || true)
-          CONTRIBUTING_CLAIMED=$(grep -oE 'currently runs [0-9]+ unit tests' CONTRIBUTING.md \
-            | grep -oE '[0-9]+' | tail -1 || true)
-          FAIL=0
-          if [ -z "$README_CLAIMED" ] || [ "$README_CLAIMED" != "$TOTAL" ]; then
-            echo "::error::README.md claims \"${README_CLAIMED:-no count} unit tests\" but the suite has $TOTAL — update the count."
-            FAIL=1
-          fi
-          if [ -z "$CONTRIBUTING_CLAIMED" ] || [ "$CONTRIBUTING_CLAIMED" != "$TOTAL" ]; then
-            echo "::error::CONTRIBUTING.md claims \"${CONTRIBUTING_CLAIMED:-no count} unit tests\" but the suite has $TOTAL — update the count."
-            FAIL=1
-          fi
-          [ "$FAIL" -eq 0 ] && echo "OK: README ($README_CLAIMED) and CONTRIBUTING ($CONTRIBUTING_CLAIMED) match the suite ($TOTAL)."
-          exit "$FAIL"
 
       # Debug lint and release lint are different configs (minify/shrink flags change
       # what lint can see); release-only findings hid until now. Runs after the release

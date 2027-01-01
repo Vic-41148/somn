@@ -723,9 +723,119 @@ fun HomeScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // #210: sleep debt + bedtime + wake time summary row.
+                    val sessionZone = remember(session.timezoneId) {
+                        runCatching { java.time.ZoneId.of(session.timezoneId) }
+                            .getOrDefault(java.time.ZoneId.systemDefault())
+                    }
+                    val clockFormatter = remember(use24h, locale, sessionZone) {
+                        java.time.format.DateTimeFormatter
+                            .ofPattern(if (use24h) "HH:mm" else "h:mm a", locale)
+                            .withZone(sessionZone)
+                    }
+                    val debtValue = sleepDebt?.let { debt ->
+                        if (debt.totalDebtMinutes > 0) trackingDuration(debt.totalDebtMinutes) else "0m"
+                    } ?: "—"
+                    val bedTimeText = remember(session.startTimeMillis, clockFormatter) {
+                        clockFormatter.format(java.time.Instant.ofEpochMilli(session.startTimeMillis))
+                    }
+                    val wakeTimeText = remember(session.endTimeMillis, clockFormatter) {
+                        clockFormatter.format(java.time.Instant.ofEpochMilli(session.endTimeMillis))
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        if (showHomeSleepDebt) {
+                            Column(horizontalAlignment = Alignment.Start) {
+                                Text(
+                                    text = debtValue,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = stringResource(R.string.tracking_home_sleep_debt),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Column(horizontalAlignment = if (showHomeSleepDebt) Alignment.CenterHorizontally else Alignment.Start) {
+                            Text(
+                                text = bedTimeText,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = stringResource(R.string.tracking_home_went_to_bed),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = wakeTimeText,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = stringResource(R.string.tracking_home_woke_up),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
 
                     val homeStagesNotEstimated = metrics.stagesNotEstimated
+
+                    if (lastSessionEpochs.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        val stages = remember(lastSessionEpochs, homeStagesNotEstimated) {
+                            val source = if (homeStagesNotEstimated) {
+                                AdaptiveStageClassifier.asStagesNotEstimated(lastSessionEpochs)
+                            } else {
+                                lastSessionEpochs
+                            }
+                            source.map { it.stage }
+                        }
+                        Hypnogram(
+                            stages = stages,
+                            height = 104.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onNavigateToSessionDetail(session.id) },
+                            startTimeMillis = session.startTimeMillis,
+                            epochTimestampsMillis = remember(lastSessionEpochs) {
+                                lastSessionEpochs.map { it.timestampMillis }
+                            },
+                            sessionEndMillis = session.endTimeMillis,
+                            zone = sessionZone,
+                            use24h = use24h,
+                            showStageLabels = !homeStagesNotEstimated,
+                            showCompactLabels = true
+                        )
+                        if (homeStagesNotEstimated) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.stages_not_estimated_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
                     PillRow {
                         MetricChip(
                             label = stringResource(R.string.efficiency),
@@ -733,15 +843,18 @@ fun HomeScreen(
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         )
                         MetricChip(
-                            label = stringResource(R.string.stage_deep),
-                            value = metrics.deepText,
-                            modifier = Modifier.weight(1f).fillMaxHeight()
-                        )
-                        MetricChip(
                             label = stringResource(R.string.tracking_home_wakes),
                             value = "${session.wakeEvents}",
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         )
+                        if (session.sessionType != dev.vic41148.somn.core.domain.model.SessionType.DIARY) {
+                            MetricChip(
+                                label = stringResource(R.string.tracking_home_sounds),
+                                value = "$lastSessionAudioCount",
+                                onClick = { onNavigateToSessionDetail(session.id) },
+                                modifier = Modifier.weight(1f).fillMaxHeight()
+                            )
+                        }
                     }
 
                     // Score explanation, hidden with the kill-switch (score-derived copy).
@@ -758,48 +871,12 @@ fun HomeScreen(
                     }
                     }
 
-                    if (lastSessionEpochs.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        val stages = remember(lastSessionEpochs, homeStagesNotEstimated) {
-                            val source = if (homeStagesNotEstimated) {
-                                AdaptiveStageClassifier.asStagesNotEstimated(lastSessionEpochs)
-                            } else {
-                                lastSessionEpochs
-                            }
-                            source.map { it.stage }
-                        }
-                        Hypnogram(
-                            stages = stages,
-                            height = 56.dp,
-                            modifier = Modifier.fillMaxWidth(),
-                            startTimeMillis = session.startTimeMillis,
-                            epochTimestampsMillis = remember(lastSessionEpochs) {
-                                lastSessionEpochs.map { it.timestampMillis }
-                            },
-                            sessionEndMillis = session.endTimeMillis
-                        )
-                        if (homeStagesNotEstimated) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = stringResource(R.string.stages_not_estimated_note),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
                     Spacer(modifier = Modifier.height(4.dp))
                     TextButton(
                         onClick = { onNavigateToSessionDetail(session.id) },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = if (lastSessionAudioCount > 0) {
-                                stringResource(R.string.tracking_home_audio_clips, lastSessionAudioCount)
-                            } else {
-                                stringResource(R.string.tracking_home_night_details)
-                            }
-                        )
+                        Text(text = stringResource(R.string.tracking_home_night_details))
                     }
                 }
             }

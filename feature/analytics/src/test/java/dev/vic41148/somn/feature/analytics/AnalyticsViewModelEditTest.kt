@@ -11,9 +11,11 @@ import dev.vic41148.somn.core.data.database.SleepDatabase
 import dev.vic41148.somn.core.data.database.entity.SleepEpochEntity
 import dev.vic41148.somn.core.data.database.entity.SleepSessionEntity
 import dev.vic41148.somn.core.data.database.entity.UserProfileEntity
-import dev.vic41148.somn.core.data.repository.HealthConnectGatewayImpl
+import dev.vic41148.somn.core.data.repository.ExistingSleepWindow
+import dev.vic41148.somn.core.data.repository.HealthConnectGateway
 import dev.vic41148.somn.core.data.repository.HealthConnectRepository
 import dev.vic41148.somn.core.data.repository.HealthConnectSync
+import dev.vic41148.somn.core.data.repository.PreparedSleepRecord
 import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.data.repository.TagRepository
@@ -46,6 +48,19 @@ class AnalyticsViewModelEditTest {
     private lateinit var sleepRepository: SleepRepository
     private lateinit var userProfileRepository: UserProfileRepository
     private lateinit var viewModel: AnalyticsViewModel
+    private lateinit var fakeGateway: RecordingHealthConnectGateway
+
+    private class RecordingHealthConnectGateway : HealthConnectGateway {
+        val insertedRecords = mutableListOf<PreparedSleepRecord>()
+        override suspend fun isAuthorized(): Boolean = true
+        override suspend fun syncVitals(sessionId: Long, startMillis: Long, endMillis: Long) = Unit
+        override suspend fun readSleepWindows(startMillis: Long, endMillis: Long): List<ExistingSleepWindow> =
+            emptyList()
+        override suspend fun insertSleepRecord(record: PreparedSleepRecord): String {
+            insertedRecords += record
+            return "new-hc-record-${insertedRecords.size}"
+        }
+    }
 
     @Before
     fun setUp() {
@@ -55,6 +70,11 @@ class AnalyticsViewModelEditTest {
             .build()
         val encryption = EncryptionUtils()
         preferences = SomnPreferencesRepository(context, encryption)
+        runBlocking {
+            preferences.clearAll()
+            preferences.updateHealthConnectEnabled(true)
+            preferences.setHealthConnectSyncSinceMillis(0L)
+        }
         sleepRepository = SleepRepository(
             database = database,
             sessionDao = database.sleepSessionDao(),
@@ -65,6 +85,7 @@ class AnalyticsViewModelEditTest {
         userProfileRepository = UserProfileRepository(database.userProfileDao())
         val hcManager = HealthConnectManager(context)
         val hcRepo = HealthConnectRepository(hcManager, sleepRepository)
+        fakeGateway = RecordingHealthConnectGateway()
         viewModel = AnalyticsViewModel(
             sleepRepository = sleepRepository,
             tagRepository = TagRepository(database.tagDao()),
@@ -74,10 +95,10 @@ class AnalyticsViewModelEditTest {
             manualSessionUseCase = ManualSessionUseCase(),
             userProfileRepository = userProfileRepository,
             calculateSleepScoreUseCase = CalculateSleepScoreUseCase(),
-            healthConnectSync = HealthConnectSync(
-                HealthConnectGatewayImpl(hcManager, hcRepo),
-                sleepRepository,
-                preferences
+            healthConnectSync = HealthConnectSync.createForTesting(
+                gateway = fakeGateway,
+                sleepRepository = sleepRepository,
+                preferencesRepository = preferences
             ),
             healthConnectRepository = hcRepo
         )
@@ -85,6 +106,7 @@ class AnalyticsViewModelEditTest {
 
     @After
     fun tearDown() {
+        runBlocking { preferences.clearAll() }
         Shadows.shadowOf(Looper.getMainLooper()).idle()
         database.close()
     }
@@ -141,14 +163,41 @@ class AnalyticsViewModelEditTest {
         assertThat(updated.startTimeMillis).isEqualTo(newStart)
         assertThat(updated.endTimeMillis).isEqualTo(newEnd)
         assertThat(updated.editedAtMillis).isNotNull()
-        assertThat(updated.sleepDurationMinutes).isGreaterThan(0)
-        assertThat(updated.sleepScore).isGreaterThan(0)
-        // Stale HC record ID is cleared so HealthConnectSync can re-export the updated window.
-        assertThat(updated.healthConnectRecordId).isNull()
+        assertThat(updated.timeInBedMinutes).isEqualTo(410)
+        assertThat(updated.sleepDurationMinutes).isEqualTo(410)
+        // Thin history (< 3 primary nights) omits consistency -> renormalized over 80 = 96.
+        assertThat(updated.sleepScore).isEqualTo(96)
+        // Prior HC record ID triggers re-export through HealthConnectSync to replace the old window.
+        assertThat(fakeGateway.insertedRecords).hasSize(1)
+        assertThat(fakeGateway.insertedRecords.single().startMillis).isEqualTo(newStart)
+        assertThat(fakeGateway.insertedRecords.single().endMillis).isEqualTo(newEnd)
+        assertThat(updated.healthConnectRecordId).isEqualTo("new-hc-record-1")
 
         val remainingEpochs = sleepRepository.getEpochs(sessionId)
-        assertThat(remainingEpochs).isNotEmpty()
+        assertThat(remainingEpochs).hasSize(820)
         assertThat(remainingEpochs.all { it.timestampMillis in newStart until newEnd }).isTrue()
+    }
+
+    @Test
+    fun editSessionTimes_withoutPriorHealthConnectRecord_skipsHealthConnectResync() = runBlocking {
+        database.userProfileDao().upsert(UserProfileEntity(targetSleepHours = 8.0f, onboardingCompleted = true))
+        val now = System.currentTimeMillis()
+        val start = now - 9 * 3_600_000L
+        val end = now - 1 * 3_600_000L
+        val sessionId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = start,
+                endTimeMillis = end,
+                sleepDurationMinutes = 480,
+                timeInBedMinutes = 480,
+                isCompleted = true,
+                healthConnectRecordId = null
+            )
+        )
+        val err = viewModel.editSessionTimes(sessionId, start + 600_000L, end - 3_600_000L)
+        assertThat(err).isNull()
+        assertThat(fakeGateway.insertedRecords).isEmpty()
+        assertThat(sleepRepository.getSession(sessionId)!!.healthConnectRecordId).isNull()
     }
 
     @Test

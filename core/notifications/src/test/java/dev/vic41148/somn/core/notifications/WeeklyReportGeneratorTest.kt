@@ -194,4 +194,82 @@ class WeeklyReportGeneratorTest {
         assertThat(text).doesNotContain("Great week")
         assertThat(text).doesNotContain("92%")
     }
+
+    @Test
+    fun emptyWindow_postsEncouragementOnReportsChannelWithId2002() = runBlocking {
+        val text = runReportWorker()
+        assertThat(text).isEqualTo(context.getString(R.string.notification_weekly_empty))
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val n = Shadows.shadowOf(nm).getNotification(2002)
+        assertThat(n.channelId).isEqualTo(NotificationEngine.CHANNEL_REPORTS)
+        assertThat(n.extras.getString(Notification.EXTRA_TITLE))
+            .isEqualTo(context.getString(R.string.notification_weekly_title))
+    }
+
+    @Test
+    fun scoredSessions_ignoreSessionsOlderThanSevenDaysAndComputeExactSummary() = runBlocking {
+        val now = System.currentTimeMillis()
+        database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = now - 2L * 86_400_000L,
+                endTimeMillis = now - 2L * 86_400_000L + 420L * 60_000L,
+                sleepDurationMinutes = 420,
+                timeInBedMinutes = 450,
+                sleepEfficiency = 86f,
+                sleepScore = 80,
+                isCompleted = true
+            )
+        )
+        database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = now - 1L * 86_400_000L,
+                endTimeMillis = now - 1L * 86_400_000L + 480L * 60_000L,
+                sleepDurationMinutes = 480,
+                timeInBedMinutes = 510,
+                sleepEfficiency = 94f,
+                sleepScore = 90,
+                isCompleted = true
+            )
+        )
+        database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = now - 10L * 86_400_000L,
+                endTimeMillis = now - 10L * 86_400_000L + 180L * 60_000L,
+                sleepDurationMinutes = 180,
+                timeInBedMinutes = 300,
+                sleepEfficiency = 50f,
+                sleepScore = 20,
+                isCompleted = true
+            )
+        )
+        val text = runReportWorker()
+        val expectedBody = context.getString(
+            R.string.notification_weekly_summary,
+            2,
+            85,
+            7,
+            30,
+            90,
+            context.getString(R.string.notification_weekly_trend_great)
+        )
+        assertThat(text).isEqualTo(expectedBody)
+    }
+
+    @Test
+    fun lowScoreWindow_selectsRecoveringTrendCopy() = runBlocking {
+        val now = System.currentTimeMillis()
+        database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = now - 86_400_000L,
+                endTimeMillis = now - 86_400_000L + 300L * 60_000L,
+                sleepDurationMinutes = 300,
+                timeInBedMinutes = 400,
+                sleepEfficiency = 75f,
+                sleepScore = 35,
+                isCompleted = true
+            )
+        )
+        val text = runReportWorker()
+        assertThat(text).contains(context.getString(R.string.notification_weekly_trend_recovering))
+    }
 }

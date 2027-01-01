@@ -72,31 +72,45 @@ class ExportDecryptedCopyTransactionTest {
 
     @Test
     fun exportDecryptedCopy_wrapsSourceReadsInNonExclusiveTransaction() {
-        var dir: File? = File(System.getProperty("user.dir"))
-        var source: File? = null
-        while (dir != null && source == null) {
-            val candidate = File(
-                dir,
-                "core/data/src/main/java/dev/vic41148/somn/core/data/database/DatabaseKeyManager.kt"
-            )
-            if (candidate.isFile) source = candidate
-            dir = dir.parentFile
+        val raw = database.openHelper.writableDatabase
+        raw.execSQL("CREATE TABLE probe_tx (id INTEGER PRIMARY KEY, v TEXT)")
+        raw.execSQL("INSERT INTO probe_tx VALUES (1, 'x')")
+
+        val events = mutableListOf<String>()
+        val recordingDb = object : androidx.sqlite.db.SupportSQLiteDatabase by raw {
+            override fun beginTransactionNonExclusive() {
+                events.add("beginNonExclusive")
+                raw.beginTransactionNonExclusive()
+            }
+
+            override fun beginTransaction() {
+                events.add("beginExclusive")
+                raw.beginTransaction()
+            }
+
+            override fun query(query: String): android.database.Cursor {
+                events.add("query")
+                return raw.query(query)
+            }
+
+            override fun endTransaction() {
+                events.add("end")
+                raw.endTransaction()
+            }
         }
-        val text = source!!.readText()
-        val exportStart = text.indexOf("fun exportDecryptedCopy(")
-        val exportEnd = text.indexOf("fun importPlaintextCopy(", exportStart)
-        val body = text.substring(exportStart, exportEnd)
 
-        val destBegin = body.indexOf("destDb.beginTransaction()")
-        val sourceBegin = body.indexOf("db.beginTransactionNonExclusive()")
-        val copyReads = body.indexOf("copySchemaAndRows(")
-        val sourceEnd = body.indexOf("db.endTransaction()")
-        val destEnd = body.indexOf("destDb.endTransaction()")
+        val dest = File.createTempFile("export-tx-probe", ".db")
+        try {
+            keyManager.exportDecryptedCopy(recordingDb, dest)
 
-        assertThat(destBegin).isAtLeast(0)
-        assertThat(sourceBegin).isGreaterThan(destBegin)
-        assertThat(copyReads).isGreaterThan(sourceBegin)
-        assertThat(sourceEnd).isGreaterThan(copyReads)
-        assertThat(destEnd).isGreaterThan(sourceEnd)
+            assertThat(events.first()).isEqualTo("beginNonExclusive")
+            assertThat(events.last()).isEqualTo("end")
+            assertThat(events).doesNotContain("beginExclusive")
+            assertThat(events.indexOf("query")).isGreaterThan(0)
+            assertThat(events.indexOf("query")).isLessThan(events.lastIndexOf("end"))
+            assertThat(raw.inTransaction()).isFalse()
+        } finally {
+            dest.delete()
+        }
     }
 }

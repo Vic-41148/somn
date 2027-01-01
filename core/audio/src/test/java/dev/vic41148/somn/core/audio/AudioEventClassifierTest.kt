@@ -654,4 +654,34 @@ class AudioEventClassifierTest {
         assertFalse(event.yamnetInferenceFailed)
         assertEquals(null, event.maxSpeechFamilyProbability)
     }
+
+    @Test
+    fun `high-zcr talk event does not poison subsequent low-zcr snore event`() {
+        val c = AudioEventClassifier()
+        val highZcrTalk = toneWithAmp(2500.0, 0.5) // 5000 zero crossings/sec -> TALK
+        val lowZcrSnore = toneWithAmp(150.0, 0.5)  // 300 zero crossings/sec -> SNORE
+        val emitted = mutableListOf<AudioEventType>()
+
+        var ts = 0L
+        // Emit TALK event (2 loud buffers + quiet tail past close delay).
+        repeat(2) {
+            c.processBuffer(highZcrTalk, sessionId = 1, timestampMillis = ts)?.let { emitted += it.first.type }
+            ts += 1000L
+        }
+        repeat(6) {
+            c.processBuffer(quietBuffer(), sessionId = 1, timestampMillis = ts)?.let { emitted += it.first.type }
+            ts += 1000L
+        }
+        // Emit SNORE event (2 loud buffers + quiet tail).
+        repeat(2) {
+            c.processBuffer(lowZcrSnore, sessionId = 1, timestampMillis = ts)?.let { emitted += it.first.type }
+            ts += 1000L
+        }
+        repeat(6) {
+            c.processBuffer(quietBuffer(), sessionId = 1, timestampMillis = ts)?.let { emitted += it.first.type }
+            ts += 1000L
+        }
+
+        assertEquals(listOf(AudioEventType.TALK, AudioEventType.SNORE), emitted)
+    }
 }

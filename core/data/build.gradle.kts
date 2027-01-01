@@ -102,5 +102,34 @@ dependencies {
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
+    testImplementation(libs.work.testing)
     androidTestImplementation(libs.work.testing)
+}
+
+kover {
+    reports {
+        filters {
+            includes {
+                packages(
+                    "dev.vic41148.somn.core.data.backup",
+                    "dev.vic41148.somn.core.data.database"
+                )
+            }
+            excludes {
+                classes("*_Impl*", "*_Factory*", "*_MembersInjector*", "*Hilt_*", "*.BuildConfig")
+            }
+        }
+        verify {
+            rule("core:data backup and database coverage floor") {
+                bound {
+                    minValue.set(67)
+                    coverageUnits.set(kotlinx.kover.gradle.plugin.dsl.CoverageUnit.LINE)
+                }
+                bound {
+                    minValue.set(50)
+                    coverageUnits.set(kotlinx.kover.gradle.plugin.dsl.CoverageUnit.BRANCH)
+                }
+            }
+        }
+    }
 }

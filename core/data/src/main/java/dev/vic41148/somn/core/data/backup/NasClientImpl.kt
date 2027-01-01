@@ -28,9 +28,18 @@ import javax.net.ssl.SSLSocketFactory
 
 /** WebDAV NasClient implementation, the only transport [NasProtocol] currently offers. */
 @Singleton
-class NasClientImpl @Inject constructor(
-    private val preferencesRepository: SomnPreferencesRepository
+class NasClientImpl private constructor(
+    private val passwordProvider: suspend () -> String?
 ) : NasClient {
+
+    @Inject
+    constructor(preferencesRepository: SomnPreferencesRepository) : this(
+        passwordProvider = { preferencesRepository.getNasPassword() }
+    )
+
+    internal constructor(password: String? = null) : this(
+        passwordProvider = { password }
+    )
 
     companion object {
         private const val TAG = "NasClientImpl"
@@ -234,13 +243,21 @@ class NasClientImpl @Inject constructor(
     private fun effectivePort(url: URL): Int =
         if (url.port != -1) url.port else url.defaultPort
 
-    private fun isCleartextAllowed(url: URL): Boolean {
+    internal var cleartextPolicyCheck: (String) -> Boolean = { host ->
+        NetworkSecurityPolicy.getInstance()?.isCleartextTrafficPermitted(host) ?: false
+    }
+
+    internal var sslSocketFactoryProvider: () -> SSLSocketFactory = {
+        SSLSocketFactory.getDefault() as SSLSocketFactory
+    }
+
+    internal fun isCleartextAllowed(url: URL): Boolean {
         val host = url.host
         if (host == "localhost" || host == "127.0.0.1" || host == "::1") return true
         // Fail closed (P2-18): an unreadable platform policy must never silently
         // permit unencrypted credential-bearing traffic.
         return try {
-            NetworkSecurityPolicy.getInstance()?.isCleartextTrafficPermitted(host) ?: false
+            cleartextPolicyCheck(host)
         } catch (_: Throwable) {
             false
         }
@@ -248,13 +265,9 @@ class NasClientImpl @Inject constructor(
 
     private suspend fun basicAuthHeader(config: NasConfig): String? {
         if (config.username.isBlank()) return null
-        val password = preferencesRepository.getNasPassword() ?: ""
+        val password = passwordProvider() ?: ""
         val credentialsBytes = "${config.username}:$password".toByteArray(Charsets.UTF_8)
-        val encoded = try {
-            android.util.Base64.encodeToString(credentialsBytes, android.util.Base64.NO_WRAP)
-        } catch (_: Throwable) {
-            java.util.Base64.getEncoder().encodeToString(credentialsBytes)
-        }
+        val encoded = java.util.Base64.getEncoder().encodeToString(credentialsBytes)
         return "Basic $encoded"
     }
 
@@ -270,7 +283,7 @@ class NasClientImpl @Inject constructor(
         return conn
     }
 
-    private data class WebDavResponse(val code: Int, val headers: Map<String, String>, val body: ByteArray)
+    internal data class WebDavResponse(val code: Int, val headers: Map<String, String>, val body: ByteArray)
 
     /**
      * Java and Android [HttpURLConnection] reject WebDAV methods (`MKCOL`, `PROPFIND`) in
@@ -278,7 +291,7 @@ class NasClientImpl @Inject constructor(
      * over a socket/SSLSocket keeps HTTPS certificate + hostname verification intact while working
      * on both Android and JVM tests.
      */
-    private suspend fun executeWebDavMethod(
+    internal suspend fun executeWebDavMethod(
         urlString: String,
         method: String,
         config: NasConfig,
@@ -301,7 +314,7 @@ class NasClientImpl @Inject constructor(
         val requestTarget = if (url.query.isNullOrEmpty()) rawPath else "$rawPath?${url.query}"
 
         val socket: Socket = if (isHttps) {
-            val sslSocket = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+            val sslSocket = sslSocketFactoryProvider()
                 .createSocket() as SSLSocket
             try {
                 sslSocket.connect(InetSocketAddress(url.host, port), CONNECT_TIMEOUT)

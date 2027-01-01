@@ -65,14 +65,14 @@ fun summarizeSessions(
      * wake day inside this range counts, so a 7-day window can never report more
      * nights than days and future-dated rows cannot enter it.
      */
-    wakeWindow: ClosedRange<LocalDate>? = null
+    wakeWindow: ClosedRange<LocalDate>? = null,
+    zone: ZoneId = ZoneId.systemDefault()
 ): ReportSummary? {
     val primary = sessions.filter {
         it.isCompleted && it.countsAsPrimaryNight() &&
             (excludeSinceMillis == null || it.startTimeMillis < excludeSinceMillis)
     }
     if (primary.isEmpty()) return null
-    val zone = ZoneId.systemDefault()
     fun dayOf(millis: Long) = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
     // One representative night per wake day (longest wins), the same rule the
     // Weekly Rhythm bars use, so split nights and duplicate primary blocks on

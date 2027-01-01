@@ -75,7 +75,7 @@ class HabitViewModelReactivityTest {
     private fun drainAsync() {
         repeat(6) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(30)
+            java.util.concurrent.locks.LockSupport.parkNanos(5_000_000L)
         }
         Shadows.shadowOf(Looper.getMainLooper()).idle()
     }

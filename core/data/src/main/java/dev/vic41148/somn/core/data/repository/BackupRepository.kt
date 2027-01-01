@@ -34,7 +34,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class BackupRepository @Inject constructor(
+open class BackupRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val preferencesRepository: SomnPreferencesRepository,
     private val database: SleepDatabase,
@@ -212,6 +212,10 @@ class BackupRepository @Inject constructor(
      * nothing and prunes nothing: a fresh install pointed at an old backup folder must
      * not be able to destroy the history it holds.
      */
+    internal var resolveDocumentTree: (Context, Uri) -> DocumentFile? = DocumentFile::fromTreeUri
+
+    internal var beforeSilentExportHook: (() -> Unit)? = null
+
     private suspend fun performSilentBackupLocked(): BackupResult {
         // Every early return reports *why* nothing was written. The old version returned
         // Unit, so a missing folder / revoked grant / failed write still produced a green
@@ -232,7 +236,7 @@ class BackupRepository @Inject constructor(
         val backupUriStr = preferencesRepository.backupUri.first()
             ?: return BackupResult.NoTarget
         val uri = Uri.parse(backupUriStr)
-        val documentTree = DocumentFile.fromTreeUri(context, uri)
+        val documentTree = resolveDocumentTree(context, uri)
         if (documentTree == null || !documentTree.canWrite()) {
             return BackupResult.Failure(text(R.string.backup_folder_not_writable))
         }
@@ -241,6 +245,7 @@ class BackupRepository @Inject constructor(
         // snapshot missing every commit still sitting in -wal, i.e. potentially the entire most
         // recent night.
         checkpointWal()
+        beforeSilentExportHook?.invoke()
 
         val passphrase = preferencesRepository.getBackupPassphrase()
         val encrypted = passphrase != null
@@ -552,7 +557,7 @@ class BackupRepository @Inject constructor(
      * database file has been replaced but the in-memory Room instance is stale, so the caller must
      * restart the process, hence [RestoreResult.SuccessRestartRequired] rather than a bare boolean.
      */
-    suspend fun restoreDatabase(
+    open suspend fun restoreDatabase(
         backupUri: Uri,
         passphrase: String? = null,
         safetyCopyDestinationUri: Uri? = null

@@ -210,9 +210,7 @@ to maintain.
   signatures (GPG or SSH), so sign your commits. Unsigned commits cannot merge
   through the normal path.
 - **CI must pass.** The following checks run on every PR and must be green:
-  - `Build, test & lint` — `assembleStandaloneDebug`, unit tests, and Android Lint. The
-    unit-test step also fails if the test count advertised in this file or in
-    README.md no longer matches the suite total
+  - `Build, test & lint` — `assembleStandaloneDebug`, unit tests, and Android Lint.
   - `Privacy guardrails` — automated checks that protect the privacy promises
     (details below)
   - `Changelog kept in sync` — a commit that touches `app/`, `feature/`,
@@ -256,9 +254,8 @@ Every pull request is expected to keep the test suite green:
 ./gradlew testStandaloneDebugUnitTest testDebugUnitTest
 ```
 
-The suite currently runs 1280 unit tests — a number enforced by CI: if you add
-or remove a test, update this line and the count in README.md in the same PR,
-or the build fails. If you add a feature, add tests for it — especially for
+Keep the full unit test suite green before opening a PR. If you add a feature,
+add tests for it — especially for
 pure logic like scoring, classification, and parsing. Pure functions with
 well-defined inputs are the cheapest, highest-value tests you can write.
 
