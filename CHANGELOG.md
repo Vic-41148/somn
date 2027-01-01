@@ -5,6 +5,10 @@ Release for every `v*` tag using the section of this file whose header contains
 the tag — keep section headers unique and tag-containing (for example
 `## Somn v0.2.3 — ...`).
 
+## Unreleased
+
+- **Internal only:** Hardened the unit test suite across `core/domain`, `core/audio`, `core/data`, `feature/alarm`, `feature/tracking`, and `feature/analytics` (closing 11 audit-identified mutation gaps, adding `NasSyncWorker`, corrupt-key, WAL-checkpoint, and seeded v2-to-v16 migration tests, consolidating repetitive table tests, cleaning dead/tautological tests), and removed the exact hardcoded unit test count CI gate (no user-facing change).
+
 ## Somn v0.2.9 — Shadow diagnostics & audio hardening — 2027-01-01
 
 - **Shadow sensing diagnostics (no visible staging or database changes).** Nights now evaluate a shadow-only vector settling gate (`K=2`), a faster 2s vector gravity tracker (`featureVersion = 2`) that stops mattress tilt turns from smearing across still epochs, a 3-state summary (`Awake` / `Restless` / `Still`), a causal smart-wake trial detector, a 4-subband breathing-rate v2 estimator, and overnight accelerometer delivery-gap histograms. Everything stays in app-private JSONL logs on Room schema v16, leaving visible stages, live Smart Wake, and the `v0.2.7` audio gate unchanged.

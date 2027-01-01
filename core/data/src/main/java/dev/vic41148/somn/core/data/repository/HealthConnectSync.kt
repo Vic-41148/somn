@@ -342,5 +342,18 @@ class HealthConnectSync internal constructor(
 
         /** Stable per-night identity: retries upsert onto the same Health Connect record. */
         fun clientRecordIdFor(startTimeMillis: Long): String = "somn-sleep-$startTimeMillis"
+
+        @androidx.annotation.VisibleForTesting
+        fun createForTesting(
+            gateway: HealthConnectGateway,
+            sleepRepository: SleepRepository,
+            preferencesRepository: SomnPreferencesRepository,
+            nowMillis: () -> Long = { System.currentTimeMillis() },
+        ): HealthConnectSync = HealthConnectSync(
+            gateway,
+            SleepRepositorySyncStore(sleepRepository),
+            PreferencesSyncAdapter(preferencesRepository),
+            nowMillis,
+        )
     }
 }

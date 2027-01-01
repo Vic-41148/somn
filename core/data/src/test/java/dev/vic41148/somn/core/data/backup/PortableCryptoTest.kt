@@ -212,4 +212,25 @@ class PortableCryptoTest {
         assertThat(key).matches("[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){7}")
         assertThat(crypto.generateRecoveryKey()).isNotEqualTo(key)
     }
+
+    @Test
+    fun `crafted header iteration counts outside valid range are rejected immediately`() {
+        val baseEnvelope = crypto.encrypt("payload".toByteArray(), cheapKek())
+        // Header layout: magic (8) + formatVersion (1) + kdfId (1) + iterations (4 big-endian).
+        val iterOffset = PortableCrypto.MAGIC.size + 2
+        val invalidCounts = listOf(0, -1, PortableCrypto.MAX_ITERATIONS + 1)
+
+        for (badCount in invalidCounts) {
+            val tampered = baseEnvelope.copyOf()
+            tampered[iterOffset] = ((badCount ushr 24) and 0xFF).toByte()
+            tampered[iterOffset + 1] = ((badCount ushr 16) and 0xFF).toByte()
+            tampered[iterOffset + 2] = ((badCount ushr 8) and 0xFF).toByte()
+            tampered[iterOffset + 3] = (badCount and 0xFF).toByte()
+
+            val ex = assertThrows(IllegalArgumentException::class.java) {
+                crypto.decrypt(tampered, passphrase)
+            }
+            assertThat(ex.message).contains("iteration count")
+        }
+    }
 }

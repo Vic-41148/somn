@@ -234,13 +234,21 @@ class NasClientImpl @Inject constructor(
     private fun effectivePort(url: URL): Int =
         if (url.port != -1) url.port else url.defaultPort
 
-    private fun isCleartextAllowed(url: URL): Boolean {
+    internal var cleartextPolicyCheck: (String) -> Boolean = { host ->
+        NetworkSecurityPolicy.getInstance()?.isCleartextTrafficPermitted(host) ?: false
+    }
+
+    internal var sslSocketFactoryProvider: () -> SSLSocketFactory = {
+        SSLSocketFactory.getDefault() as SSLSocketFactory
+    }
+
+    internal fun isCleartextAllowed(url: URL): Boolean {
         val host = url.host
         if (host == "localhost" || host == "127.0.0.1" || host == "::1") return true
         // Fail closed (P2-18): an unreadable platform policy must never silently
         // permit unencrypted credential-bearing traffic.
         return try {
-            NetworkSecurityPolicy.getInstance()?.isCleartextTrafficPermitted(host) ?: false
+            cleartextPolicyCheck(host)
         } catch (_: Throwable) {
             false
         }
@@ -270,7 +278,7 @@ class NasClientImpl @Inject constructor(
         return conn
     }
 
-    private data class WebDavResponse(val code: Int, val headers: Map<String, String>, val body: ByteArray)
+    internal data class WebDavResponse(val code: Int, val headers: Map<String, String>, val body: ByteArray)
 
     /**
      * Java and Android [HttpURLConnection] reject WebDAV methods (`MKCOL`, `PROPFIND`) in
@@ -278,7 +286,7 @@ class NasClientImpl @Inject constructor(
      * over a socket/SSLSocket keeps HTTPS certificate + hostname verification intact while working
      * on both Android and JVM tests.
      */
-    private suspend fun executeWebDavMethod(
+    internal suspend fun executeWebDavMethod(
         urlString: String,
         method: String,
         config: NasConfig,
@@ -301,7 +309,7 @@ class NasClientImpl @Inject constructor(
         val requestTarget = if (url.query.isNullOrEmpty()) rawPath else "$rawPath?${url.query}"
 
         val socket: Socket = if (isHttps) {
-            val sslSocket = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+            val sslSocket = sslSocketFactoryProvider()
                 .createSocket() as SSLSocket
             try {
                 sslSocket.connect(InetSocketAddress(url.host, port), CONNECT_TIMEOUT)
