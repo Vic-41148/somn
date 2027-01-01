@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Pause
@@ -628,7 +629,8 @@ fun AudioRecordingsCard(
     formatTime: (Long) -> String,
     modifier: Modifier = Modifier,
     selectedEventId: Long? = null,
-    onShareClick: (AudioEvent) -> Unit = {}
+    onShareClick: (AudioEvent) -> Unit = {},
+    onExportAllClick: (() -> Unit)? = null
 ) {
     if (events.isEmpty()) return
     player.queue = events
@@ -655,11 +657,21 @@ fun AudioRecordingsCard(
         modifier = modifier,
         onHeaderClick = { listExpanded = !listExpanded },
         action = {
-            IconButton(onClick = { listExpanded = !listExpanded }) {
-                Icon(
-                    if (listExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = stringResource(if (listExpanded) R.string.collapse_recordings else R.string.expand_recordings)
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (onExportAllClick != null) {
+                    IconButton(onClick = onExportAllClick) {
+                        Icon(
+                            Icons.Default.Download,
+                            contentDescription = stringResource(R.string.export_all_clips)
+                        )
+                    }
+                }
+                IconButton(onClick = { listExpanded = !listExpanded }) {
+                    Icon(
+                        if (listExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = stringResource(if (listExpanded) R.string.collapse_recordings else R.string.expand_recordings)
+                    )
+                }
             }
         }
     ) {

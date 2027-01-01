@@ -249,6 +249,13 @@ fun SessionDetailScreen(
     val clipEvents = remember(visibleEvents) {
         visibleEvents.filter { it.clipPath != null }
     }
+    val clipsZipLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportAllClipsZipTo(context, clipEvents, uri)
+        }
+    }
     val clipPlayer = rememberAudioClipPlayer { path ->
         withContext(Dispatchers.IO) { viewModel.playableClip(path) }
     }
@@ -633,6 +640,9 @@ fun SessionDetailScreen(
                         clipExportLauncher.launch(
                             "somn_${event.type.name.lowercase()}_${event.id}.wav"
                         )
+                    },
+                    onExportAllClick = {
+                        clipsZipLauncher.launch("somn_clips_${session.id}.zip")
                     }
                 )
                 Spacer(modifier = Modifier.height(16.dp))

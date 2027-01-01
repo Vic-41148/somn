@@ -563,6 +563,40 @@ class AnalyticsViewModel @Inject constructor(
         }
     }
 
+    /** Bulk clip export: decrypts every session clip into one SAF ZIP with a manifest CSV. */
+    fun exportAllClipsZipTo(
+        context: android.content.Context,
+        events: List<dev.vic41148.somn.core.domain.model.AudioEvent>,
+        uri: android.net.Uri
+    ) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val exported = try {
+                val stream = context.contentResolver.openOutputStream(uri, "wt")
+                if (stream == null) {
+                    0
+                } else {
+                    stream.use { out ->
+                        writeClipsZip(events, audioClipStore::readClipBytes, out)
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("AnalyticsViewModel", "Clips ZIP export failed", e)
+                0
+            }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                android.widget.Toast.makeText(
+                    context,
+                    if (exported > 0) {
+                        context.getString(R.string.clips_zip_saved, exported)
+                    } else {
+                        context.getString(R.string.clips_zip_save_failed)
+                    },
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
     /** HEALTH-01: one-shot fetch. An external sync writes external vitals once per sync, so the screen needs no live-updating Flow. */
     suspend fun getExternalVitals(sessionId: Long) = sleepRepository.getExternalVitals(sessionId)
 
@@ -655,4 +689,54 @@ internal fun filterSessionsByWakeWindow(
     if (days == null) return sessions
     val window = today.minusDays(days - 1L)..today
     return sessions.filter { it.wakeDay(zone) in window }
+}
+
+/**
+ * Decrypts and writes every event with a clip into one chronological ZIP
+ * archive plus a `manifest.csv` index. Unreadable or empty clips are skipped
+ * so one damaged file cannot abort the export of the rest of the night.
+ */
+internal fun writeClipsZip(
+    events: List<dev.vic41148.somn.core.domain.model.AudioEvent>,
+    readBytes: (String) -> ByteArray,
+    output: java.io.OutputStream
+): Int {
+    val withClips = events.filter { it.clipPath != null }.sortedBy { it.timestampMillis }
+    if (withClips.isEmpty()) return 0
+    val manifestLines = mutableListOf(
+        "filename,event_id,type,timestamp_ms,duration_s,intensity_db,excluded_from_stats"
+    )
+    var exported = 0
+    java.util.zip.ZipOutputStream(output).use { zip ->
+        for (event in withClips) {
+            val path = event.clipPath ?: continue
+            val bytes = try {
+                readBytes(path)
+            } catch (_: Exception) {
+                continue
+            }
+            if (bytes.isEmpty()) continue
+            val name = String.format(
+                java.util.Locale.US,
+                "%03d_%s_%d_%ds_%ddB.wav",
+                exported + 1,
+                event.type.name.lowercase(java.util.Locale.US),
+                event.timestampMillis,
+                event.durationSeconds,
+                event.intensityDecibels
+            )
+            zip.putNextEntry(java.util.zip.ZipEntry(name))
+            zip.write(bytes)
+            zip.closeEntry()
+            manifestLines += "$name,${event.id},${event.type.name},${event.timestampMillis}," +
+                "${event.durationSeconds},${event.intensityDecibels},${event.excludedFromStats}"
+            exported++
+        }
+        if (exported > 0) {
+            zip.putNextEntry(java.util.zip.ZipEntry("manifest.csv"))
+            zip.write(manifestLines.joinToString("\n").toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+        }
+    }
+    return exported
 }

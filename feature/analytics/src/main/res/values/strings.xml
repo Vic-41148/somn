@@ -268,4 +268,7 @@
     <string name="csv_save_failed">Could not save CSV</string>
     <string name="clip_saved">Clip saved</string>
     <string name="clip_save_failed">Could not save clip</string>
+    <string name="export_all_clips">Export all clips (ZIP)</string>
+    <string name="clips_zip_saved">Exported %1$d clips</string>
+    <string name="clips_zip_save_failed">Could not export clips</string>
 </resources>
