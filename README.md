@@ -23,6 +23,7 @@
   <a href="https://github.com/Vic-41148/somn/releases"><img src="https://img.shields.io/github/v/release/Vic-41148/somn" alt="Latest release"></a>
   <a href="https://github.com/Vic-41148/somn/releases"><img src="https://img.shields.io/badge/Android-8.0%2B-green.svg" alt="Android 8.0+"></a>
   <a href="https://github.com/Vic-41148/somn"><img src="https://img.shields.io/github/languages/top/Vic-41148/somn" alt="Kotlin"></a>
+  <a href="https://hosted.weblate.org/engage/somn/"><img src="https://hosted.weblate.org/widget/somn/svg-badge.svg" alt="Translation status"></a>
 </p>
 
 <p align="center"><em>"somn" — from Latin somnus, meaning sleep.</em></p>
@@ -241,6 +242,14 @@ Quick start:
 2. Create a feature branch (`git checkout -b feature/my-feature`)
 3. Commit your changes
 4. Push and open a PR against `main`
+
+### Translations
+
+<a href="https://hosted.weblate.org/engage/somn/"><img src="https://hosted.weblate.org/widget/somn/horizontal-auto.svg" alt="Translation status"></a>
+
+Somn uses [Hosted Weblate](https://hosted.weblate.org/projects/somn/) for community
+translations. Sign in with a GitHub account to translate directly in your browser — no
+git setup needed.
 
 ---
 
