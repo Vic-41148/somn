@@ -59,6 +59,24 @@ def call_window(text, start, limit=600):
     return text[start:end]
 
 
+def strip_string_literals(window):
+    """Replace double-quoted literals with spaces so non-template Kotlin code
+    (e.g. `"Missing " + dbFile.path`) can be inspected directly."""
+    return re.sub(r'"(?:[^"\\]|\\.)*"', '""', window)
+
+
+def path_exposure(window):
+    """Return 'path'/'absolutePath' when exposed via template interpolation
+    ($x.path / ${x.path}) or concatenation outside quotes (+ dbFile.path)."""
+    if "$" in window:
+        pm = PATH_ACCESS.search(window)
+        if pm:
+            return pm.group(1)
+    outside = strip_string_literals(window)
+    pm = PATH_ACCESS.search(outside)
+    return pm.group(1) if pm else None
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     candidates = []
@@ -112,11 +130,10 @@ def main():
                     errors.append(
                         f"{r}:{line_no}: Log call interpolates sensitive value '{ident}' — "
                         f"log the exception class or a redacted marker instead")
-            # ${expr.path} / $file.path inside the call window.
-            if PATH_ACCESS.search(window) and ("$" in window):
-                pm = PATH_ACCESS.search(window)
+            exposed = path_exposure(window)
+            if exposed:
                 errors.append(
-                    f"{r}:{line_no}: Log call exposes '.{pm.group(1)}' — log File.name instead")
+                    f"{r}:{line_no}: Log call exposes '.{exposed}' — log File.name instead")
 
     if errors:
         print(f"log-secrets: {len(errors)} problem(s):", file=sys.stderr)

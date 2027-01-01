@@ -270,6 +270,12 @@ for res in sorted(root.rglob("res")):
                         f"{en_dir / en_file_name}: pseudo-plural family {base} registered suffix "
                         f"'{suffix}' missing in English (add the key or unregister the family)")
             loc_parsed = loc_files.get(en_file_name, {})
+            # Only enforce family completeness once a locale has translated at
+            # least one key in the family (so partial new locales like values-de
+            # are not blocked before they reach that module/family).
+            family_keys = {base} | {f"{base}_{s}" for s in suffixes}
+            if not any(k in loc_parsed for k in family_keys):
+                continue
             for suffix in suffixes:
                 ekey = f"{base}_{suffix}"
                 if ekey in loc_parsed:

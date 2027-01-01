@@ -161,7 +161,7 @@ def icon_positional_literals(text):
                 depth += 1
             elif ch == ")":
                 depth -= 1
-            elif ch == "," and depth == 1:
+            elif ch == "," and depth == 0:
                 k = j + 1
                 while k < i and text[k] in " \t\r\n":
                     k += 1
@@ -221,42 +221,38 @@ def main():
                             f"entry or use stringResource.")
 
     # 2. Outside feature/settings: no new hardcoded UI literals.
-    for module in sorted(root.iterdir()):
-        if not module.is_dir() or module.name.startswith("."):
+    for p in sorted(root.rglob("*.kt")):
+        r = rel(p)
+        parts = Path(r).parts
+        if "build" in parts or r.startswith("feature/settings/"):
             continue
-        src = module / "src"
-        if not src.is_dir():
+        if "src" not in parts:
             continue
-        for srcset in ("main", "standalone", "store"):
-            base = src / srcset
-            if not base.is_dir():
+        si = parts.index("src")
+        if si + 1 >= len(parts) or parts[si + 1] not in ("main", "standalone", "store"):
+            continue
+        text = p.read_text(errors="ignore")
+        for m in TEXT_CALL.finditer(text):
+            raw = literal_at(text, m.end())
+            if raw is None:
                 continue
-            for p in sorted(base.rglob("*.kt")):
-                r = rel(p)
-                if r.startswith("feature/settings/"):
-                    continue
-                text = p.read_text(errors="ignore")
-                for m in TEXT_CALL.finditer(text):
-                    raw = literal_at(text, m.end())
-                    if raw is None:
-                        continue
-                    lit = unescape(raw)
-                    if not lit or "$" in lit:
-                        continue
-                    if (r, lit) in OUTSIDE_ALLOWLIST:
-                        continue
-                    errors.append(
-                        f"{r}:{line_no(text, m.start())}: hardcoded Text({lit[:80]!r}) outside "
-                        f"feature/settings bypasses Weblate — use stringResource.")
-                for qpos, raw in icon_positional_literals(text):
-                    lit = unescape(raw)
-                    if not lit or "$" in lit:
-                        continue
-                    if (r, lit) in OUTSIDE_ALLOWLIST:
-                        continue
-                    errors.append(
-                        f"{r}:{line_no(text, qpos)}: hardcoded icon contentDescription {lit[:80]!r} "
-                        f"bypasses Weblate — use stringResource.")
+            lit = unescape(raw)
+            if not lit or "$" in lit:
+                continue
+            if (r, lit) in OUTSIDE_ALLOWLIST:
+                continue
+            errors.append(
+                f"{r}:{line_no(text, m.start())}: hardcoded Text({lit[:80]!r}) outside "
+                f"feature/settings bypasses Weblate — use stringResource.")
+        for qpos, raw in icon_positional_literals(text):
+            lit = unescape(raw)
+            if not lit or "$" in lit:
+                continue
+            if (r, lit) in OUTSIDE_ALLOWLIST:
+                continue
+            errors.append(
+                f"{r}:{line_no(text, qpos)}: hardcoded icon contentDescription {lit[:80]!r} "
+                f"bypasses Weblate — use stringResource.")
 
     if errors:
         print(f"settings-literals: {len(errors)} problem(s):", file=sys.stderr)
