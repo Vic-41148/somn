@@ -24,7 +24,12 @@ class BoundedInputStream(
         return read
     }
 
-    override fun read(): Int = count(super.read())
+    override fun read(): Int {
+        val byte = super.read()
+        if (byte == -1) return -1
+        count(1)
+        return byte
+    }
 
     override fun read(b: ByteArray, off: Int, len: Int): Int =
         count(super.read(b, off, len))

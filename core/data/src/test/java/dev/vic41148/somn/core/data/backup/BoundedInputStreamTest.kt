@@ -33,4 +33,19 @@ class BoundedInputStreamTest {
             ByteArrayInputStream(text.toByteArray()).readBoundedText(50, Charsets.UTF_8)
         }
     }
+
+    @Test
+    fun singleByteReadReadsUpToCapAndThrowsPastCap() {
+        val exact = BoundedInputStream(ByteArrayInputStream(byteArrayOf(1, 2, 3)), 3)
+        assertThat(exact.read()).isEqualTo(1)
+        assertThat(exact.read()).isEqualTo(2)
+        assertThat(exact.read()).isEqualTo(3)
+        assertThat(exact.read()).isEqualTo(-1)
+
+        val over = BoundedInputStream(ByteArrayInputStream(byteArrayOf(1, 2, 3, 4)), 3)
+        assertThat(over.read()).isEqualTo(1)
+        assertThat(over.read()).isEqualTo(2)
+        assertThat(over.read()).isEqualTo(3)
+        assertThrows(IOException::class.java) { over.read() }
+    }
 }
