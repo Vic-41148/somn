@@ -5,7 +5,7 @@ Release for every `v*` tag using the section of this file whose header contains
 the tag — keep section headers unique and tag-containing (for example
 `## Somn v0.2.3 — ...`).
 
-## Somn v0.2.9 — Shadow diagnostics & audio hardening — 2026-12-29
+## Somn v0.2.9 — Shadow diagnostics & audio hardening — 2027-01-01
 
 - **Shadow sensing diagnostics (no visible staging or database changes).** Nights now evaluate a shadow-only vector settling gate (`K=2`), a faster 2s vector gravity tracker (`featureVersion = 2`) that stops mattress tilt turns from smearing across still epochs, a 3-state summary (`Awake` / `Restless` / `Still`), a causal smart-wake trial detector, a 4-subband breathing-rate v2 estimator, and overnight accelerometer delivery-gap histograms. Everything stays in app-private JSONL logs on Room schema v16, leaving visible stages, live Smart Wake, and the `v0.2.7` audio gate unchanged.
 - **Exportable sensing diagnostic log and placement safety notices.** Settings -> About now includes an **Export diagnostic log** button (device, sensor, and shadow metrics only — no audio, clips, personal notes, or recovery keys) so non-debuggable nightly builds can be inspected. Phone Placement now notes mattress motion-transmission differences and warns not to charge your phone under a pillow.

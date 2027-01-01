@@ -76,8 +76,13 @@ class ReportPeriodTest {
         val firstDay = today.minusDays(6)
         val dayMonth = java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.US)
         val dayMonthYear = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.US)
+        val startLabel = if (firstDay.year != today.year) {
+            firstDay.format(dayMonthYear)
+        } else {
+            firstDay.format(dayMonth)
+        }
         assertThat(report.windowLabel).isEqualTo(
-            "${firstDay.format(dayMonth)} – ${today.format(dayMonthYear)}"
+            "$startLabel – ${today.format(dayMonthYear)}"
         )
     }
 
