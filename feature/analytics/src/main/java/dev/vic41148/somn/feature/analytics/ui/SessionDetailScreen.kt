@@ -353,7 +353,7 @@ fun SessionDetailScreen(
         ) {
             // Score
             if (showScores) {
-                if (session.sessionType.isOvernightScored() && session.sleepScore > 0) {
+                if (session.sessionType.isOvernightScored() && session.sleepScore > 0 && !metrics.efficiencyNotEstimated) {
                     SleepScoreRing(score = session.sleepScore, size = 120.dp, strokeWidth = 10.dp)
                     scoreDetails?.let { details ->
                         Spacer(modifier = Modifier.height(8.dp))
@@ -421,7 +421,11 @@ fun SessionDetailScreen(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 PillRow {
-                    MetricChip(label = stringResource(R.string.onset), value = stringResource(R.string.onset_minutes, session.sleepOnsetMinutes), modifier = Modifier.weight(1f).fillMaxHeight())
+                    MetricChip(
+                        label = stringResource(R.string.onset),
+                        value = if (metrics.onsetNotEstimated) "—" else stringResource(R.string.onset_minutes, session.sleepOnsetMinutes),
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
                     MetricChip(label = stringResource(R.string.deep), value = metrics.deepText, modifier = Modifier.weight(1f).fillMaxHeight())
                     MetricChip(label = stringResource(R.string.rem), value = metrics.remText, modifier = Modifier.weight(1f).fillMaxHeight())
                 }

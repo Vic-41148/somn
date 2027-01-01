@@ -273,4 +273,39 @@ class CorrelationUseCaseTest {
         assertThat(report.alcoholToEfficiency).isNull()
         assertThat(report.exerciseToScore).isNull()
     }
+
+    @Test
+    fun calculate_excludesUnestimatedTrackedNightsFromCaffeineOnsetWhileKeepingManualAndDiary() {
+        val unestimatedTracked = (0 until 7).map { i ->
+            sessionAt(
+                startDate.plusDays(i.toLong()),
+                onsetMinutes = 0,
+                efficiency = 100f,
+                score = 100
+            ).copy(id = 100L + i, deepSleepPercent = 0f, lightSleepPercent = 0f, remSleepPercent = 0f)
+        }
+        val caffeineLogs = (0 until 7).map { i ->
+            HabitLog(
+                date = startDate.plusDays(i.toLong()).minusDays(1),
+                entry = HabitEntry.Caffeine(mg = i * 40, timeOfDay = LocalTime.of(16, 0))
+            )
+        }
+        val trackedReport = useCase.calculate(
+            sessions = unestimatedTracked,
+            habitLogs = caffeineLogs,
+            sessionIdsWithEpochs = unestimatedTracked.map { it.id }.toSet()
+        )
+        assertThat(trackedReport.caffeineToOnset).isNull()
+
+        // Same sessions without epochs (manual/user-entered onset) stay included.
+        val manualSessions = unestimatedTracked.mapIndexed { i, s ->
+            s.copy(id = 200L + i, sleepOnsetMinutes = 10 + i * 5)
+        }
+        val manualReport = useCase.calculate(
+            sessions = manualSessions,
+            habitLogs = caffeineLogs,
+            sessionIdsWithEpochs = emptySet()
+        )
+        assertThat(manualReport.caffeineToOnset).isNotNull()
+    }
 }

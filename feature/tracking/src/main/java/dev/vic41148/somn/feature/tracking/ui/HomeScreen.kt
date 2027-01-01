@@ -644,7 +644,19 @@ fun HomeScreen(
                     dev.vic41148.somn.core.domain.model.SessionType.DIARY -> R.string.tracking_home_session_type_diary
                     else -> null
                 }
-                val hasDisplayScore = showScores && session.sessionType.isOvernightScored() && session.sleepScore > 0
+                // F-1/v0.2.8: flat-signal nights have no estimable stages, efficiency, onset, or composite score.
+                val metrics = remember(session, lastSessionEpochs, trackingMode, phonePlacement) {
+                    sessionDisplayMetrics(
+                        session = session,
+                        epochs = lastSessionEpochs,
+                        mode = trackingMode,
+                        placement = phonePlacement
+                    )
+                }
+                val hasDisplayScore = showScores &&
+                    session.sessionType.isOvernightScored() &&
+                    session.sleepScore > 0 &&
+                    !metrics.efficiencyNotEstimated
                 SleepCard(
                     title = lastNightTitle,
                     action = sessionBadgeRes?.let { badgeRes ->
@@ -713,15 +725,6 @@ fun HomeScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // F-1/v0.2.8: flat-signal nights have no estimable stages or efficiency (retroactive too).
-                    val metrics = remember(session, lastSessionEpochs, trackingMode, phonePlacement) {
-                        sessionDisplayMetrics(
-                            session = session,
-                            epochs = lastSessionEpochs,
-                            mode = trackingMode,
-                            placement = phonePlacement
-                        )
-                    }
                     val homeStagesNotEstimated = metrics.stagesNotEstimated
                     PillRow {
                         MetricChip(

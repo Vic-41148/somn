@@ -127,9 +127,9 @@ class YamnetAudioClassifier(modelFile: File) : BedroomAudioClassifier {
 
     /**
      * Returns detailed multi-window inference metadata, or null if empty or no window
-     * could be scored at all. Every window of the (max 31-window) buffer is scored
-     * sequentially on the actor - never dropped - so the speech veto inspects the
-     * whole event. If any window fails, the aggregated result is returned with
+     * could be scored at all. Every window of the (max 61-window, 50%-overlap) buffer
+     * is scored sequentially on the actor - never dropped - so the speech veto inspects
+     * the whole event. If any window fails, the aggregated result is returned with
      * [YamnetInferenceResult.inferenceFailed] set (fail-closed for clip saving).
      */
     override fun classifyDetailed(buffer: ShortArray): YamnetInferenceResult? {
@@ -176,6 +176,7 @@ class YamnetAudioClassifier(modelFile: File) : BedroomAudioClassifier {
     companion object {
         const val MODEL_FILE_NAME = "yamnet.tflite"
         const val WINDOW_SAMPLE_COUNT = 15_600 // ~0.975s @ 16kHz
+        const val WINDOW_HOP_SAMPLES = WINDOW_SAMPLE_COUNT / 2 // 7_800 (~0.4875s, 50% overlap)
         const val MAX_SECONDS = 30
         const val INFERENCE_THREADS = 2
         private const val SHORT_TO_FLOAT_SCALE = 32768f
@@ -190,7 +191,11 @@ class YamnetAudioClassifier(modelFile: File) : BedroomAudioClassifier {
             return arrayOf(window)
         }
 
-        /** Slices [buffer] (capped at [MAX_SECONDS]) into non-overlapping 15,600-sample windows. */
+        /**
+         * Slices [buffer] (capped at [MAX_SECONDS]) into 50%-overlapping 15,600-sample
+         * windows ([WINDOW_HOP_SAMPLES] = 7,800 hop, matching YAMNet's native framing).
+         * A final short buffer is zero-padded to [WINDOW_SAMPLE_COUNT].
+         */
         fun toYamnetWindows(buffer: ShortArray): List<FloatArray> {
             if (buffer.isEmpty()) return listOf(FloatArray(WINDOW_SAMPLE_COUNT))
             val cappedLength = minOf(buffer.size, MAX_SECONDS * AudioCollector.SAMPLE_RATE)
@@ -203,7 +208,8 @@ class YamnetAudioClassifier(modelFile: File) : BedroomAudioClassifier {
                     window[i] = buffer[offset + i] / SHORT_TO_FLOAT_SCALE
                 }
                 out.add(window)
-                offset += WINDOW_SAMPLE_COUNT
+                if (offset + WINDOW_SAMPLE_COUNT >= cappedLength) break
+                offset += WINDOW_HOP_SAMPLES
             }
             return out
         }

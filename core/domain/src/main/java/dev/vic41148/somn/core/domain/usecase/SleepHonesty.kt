@@ -62,6 +62,24 @@ fun scoreIncludesEfficiencyAndStages(
 fun SleepSession.hasUnestimatedEfficiency(hasEpochs: Boolean): Boolean =
     hasEpochs && !hasEstimatedStages()
 
+/**
+ * True when a session has enough signal to compute and display a composite
+ * overnight sleep score:
+ * - Non-overnight types (`NAP`, historical `COMMUTE`) never get an overnight score.
+ * - Tracked sessions (with recorded epochs) whose stages/efficiency are not estimated
+ *   ([efficiencyNotEstimated]) get no score (`0` / hidden ring) — otherwise a flat
+ *   night with 0 wake events and thin history would display a misleading 100.
+ * - Manual, diary, and imported sessions (no epochs) keep their existing scoring.
+ */
+fun shouldComputeOvernightScore(
+    session: SleepSession,
+    epochs: List<SleepEpoch>,
+    mode: TrackingMode = TrackingMode.ACCELEROMETER,
+    placement: PhonePlacement = PhonePlacement.MATTRESS
+): Boolean =
+    session.sessionType.isOvernightScored() &&
+        !(epochs.isNotEmpty() && efficiencyNotEstimated(epochs, mode, placement))
+
 /** Pre-formatted display strings shared by Morning Review, Home, and Session Detail. */
 data class SessionDisplayMetrics(
     val stagesNotEstimated: Boolean,
@@ -69,7 +87,8 @@ data class SessionDisplayMetrics(
     val efficiencyText: String,
     val deepText: String,
     val remText: String,
-    val lightText: String
+    val lightText: String,
+    val onsetNotEstimated: Boolean = efficiencyNotEstimated
 )
 
 fun sessionDisplayMetrics(
@@ -88,6 +107,7 @@ fun sessionDisplayMetrics(
         efficiencyText = if (efficiencyHidden) "—" else "$effPct%",
         deepText = if (stagesHidden) "—" else "${session.deepSleepPercent.toInt()}%",
         remText = if (stagesHidden) "—" else "${session.remSleepPercent.toInt()}%",
-        lightText = if (stagesHidden) "—" else "${session.lightSleepPercent.toInt()}%"
+        lightText = if (stagesHidden) "—" else "${session.lightSleepPercent.toInt()}%",
+        onsetNotEstimated = efficiencyHidden
     )
 }

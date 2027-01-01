@@ -34,7 +34,8 @@ class CorrelationUseCase {
      */
     fun calculate(
         sessions: List<SleepSession>,
-        habitLogs: List<HabitLog>
+        habitLogs: List<HabitLog>,
+        sessionIdsWithEpochs: Set<Long> = emptySet()
     ): CorrelationReport {
         // Bucket completed sessions by SleepDay.wakeDay() so pre-midnight bedtimes (e.g.
         // 23:00 on May 1 waking 07:00 May 2 -> wakeDay May 2) pair cleanly with wakeDay - 1
@@ -51,10 +52,10 @@ class CorrelationUseCase {
         val habitsByDate = habitLogs.groupBy { it.date }
 
         return CorrelationReport(
-            caffeineToOnset = computeCaffeineCorrelation(sessionByDate, habitsByDate, habitLogs),
-            alcoholToEfficiency = computeAlcoholCorrelation(sessionByDate, habitsByDate, habitLogs),
+            caffeineToOnset = computeCaffeineCorrelation(sessionByDate, habitsByDate, habitLogs, sessionIdsWithEpochs),
+            alcoholToEfficiency = computeAlcoholCorrelation(sessionByDate, habitsByDate, habitLogs, sessionIdsWithEpochs),
             stressToWakes = computeStressCorrelation(sessionByDate, habitsByDate),
-            exerciseToScore = computeExerciseCorrelation(sessionByDate, habitsByDate, habitLogs)
+            exerciseToScore = computeExerciseCorrelation(sessionByDate, habitsByDate, habitLogs, sessionIdsWithEpochs)
         )
     }
 
@@ -64,11 +65,15 @@ class CorrelationUseCase {
     private fun computeCaffeineCorrelation(
         sessionByDate: Map<java.time.LocalDate, SleepSession>,
         habitsByDate: Map<java.time.LocalDate, List<HabitLog>>,
-        allLogs: List<HabitLog>
+        allLogs: List<HabitLog>,
+        sessionIdsWithEpochs: Set<Long>
     ): CorrelationResult? {
         if (allLogs.none { it.entry is HabitEntry.Caffeine }) return null
         val pairs = sessionByDate.keys.mapNotNull { date ->
             val session = sessionByDate[date] ?: return@mapNotNull null
+            // Tracked nights without estimated stages have synthetic 0-minute onset
+            // because UNKNOWN epochs count as sleep. Manual/diary (epoch-less) keep user values.
+            if (session.hasUnestimatedEfficiency(session.id in sessionIdsWithEpochs)) return@mapNotNull null
             val dayLogs = habitsByDate[date.minusDays(1)] ?: return@mapNotNull null
             val lateCaffeineMg = dayLogs
                 .filter { log ->
@@ -100,13 +105,15 @@ class CorrelationUseCase {
     private fun computeAlcoholCorrelation(
         sessionByDate: Map<java.time.LocalDate, SleepSession>,
         habitsByDate: Map<java.time.LocalDate, List<HabitLog>>,
-        allLogs: List<HabitLog>
+        allLogs: List<HabitLog>,
+        sessionIdsWithEpochs: Set<Long>
     ): CorrelationResult? {
         if (allLogs.none { it.entry is HabitEntry.Alcohol }) return null
         val pairs = sessionByDate.keys.mapNotNull { date ->
             val session = sessionByDate[date] ?: return@mapNotNull null
             // Diary efficiency is self-reported, not sensor-derived: never a data point here.
             if (!session.countsTowardStageBaselines()) return@mapNotNull null
+            if (session.hasUnestimatedEfficiency(session.id in sessionIdsWithEpochs)) return@mapNotNull null
             val dayLogs = habitsByDate[date.minusDays(1)] ?: return@mapNotNull null
             val units = dayLogs
                 .sumOf { log ->
@@ -166,13 +173,17 @@ class CorrelationUseCase {
     private fun computeExerciseCorrelation(
         sessionByDate: Map<java.time.LocalDate, SleepSession>,
         habitsByDate: Map<java.time.LocalDate, List<HabitLog>>,
-        allLogs: List<HabitLog>
+        allLogs: List<HabitLog>,
+        sessionIdsWithEpochs: Set<Long>
     ): CorrelationResult? {
         if (allLogs.none { it.entry is HabitEntry.Exercise }) return null
         val pairs = sessionByDate.keys.mapNotNull { date ->
             val session = sessionByDate[date] ?: return@mapNotNull null
             // Diary scores are synthetic duration sub-scores, not sensor scores.
             if (!session.countsTowardStageBaselines()) return@mapNotNull null
+            if (session.hasUnestimatedEfficiency(session.id in sessionIdsWithEpochs) || session.sleepScore <= 0) {
+                return@mapNotNull null
+            }
             val prevLogs = habitsByDate[date.minusDays(1)] ?: return@mapNotNull null
             val exerciseMinutes = prevLogs
                 .sumOf { log ->

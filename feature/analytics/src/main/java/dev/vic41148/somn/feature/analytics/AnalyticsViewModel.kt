@@ -17,6 +17,7 @@ import dev.vic41148.somn.core.domain.usecase.WeeklyConsistency
 import dev.vic41148.somn.core.domain.usecase.computeConsistency
 import dev.vic41148.somn.core.domain.usecase.bedtimeVarianceMinutes
 import dev.vic41148.somn.core.domain.usecase.scoreIncludesEfficiencyAndStages
+import dev.vic41148.somn.core.domain.usecase.shouldComputeOvernightScore
 import dev.vic41148.somn.core.domain.usecase.mainSleepByWakeDay
 import dev.vic41148.somn.core.domain.usecase.spentDatesForMonth
 import dev.vic41148.somn.core.domain.usecase.spentDatesToCsv
@@ -136,6 +137,9 @@ class AnalyticsViewModel @Inject constructor(
                 session = session,
                 targetHours = profile?.targetSleepHours ?: 8.0f
             )
+        }
+        if (!shouldComputeOvernightScore(session, epochs, trackingMode.value, phonePlacement.value)) {
+            return null
         }
         val cyclePhase = runCatching { userProfileRepository.getCurrentCyclePhase() }.getOrNull()
         val recent = runCatching { sleepRepository.getRecentMainSleepSessions(14) }
@@ -430,18 +434,22 @@ class AnalyticsViewModel @Inject constructor(
                         .getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
                     val mode = runCatching { preferencesRepository.trackingMode.first() }
                         .getOrDefault(dev.vic41148.somn.core.domain.model.TrackingMode.ACCELEROMETER)
-                    calculateSleepScoreUseCase.scoreForSession(
-                        session = edited.session,
-                        profile = profile,
-                        efficiencyAndStagesEstimated = scoreIncludesEfficiencyAndStages(
-                            edited.session,
-                            edited.keptEpochs,
-                            mode = mode,
-                            placement = placement
-                        ),
-                        cyclePhase = cyclePhase,
-                        averageBedtimeVarianceMinutes = bedtimeVarianceMinutes(recent, currentSession = edited.session)
-                    )
+                    if (!shouldComputeOvernightScore(edited.session, edited.keptEpochs, mode, placement)) {
+                        0
+                    } else {
+                        calculateSleepScoreUseCase.scoreForSession(
+                            session = edited.session,
+                            profile = profile,
+                            efficiencyAndStagesEstimated = scoreIncludesEfficiencyAndStages(
+                                edited.session,
+                                edited.keptEpochs,
+                                mode = mode,
+                                placement = placement
+                            ),
+                            cyclePhase = cyclePhase,
+                            averageBedtimeVarianceMinutes = bedtimeVarianceMinutes(recent, currentSession = edited.session)
+                        )
+                    }
                 }
                 else -> 0
             }

@@ -126,7 +126,8 @@ class AnalyticsViewModelEditTest {
                 sessionId = sessionId,
                 timestampMillis = t,
                 stage = stage.name,
-                movementMagnitude = 0.01f
+                movementMagnitude = if (idx % 2 == 0) 0.005f else 0.04f,
+                movementVariability = if (idx % 2 == 0) 0.002f else 0.02f
             )
             t += EPOCH_DURATION_MS
             idx++
@@ -329,7 +330,8 @@ class AnalyticsViewModelEditTest {
                 sessionId = sessionId,
                 timestampMillis = t,
                 stage = stage.name,
-                movementMagnitude = 0.01f
+                movementMagnitude = if (idx % 2 == 0) 0.005f else 0.04f,
+                movementVariability = if (idx % 2 == 0) 0.002f else 0.02f
             )
             t += EPOCH_DURATION_MS
             idx++

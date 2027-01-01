@@ -194,7 +194,7 @@ class HonestDisplayAndAlertTest {
     }
 
     @Test
-    fun loadSessionDetail_forFlatNight_neverNamesEfficiencyOrDeepSleep() = runBlocking {
+    fun loadSessionDetail_forFlatNight_returnsNoCompositeScore() = runBlocking {
         val now = System.currentTimeMillis()
         val start = now - 8 * 3600_000L
         val flatId = database.sleepSessionDao().insert(
@@ -230,15 +230,15 @@ class HonestDisplayAndAlertTest {
         val deadline = System.currentTimeMillis() + 2_000L
         while (System.currentTimeMillis() < deadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
-            if (vm.lastScore.value != null) break
+            if (vm.epochs.value.size == 12) break
             Thread.sleep(20)
         }
+        // Let the scoreDetailsForDisplay coroutine finish after epochs emit.
+        Thread.sleep(100)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
 
-        val score = vm.lastScore.value!!
-        assertThat(score.explanation.lowercase()).doesNotContain("efficiency")
-        assertThat(score.explanation.lowercase()).doesNotContain("deep sleep")
-        assertThat(score.russianExplanation.lowercase()).doesNotContain("эффективность")
-        assertThat(score.russianExplanation.lowercase()).doesNotContain("глубокий сон")
+        assertThat(vm.epochs.value).hasSize(12)
+        assertThat(vm.lastScore.value).isNull()
     }
 
     @Test

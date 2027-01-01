@@ -198,7 +198,12 @@ class HabitViewModel @Inject constructor(
                     // R4: correlations run over a 90-night settled window beside the
                     // 7-night early read, same engine, wider sample, maturity-labeled.
                     val wideSessions = sleepRepository.getRecentMainSleepSessions(100)
-                    _correlationReport.value = correlationUseCase.calculate(wideSessions, habitLogs)
+                    val epochIds = sleepRepository.getSessionIdsWithEpochs()
+                    _correlationReport.value = correlationUseCase.calculate(
+                        wideSessions,
+                        habitLogs,
+                        sessionIdsWithEpochs = epochIds
+                    )
                     _shiftFlags.value = kotlinx.coroutines.withContext(
                         kotlinx.coroutines.Dispatchers.Default
                     ) {

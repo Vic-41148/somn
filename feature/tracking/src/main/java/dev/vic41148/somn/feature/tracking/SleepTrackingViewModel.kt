@@ -30,6 +30,7 @@ import dev.vic41148.somn.core.domain.usecase.VitalsDeviation
 import dev.vic41148.somn.core.domain.usecase.countsAsPrimaryNight
 import dev.vic41148.somn.core.domain.usecase.hasEstimatedStages
 import dev.vic41148.somn.core.domain.usecase.scoreIncludesEfficiencyAndStages
+import dev.vic41148.somn.core.domain.usecase.shouldComputeOvernightScore
 import dev.vic41148.somn.core.domain.usecase.vitalsDeviation
 import dev.vic41148.somn.core.domain.usecase.lutealCoaching
 import dev.vic41148.somn.core.domain.usecase.refinePhase
@@ -387,7 +388,7 @@ class SleepTrackingViewModel @Inject constructor(
 
         val profile = userProfileRepository.getProfile()
         val cyclePhase = userProfileRepository.getCurrentCyclePhase()
-        val score = if (partialSession.sessionType.isOvernightScored()) {
+        val score = if (shouldComputeOvernightScore(partialSession, epochs, mode, placement)) {
             calculateScore.scoreDetailsForSession(
                 session = partialSession,
                 profile = profile,
@@ -594,7 +595,7 @@ class SleepTrackingViewModel @Inject constructor(
 
         val profile = userProfileRepository.getProfile()
         val cyclePhase = userProfileRepository.getCurrentCyclePhase()
-        val score = if (completedSession.sessionType.isOvernightScored()) {
+        val score = if (shouldComputeOvernightScore(completedSession, finalizedEpochs, mode, placement)) {
             calculateScore.scoreDetailsForSession(
                 session = completedSession,
                 profile = profile,
@@ -884,6 +885,7 @@ class SleepTrackingViewModel @Inject constructor(
             .getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
         val mode = runCatching { preferencesRepository.trackingMode.first() }
             .getOrDefault(TrackingMode.ACCELEROMETER)
+        if (!shouldComputeOvernightScore(session, sessionEpochs, mode, placement)) return null
         return calculateScore.scoreDetailsForSession(
             session = session,
             profile = profile,

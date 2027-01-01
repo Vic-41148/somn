@@ -1348,7 +1348,14 @@ class SleepTrackingService : Service() {
             return
         }
 
-        val score = if (completedSession.sessionType.isOvernightScored()) {
+        val score = if (
+            dev.vic41148.somn.core.domain.usecase.shouldComputeOvernightScore(
+                completedSession,
+                epochs,
+                mode,
+                placement
+            )
+        ) {
             val bedtimeVariance = dev.vic41148.somn.core.domain.usecase.bedtimeVarianceMinutes(
                 sessions = runCatching { sleepRepository.getRecentMainSleepSessions(14) }
                     .getOrDefault(emptyList()),

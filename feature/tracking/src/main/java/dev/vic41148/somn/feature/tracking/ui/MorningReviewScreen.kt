@@ -196,9 +196,9 @@ fun MorningReviewScreen(
             Spacer(modifier = Modifier.height(16.dp))
         }
 
-        // Sleep Score (hidden when streaks/scores kill-switch is off, F-49, or for unscored naps/commutes)
+        // Sleep Score (hidden when streaks/scores kill-switch is off, F-49, unscored naps/commutes, or unestimated tracked nights)
         if (showScores) {
-            if (session.sessionType.isOvernightScored() && session.sleepScore > 0) {
+            if (session.sessionType.isOvernightScored() && session.sleepScore > 0 && !metrics.efficiencyNotEstimated) {
                 SleepScoreRing(
                     score = session.sleepScore,
                     size = 140.dp,

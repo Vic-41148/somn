@@ -74,20 +74,23 @@ class YamnetAudioClassifierTest {
     }
 
     @Test
-    fun `toYamnetWindows slices multi-second buffer into 15600-sample windows`() {
-        val twoPointFiveSec = ShortArray(40_000) { 1000 }
+    fun `toYamnetWindows slices multi-second buffer into 50 percent overlapping 15600-sample windows`() {
+        val twoPointFiveSec = ShortArray(40_000) { i -> i.toShort() }
         val windows = YamnetAudioClassifier.toYamnetWindows(twoPointFiveSec)
-        assertEquals(3, windows.size) // 15600 + 15600 + 8800 (zero-padded)
+        // Offsets: 0, 7800, 15600, 23400, 31200 (8800 samples + zero-pad) -> 5 windows.
+        assertEquals(5, windows.size)
         windows.forEach { assertEquals(YamnetAudioClassifier.WINDOW_SAMPLE_COUNT, it.size) }
-        assertEquals(0f, windows[2][8800], 0.0001f)
+        assertEquals(7800f / 32768f, windows[1][0], 0.0001f)
+        assertEquals(windows[0][7800], windows[1][0], 0.0001f)
+        assertEquals(0f, windows[4][8800], 0.0001f)
     }
 
     @Test
     fun `toYamnetWindows caps buffers longer than MAX_SECONDS`() {
         val fortySec = ShortArray(40 * AudioCollector.SAMPLE_RATE) { 500 }
         val windows = YamnetAudioClassifier.toYamnetWindows(fortySec)
-        // 30s * 16000 = 480000; ceil(480000 / 15600) = 31
-        assertEquals(31, windows.size)
+        // 30s * 16000 = 480000; 7800-sample hop until offset + 15600 >= 480000 -> 61 windows.
+        assertEquals(61, windows.size)
     }
 
     @Test
@@ -110,21 +113,21 @@ class YamnetAudioClassifierTest {
     }
 
     @Test
-    fun `YamnetActor scores all 31 windows of a 30 second event sequentially with zero drops`() {
+    fun `YamnetActor scores all 61 overlapping windows of a 30 second event sequentially with zero drops`() {
         // Regression: the old 8-slot drop-oldest queue silently skipped most windows
-        // of a 30s event (31 windows), so a speech veto could miss whole seconds.
+        // of a 30s event, so a speech veto could miss whole seconds.
         val executed = java.util.Collections.synchronizedList(mutableListOf<Float>())
         val actor = YamnetActor<Float>(work = { arr ->
             executed += arr[0]
             arr[0]
         })
         try {
-            val windows = (0 until 31).map { floatArrayOf(it.toFloat()) }
+            val windows = (0 until 61).map { floatArrayOf(it.toFloat()) }
             val results = actor.submitBatch(windows).get(5, TimeUnit.SECONDS)
 
-            assertEquals(31, results.size)
+            assertEquals(61, results.size)
             assertTrue(results.all { it.isSuccess })
-            assertEquals((0 until 31).map { it.toFloat() }, executed.toList())
+            assertEquals((0 until 61).map { it.toFloat() }, executed.toList())
             assertEquals(0, actor.droppedCount)
         } finally {
             actor.close()
