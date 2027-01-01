@@ -146,11 +146,14 @@ class AdaptiveStageClassifier {
             return out
         }
 
-        /** Non-awake epochs become UNKNOWN (asleep, stage not estimable); AWAKE stays AWAKE. */
+        /** Non-awake epochs become UNKNOWN (asleep, stage not estimable); AWAKE and lift markers stay AWAKE. */
         fun asStagesNotEstimated(epochs: List<SleepEpoch>): List<SleepEpoch> =
             epochs.map { epoch ->
-                if (epoch.stage == SleepStage.AWAKE) epoch
-                else epoch.copy(stage = SleepStage.UNKNOWN)
+                if (epoch.stage == SleepStage.AWAKE || isLiftMarkerEpoch(epoch)) {
+                    epoch.copy(stage = SleepStage.AWAKE)
+                } else {
+                    epoch.copy(stage = SleepStage.UNKNOWN)
+                }
             }
 
         /**
@@ -417,6 +420,7 @@ class AdaptiveStageClassifier {
             val relMag = (epoch.movementMagnitude - magFloor) / magSpread
             val relVar = (epoch.movementVariability - varFloor) / varSpread
             val stage = when {
+                isLiftMarkerEpoch(epoch) -> SleepStage.AWAKE
                 epoch.movementMagnitude >= awakeAbs || relMag >= REL_AWAKE_MAG -> SleepStage.AWAKE
                 relMag <= REL_DEEP_MAG && relVar <= REL_DEEP_VAR -> SleepStage.DEEP
                 relMag <= REL_REM_MAG && relVar > REL_DEEP_VAR && relVar <= REL_REM_VAR_MAX -> SleepStage.REM
@@ -494,8 +498,15 @@ class AdaptiveStageClassifier {
             }
         }
 
-        // 2. Require >= 60 s (2 epochs) for isolated AWAKE runs inside sleep.
-        replaceIsolatedRuns(stages, target = SleepStage.AWAKE, maxLen = 1, replacement = SleepStage.LIGHT)
+        // 2. Require >= 60 s (2 epochs) for isolated AWAKE runs inside sleep, except
+        // physical lift-marker epochs which represent a discrete phone pickup/motion.
+        replaceIsolatedRuns(
+            stages,
+            target = SleepStage.AWAKE,
+            maxLen = 1,
+            replacement = SleepStage.LIGHT,
+            preserve = { idx -> isLiftMarkerEpoch(epochs[idx]) }
+        )
 
         // 3. Bridge sleep gaps < 5 min strictly between sustained AWAKE (>= 2 epochs) blocks.
         bridgeMicroArousalGaps(stages)
@@ -528,7 +539,8 @@ class AdaptiveStageClassifier {
         stages: MutableList<SleepStage>,
         target: SleepStage,
         maxLen: Int,
-        replacement: SleepStage
+        replacement: SleepStage,
+        preserve: (Int) -> Boolean = { false }
     ) {
         var i = 0
         while (i < stages.size) {
@@ -541,7 +553,7 @@ class AdaptiveStageClassifier {
             val len = end - i
             val hasSleepBefore = i > 0 && stages[i - 1] != target
             val hasSleepAfter = end < stages.size && stages[end] != target
-            if (len <= maxLen && hasSleepBefore && hasSleepAfter) {
+            if (len <= maxLen && hasSleepBefore && hasSleepAfter && (i until end).none(preserve)) {
                 for (k in i until end) stages[k] = replacement
             }
             i = end

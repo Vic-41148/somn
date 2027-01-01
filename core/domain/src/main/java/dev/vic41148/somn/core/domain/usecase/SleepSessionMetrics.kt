@@ -16,7 +16,6 @@ const val MIN_CONSISTENCY_NIGHTS = 3
 private const val INITIAL_PLACEMENT_QUIET_MS = 60_000L
 private const val TERMINAL_STOP_LIFT_WINDOW_MS = 60_000L
 private const val TERMINAL_STOP_PICKUP_WINDOW_MS = 90_000L
-private const val LIFT_INSERT_MIN_MAGNITUDE = 1.5f
 private const val LIFT_INSERT_VARIABILITY_SENTINEL = 1.0f
 
 /**
@@ -60,10 +59,22 @@ fun bedtimeVarianceMinutes(
 }
 
 /**
+ * True when [epoch] carries the synthetic physical lift/significant-motion marker
+ * emitted by SleepTrackingService (`movementVariability == 1.0f` and no vector
+ * features: `featureVersion == null && vecRms == null && deltaThetaMaxDeg == null`).
+ * Matches on the marker itself rather than a magnitude threshold so gentler lifts
+ * are preserved alongside >= 1.5f lifts.
+ */
+internal fun isLiftMarkerEpoch(epoch: SleepEpoch): Boolean =
+    epoch.featureVersion == null &&
+        epoch.vecRms == null &&
+        epoch.deltaThetaMaxDeg == null &&
+        epoch.movementVariability == LIFT_INSERT_VARIABILITY_SENTINEL
+
+/**
  * True when [sortedEpochs][[index]] is the final epoch and matches the synthetic
  * lift-insert artifact emitted by SleepTrackingService when the user picks up the
- * phone to tap Stop (`AWAKE`, no vector features, `movementMagnitude >= 1.5f`,
- * `movementVariability == 1.0f`, within 60 s of [endTimeMillis]).
+ * phone to tap Stop (`AWAKE`, lift marker, within 60 s of [endTimeMillis]).
  */
 internal fun isTerminalStopPickupLiftEpoch(
     sortedEpochs: List<SleepEpoch>,
@@ -73,12 +84,7 @@ internal fun isTerminalStopPickupLiftEpoch(
     if (index != sortedEpochs.lastIndex || index <= 0) return false
     val epoch = sortedEpochs[index]
     if (epoch.stage != SleepStage.AWAKE) return false
-    val isLiftArtifact = epoch.featureVersion == null &&
-        epoch.vecRms == null &&
-        epoch.deltaThetaMaxDeg == null &&
-        epoch.movementMagnitude >= LIFT_INSERT_MIN_MAGNITUDE &&
-        epoch.movementVariability == LIFT_INSERT_VARIABILITY_SENTINEL
-    if (!isLiftArtifact) return false
+    if (!isLiftMarkerEpoch(epoch)) return false
     val deltaToStop = endTimeMillis - epoch.timestampMillis
     return deltaToStop in -5_000L..TERMINAL_STOP_LIFT_WINDOW_MS
 }

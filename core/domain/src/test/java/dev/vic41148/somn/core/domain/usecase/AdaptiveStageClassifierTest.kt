@@ -306,4 +306,75 @@ class AdaptiveStageClassifierTest {
         assertThat(result.take(110).none { it.stage == SleepStage.REM }).isTrue()
         assertThat(result.drop(110).all { it.stage == SleepStage.REM }).isTrue()
     }
+
+    @Test
+    fun midNightLiftMarkerStaysAwakeWhileRegularIsolatedAwakeStillSmooths() {
+        val epochs = MutableList(30) { i ->
+            epoch(i, mag = if (i % 2 == 0) 0.01f else 0.04f, variab = if (i % 2 == 0) 0.004f else 0.012f, stage = SleepStage.LIGHT)
+                .copy(featureVersion = 2, vecRms = if (i % 2 == 0) 0.008f else 0.03f)
+        }
+        // Row 69 shape: discrete lift marker (mag=1.64f, var=1.0f, featureVersion=null).
+        epochs[10] = SleepEpoch(
+            id = 11L,
+            sessionId = 1L,
+            timestampMillis = baseMs + 10 * EPOCH_DURATION_MS,
+            stage = SleepStage.AWAKE,
+            movementMagnitude = 1.64f,
+            movementVariability = 1.0f,
+            vecRms = null,
+            deltaThetaMaxDeg = null,
+            featureVersion = null
+        )
+        // Regular single-epoch high-motion spike (featureVersion = 2, var != 1.0f) should still smooth to LIGHT.
+        epochs[20] = SleepEpoch(
+            id = 21L,
+            sessionId = 1L,
+            timestampMillis = baseMs + 20 * EPOCH_DURATION_MS,
+            stage = SleepStage.AWAKE,
+            movementMagnitude = 0.80f,
+            movementVariability = 0.08f,
+            vecRms = 0.50f,
+            deltaThetaMaxDeg = null,
+            featureVersion = 2
+        )
+
+        val result = classifier.finalizeTrackedEpochs(epochs)
+
+        assertThat(result.lowMovementSignal).isFalse()
+        assertThat(result.epochs[10].stage).isEqualTo(SleepStage.AWAKE)
+        assertThat(result.epochs[20].stage).isEqualTo(SleepStage.LIGHT)
+    }
+
+    @Test
+    fun weakMidNightLiftMarkerStaysAwakeOnNormalAndFlatNights() {
+        val normalEpochs = MutableList(30) { i ->
+            epoch(i, mag = if (i % 2 == 0) 0.01f else 0.04f, variab = if (i % 2 == 0) 0.004f else 0.012f, stage = SleepStage.LIGHT)
+                .copy(featureVersion = 2, vecRms = if (i % 2 == 0) 0.008f else 0.03f)
+        }
+        val weakLift = SleepEpoch(
+            id = 16L,
+            sessionId = 1L,
+            timestampMillis = baseMs + 15 * EPOCH_DURATION_MS,
+            stage = SleepStage.LIGHT, // even if incoming stage was not yet AWAKE
+            movementMagnitude = 0.12f,
+            movementVariability = 1.0f,
+            vecRms = null,
+            deltaThetaMaxDeg = null,
+            featureVersion = null
+        )
+        normalEpochs[15] = weakLift
+
+        val normalResult = classifier.finalizeTrackedEpochs(normalEpochs)
+        assertThat(normalResult.lowMovementSignal).isFalse()
+        assertThat(normalResult.epochs[15].stage).isEqualTo(SleepStage.AWAKE)
+
+        val flatEpochs = MutableList(60) { i ->
+            epoch(i, mag = 0.002f + (i % 3) * 0.0004f, variab = 0.001f, stage = SleepStage.LIGHT)
+        }
+        flatEpochs[25] = weakLift.copy(id = 26L, timestampMillis = baseMs + 25 * EPOCH_DURATION_MS)
+
+        val flatResult = classifier.finalizeTrackedEpochs(flatEpochs)
+        assertThat(flatResult.lowMovementSignal).isTrue()
+        assertThat(flatResult.epochs[25].stage).isEqualTo(SleepStage.AWAKE)
+    }
 }

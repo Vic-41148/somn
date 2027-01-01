@@ -20,7 +20,10 @@ class ExportClipsZipTest {
             type = AudioEventType.BREATHING,
             intensityDecibels = 42,
             clipPath = "/clips/late.wav.enc",
-            excludedFromStats = true
+            excludedFromStats = true,
+            rawLabel = "Narration, monologue",
+            confidence = 0.725f,
+            snoreProbability = 0.125f
         )
         val early = AudioEvent(
             id = 1L,
@@ -65,9 +68,14 @@ class ExportClipsZipTest {
         assertThat(entries["001_snore_1000_7s_58dB.wav"]).isEqualTo(byteArrayOf(1, 2, 3))
         assertThat(entries["002_breathing_2000_4s_42dB.wav"]).isEqualTo(byteArrayOf(4, 5, 6, 7))
         val manifest = entries.getValue("manifest.csv").toString(Charsets.UTF_8)
-        assertThat(manifest).contains("filename,event_id,type,timestamp_ms,duration_s,intensity_db,excluded_from_stats")
-        assertThat(manifest).contains("001_snore_1000_7s_58dB.wav,1,SNORE,1000,7,58,false")
-        assertThat(manifest).contains("002_breathing_2000_4s_42dB.wav,2,BREATHING,2000,4,42,true")
+        assertThat(manifest).contains(
+            "filename,event_id,type,timestamp_ms,duration_s,intensity_db,excluded_from_stats," +
+                "raw_label,confidence,snore_probability"
+        )
+        assertThat(manifest).contains("001_snore_1000_7s_58dB.wav,1,SNORE,1000,7,58,false,,,")
+        assertThat(manifest).contains(
+            "002_breathing_2000_4s_42dB.wav,2,BREATHING,2000,4,42,true,\"Narration, monologue\",0.7250,0.1250"
+        )
     }
 
     @Test

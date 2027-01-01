@@ -343,6 +343,54 @@ class SleepSessionMetricsTest {
     }
 
     @Test
+    fun weakTerminalStopPickupLiftStaysAwakeAndIsExcludedFromWakeEvents() {
+        val epochs = MutableList(20) { i ->
+            SleepEpoch(
+                sessionId = 1L,
+                timestampMillis = startMs + i * EPOCH_DURATION_MS,
+                stage = SleepStage.LIGHT,
+                movementMagnitude = if (i % 2 == 0) 0.01f else 0.04f,
+                movementVariability = if (i % 2 == 0) 0.004f else 0.012f,
+                vecRms = if (i % 2 == 0) 0.008f else 0.03f,
+                featureVersion = 2
+            )
+        }
+        // Weak stop-button pickup lift (< 1.5f) with marker shape.
+        epochs[19] = SleepEpoch(
+            sessionId = 1L,
+            timestampMillis = startMs + 19 * EPOCH_DURATION_MS,
+            stage = SleepStage.AWAKE,
+            movementMagnitude = 0.35f,
+            movementVariability = 1.0f,
+            vecRms = null,
+            deltaThetaMaxDeg = null,
+            featureVersion = null
+        )
+        val finalized = AdaptiveStageClassifier().finalizeTrackedEpochs(epochs).epochs
+        assertEquals(SleepStage.AWAKE, finalized.last().stage)
+
+        val summary = summarizeEpochsIntoSession(
+            session = baseSession(),
+            epochs = finalized,
+            endTimeMillis = startMs + 19 * EPOCH_DURATION_MS + 10_000L
+        )
+        assertEquals(0, summary.wakeEvents)
+
+        // Same weak lift mid-night stays AWAKE and counts as 1 wake event.
+        val withMidLift = epochs.toMutableList()
+        withMidLift[10] = withMidLift[19].copy(timestampMillis = startMs + 10 * EPOCH_DURATION_MS)
+        val finalizedMid = AdaptiveStageClassifier().finalizeTrackedEpochs(withMidLift).epochs
+        assertEquals(SleepStage.AWAKE, finalizedMid[10].stage)
+        assertEquals(SleepStage.AWAKE, finalizedMid.last().stage)
+        val summaryMid = summarizeEpochsIntoSession(
+            session = baseSession(),
+            epochs = finalizedMid,
+            endTimeMillis = startMs + 19 * EPOCH_DURATION_MS + 10_000L
+        )
+        assertEquals(1, summaryMid.wakeEvents)
+    }
+
+    @Test
     fun midNightLiftAndNormalFinalAwakeEpochStillCountAsWakeEvents() {
         val midNightLift = listOf(
             SleepEpoch(sessionId = 1L, timestampMillis = startMs, stage = SleepStage.LIGHT, movementMagnitude = 0.02f, movementVariability = 0.01f, vecRms = 0.01f, featureVersion = 2),

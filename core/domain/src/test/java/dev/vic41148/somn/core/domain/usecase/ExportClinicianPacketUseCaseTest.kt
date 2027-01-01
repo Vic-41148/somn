@@ -89,7 +89,8 @@ class ExportClinicianPacketUseCaseTest {
         assertTrue(packet.epochsCsv, packet.epochsCsv.contains("0.010000,1.500000"))
         assertTrue(packet.epochsCsv, packet.epochsCsv.contains("0.040000,-0.500000"))
         assertEquals(
-            "session_id,timestamp_iso_with_offset,type,duration_seconds,intensity_db,has_clip,excluded_from_stats",
+            "session_id,timestamp_iso_with_offset,type,duration_seconds,intensity_db,has_clip,excluded_from_stats," +
+                "raw_label,confidence,snore_probability",
             packet.audioEventsCsv.lineSequence().first()
         )
         assertEquals(
@@ -184,6 +185,39 @@ class ExportClinicianPacketUseCaseTest {
 
         assertTrue(packet.audioEventsCsv, packet.audioEventsCsv.contains("SNORE,4,61,false,false"))
         assertTrue(packet.audioEventsCsv, packet.audioEventsCsv.contains("AMBIENT,2,42,false,true"))
+    }
+
+    @Test
+    fun audioRowReportsRawLabelConfidenceAndSnoreProbabilityWithRfc4180Quoting() {
+        val events = listOf(
+            AudioEvent(
+                sessionId = 7L,
+                timestampMillis = 1_767_842_000_000L,
+                durationSeconds = 5,
+                type = AudioEventType.TALK,
+                intensityDecibels = 52,
+                rawLabel = "Child speech, kid speaking",
+                confidence = 0.875f,
+                snoreProbability = 0.6125f
+            ),
+            AudioEvent(
+                sessionId = 7L,
+                timestampMillis = 1_767_842_100_000L,
+                durationSeconds = 2,
+                type = AudioEventType.SNORE,
+                intensityDecibels = 49
+            )
+        )
+        val packet = ExportClinicianPacketUseCase(clipFileExists = { false }).build(
+            sessions = listOf(session()),
+            epochsBySessionId = emptyMap(),
+            audioBySessionId = mapOf(7L to events),
+            zone = zone
+        )
+        val rows = packet.audioEventsCsv.lines().filter { it.isNotEmpty() }.drop(1)
+        assertEquals(2, rows.size)
+        assertTrue(rows[0], rows[0].endsWith(",TALK,5,52,false,false,\"Child speech, kid speaking\",0.8750,0.6125"))
+        assertTrue(rows[1], rows[1].endsWith(",SNORE,2,49,false,false,,,"))
     }
 
     @Test

@@ -691,6 +691,17 @@ internal fun filterSessionsByWakeWindow(
     return sessions.filter { it.wakeDay(zone) in window }
 }
 
+/** RFC 4180 quoting: quote only when the field contains comma, quote, CR, or LF. */
+private fun csvEscape(value: String): String =
+    if (value.any { it == ',' || it == '"' || it == '\r' || it == '\n' }) {
+        "\"" + value.replace("\"", "\"\"") + "\""
+    } else {
+        value
+    }
+
+private fun formatScore(value: Float?): String =
+    value?.let { String.format(java.util.Locale.US, "%.4f", it) } ?: ""
+
 /**
  * Decrypts and writes every event with a clip into one chronological ZIP
  * archive plus a `manifest.csv` index. Unreadable or empty clips are skipped
@@ -704,7 +715,8 @@ internal fun writeClipsZip(
     val withClips = events.filter { it.clipPath != null }.sortedBy { it.timestampMillis }
     if (withClips.isEmpty()) return 0
     val manifestLines = mutableListOf(
-        "filename,event_id,type,timestamp_ms,duration_s,intensity_db,excluded_from_stats"
+        "filename,event_id,type,timestamp_ms,duration_s,intensity_db,excluded_from_stats," +
+            "raw_label,confidence,snore_probability"
     )
     var exported = 0
     java.util.zip.ZipOutputStream(output).use { zip ->
@@ -729,7 +741,9 @@ internal fun writeClipsZip(
             zip.write(bytes)
             zip.closeEntry()
             manifestLines += "$name,${event.id},${event.type.name},${event.timestampMillis}," +
-                "${event.durationSeconds},${event.intensityDecibels},${event.excludedFromStats}"
+                "${event.durationSeconds},${event.intensityDecibels},${event.excludedFromStats}," +
+                "${csvEscape(event.rawLabel.orEmpty())},${formatScore(event.confidence)}," +
+                formatScore(event.snoreProbability)
             exported++
         }
         if (exported > 0) {

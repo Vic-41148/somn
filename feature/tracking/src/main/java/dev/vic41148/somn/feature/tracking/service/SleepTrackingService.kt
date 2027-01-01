@@ -561,6 +561,12 @@ class SleepTrackingService : Service() {
                     val placement = runCatching {
                         preferencesRepository.phonePlacement.first()
                     }.getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
+                    val saveAudioClips = runCatching {
+                        preferencesRepository.saveAudioClips.first()
+                    }.getOrDefault(false)
+                    val recordTalkAnomalyClips = runCatching {
+                        preferencesRepository.recordTalkAnomalyClips.first()
+                    }.getOrDefault(false)
                     val rejectCallback: (String, Int, Double, String?, Float?) -> Unit =
                         { reason, _, _, _, _ ->
                             rejectedAudioCounts.merge(reason, 1) { a, b -> a + b }
@@ -593,7 +599,9 @@ class SleepTrackingService : Service() {
                         placement = placement,
                         mode = effectiveMode,
                         yamnetEnabled = yamnetModelFile != null,
-                        captureMeta = captureMeta
+                        captureMeta = captureMeta,
+                        saveAudioClips = saveAudioClips,
+                        recordTalkAnomalyClips = recordTalkAnomalyClips
                     )
                     audioJob = activeScope.launch { audioCollector.collectLoop() }
                     activeScope.launch {
@@ -615,12 +623,20 @@ class SleepTrackingService : Service() {
                 val placement = runCatching {
                     preferencesRepository.phonePlacement.first()
                 }.getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
+                val saveAudioClips = runCatching {
+                    preferencesRepository.saveAudioClips.first()
+                }.getOrDefault(false)
+                val recordTalkAnomalyClips = runCatching {
+                    preferencesRepository.recordTalkAnomalyClips.first()
+                }.getOrDefault(false)
                 logSessionStartDiagnostics(
                     sessionId = sessionId,
                     placement = placement,
                     mode = effectiveMode,
                     yamnetEnabled = false,
-                    captureMeta = null
+                    captureMeta = null,
+                    saveAudioClips = saveAudioClips,
+                    recordTalkAnomalyClips = recordTalkAnomalyClips
                 )
             }
         }
@@ -944,6 +960,20 @@ class SleepTrackingService : Service() {
                 event = event.copy(clipPath = clipPath, excludedFromStats = excludedFromStats)
                 sleepRepository.insertAudioEvent(event)
             }
+            activeDiagnosticSessionId?.let { diagSessionId ->
+                runCatching {
+                    SensingDiagnosticLogStore.append(
+                        context = applicationContext,
+                        sessionId = diagSessionId,
+                        eventType = "audio_event",
+                        fields = buildAudioEventDiagnosticFields(
+                            event = event,
+                            clipSaved = clipPath != null,
+                            excludedFromStats = excludedFromStats
+                        )
+                    )
+                }
+            }
             if (
                 !event.excludedFromStats &&
                 event.type == dev.vic41148.somn.core.domain.model.AudioEventType.SNORE &&
@@ -1130,16 +1160,19 @@ class SleepTrackingService : Service() {
         activeDiagnosticSessionId = null
         if (diagSessionId != null) {
             runCatching {
+                val yamnetActive = synchronized(yamnetLock) { yamnetClassifier != null }
+                val yamnetDropped = synchronized(yamnetLock) { yamnetClassifier?.droppedWindowCount } ?: 0
                 SensingDiagnosticLogStore.append(
                     context = applicationContext,
                     sessionId = diagSessionId,
                     eventType = "audio_summary",
-                    fields = mapOf(
-                        "audio_source" to activeAudioSourceName,
-                        "audio_drops_total" to audioDropsTotal.get(),
-                        "audio_resets_total" to audioResetsTotal.get(),
-                        "yamnet_dropped_windows" to (synchronized(yamnetLock) { yamnetClassifier?.droppedWindowCount } ?: 0),
-                        "rejected_counts" to rejectedAudioCounts.toMap()
+                    fields = buildAudioSummaryDiagnosticFields(
+                        audioSource = activeAudioSourceName,
+                        audioDropsTotal = audioDropsTotal.get(),
+                        audioResetsTotal = audioResetsTotal.get(),
+                        yamnetEnabled = yamnetActive,
+                        yamnetDroppedWindows = yamnetDropped,
+                        rejectedCounts = rejectedAudioCounts.toMap()
                     )
                 )
                 gapSnapshot?.let { snap ->
@@ -1363,7 +1396,9 @@ class SleepTrackingService : Service() {
         placement: dev.vic41148.somn.core.domain.model.PhonePlacement,
         mode: TrackingMode,
         yamnetEnabled: Boolean,
-        captureMeta: dev.vic41148.somn.core.audio.AudioCaptureMetadata?
+        captureMeta: dev.vic41148.somn.core.audio.AudioCaptureMetadata?,
+        saveAudioClips: Boolean,
+        recordTalkAnomalyClips: Boolean
     ) {
         runCatching {
             val appVersion = runCatching {
@@ -1378,6 +1413,8 @@ class SleepTrackingService : Service() {
                     "mode" to mode.name,
                     "placement" to placement.name,
                     "yamnet_enabled" to yamnetEnabled,
+                    "save_audio_clips" to saveAudioClips,
+                    "record_talk_anomaly_clips" to recordTalkAnomalyClips,
                     "audio_source" to (captureMeta?.audioSourceName ?: activeAudioSourceName),
                     "audio_source_fallback" to (captureMeta?.usedFallback ?: false),
                     "agc_available" to (captureMeta?.agcAvailable ?: false),
@@ -1549,6 +1586,43 @@ internal fun shouldPersistAudioClip(
             )
     }
 }
+
+internal fun buildAudioEventDiagnosticFields(
+    event: dev.vic41148.somn.core.domain.model.AudioEvent,
+    clipSaved: Boolean,
+    excludedFromStats: Boolean
+): Map<String, Any?> = mapOf(
+    "event_ts_ms" to event.timestampMillis,
+    "type" to event.type.name,
+    "duration_s" to event.durationSeconds,
+    "intensity_db" to event.intensityDecibels,
+    "raw_label" to event.rawLabel,
+    "confidence" to event.confidence,
+    "snore_probability" to event.snoreProbability,
+    "max_speech_prob" to event.maxSpeechFamilyProbability,
+    "speech_veto" to event.hasSpeechVeto,
+    "yamnet_failed" to event.yamnetInferenceFailed,
+    "clip_saved" to clipSaved,
+    "excluded_from_stats" to excludedFromStats
+)
+
+internal fun buildAudioSummaryDiagnosticFields(
+    audioSource: String,
+    audioDropsTotal: Int,
+    audioResetsTotal: Int,
+    yamnetEnabled: Boolean,
+    yamnetDroppedWindows: Int,
+    rejectedCounts: Map<String, Int>
+): Map<String, Any?> = mapOf(
+    "audio_source" to audioSource,
+    "audio_drops_total" to audioDropsTotal,
+    "audio_resets_total" to audioResetsTotal,
+    "yamnet_enabled" to yamnetEnabled,
+    "yamnet_dropped_windows" to yamnetDroppedWindows,
+    "yamnet_speech_veto_count" to (rejectedCounts["yamnet_speech_veto"] ?: 0),
+    "yamnet_inference_failed_count" to (rejectedCounts["yamnet_inference_failed"] ?: 0),
+    "rejected_counts" to rejectedCounts
+)
 
 internal fun effectiveTrackingMode(
     requested: TrackingMode,
