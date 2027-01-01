@@ -1031,6 +1031,7 @@ class SleepTrackingService : Service() {
             putExtra(AlarmReceiver.EXTRA_GRADUAL_SECONDS, alarm.gradualVolumeSeconds)
             putExtra(AlarmReceiver.EXTRA_CAPTCHA_TYPE,   alarm.captchaType.name)
             putExtra(AlarmReceiver.EXTRA_WAKE_WINDOW_MINUTES, alarm.wakeWindowMinutes)
+            putExtra(AlarmReceiver.EXTRA_SOUND_URI, alarm.soundUri)
             putExtra(AlarmReceiver.EXTRA_SCHEDULED_TRIGGER_MILLIS, scheduledTriggerMillis)
             putExtra(AlarmReceiver.EXTRA_FIRED_BY_SMART_WAKE, true)
         }

@@ -83,6 +83,7 @@ class AlarmService : Service() {
     private var wakeConfirmAttempts = 0
     private var lastVibrationEnabled = true
     private var lastGradualSeconds = 60
+    private var lastSoundUri: String = ""
     private var currentAlarmId: Long = -1L
 
     /**
@@ -265,7 +266,8 @@ class AlarmService : Service() {
                                         vibration = alarm.vibrationEnabled,
                                         gradualSeconds = alarm.gradualVolumeSeconds,
                                         captchaType = alarm.captchaType.name,
-                                        wakeWindowMinutes = alarm.wakeWindowMinutes
+                                        wakeWindowMinutes = alarm.wakeWindowMinutes,
+                                        soundUri = alarm.soundUri
                                     )
                                 }
                             }
@@ -315,6 +317,7 @@ class AlarmService : Service() {
                 val wakeWindowMinutes = intent?.getIntExtra(
                     AlarmReceiver.EXTRA_WAKE_WINDOW_MINUTES, AlarmReceiver.NO_WAKE_WINDOW
                 ) ?: AlarmReceiver.NO_WAKE_WINDOW
+                val soundUri = intent?.getStringExtra(AlarmReceiver.EXTRA_SOUND_URI).orEmpty()
                 val isSnoozeFire = intent?.getBooleanExtra(AlarmReceiver.EXTRA_IS_SNOOZE, false) ?: false
                 val scheduledTriggerMillis = intent?.getLongExtra(
                     AlarmReceiver.EXTRA_SCHEDULED_TRIGGER_MILLIS, -1L
@@ -372,7 +375,8 @@ class AlarmService : Service() {
                                     vibration = mirrored.vibrationEnabled,
                                     gradualSeconds = mirrored.gradualVolumeSeconds,
                                     captchaType = mirrored.captchaType.name,
-                                    wakeWindowMinutes = mirrored.wakeWindowMinutes
+                                    wakeWindowMinutes = mirrored.wakeWindowMinutes,
+                                    soundUri = mirrored.soundUri
                                 )
                             }
                         }
@@ -388,8 +392,9 @@ class AlarmService : Service() {
                 wakeConfirmAttempts = 0
                 lastVibrationEnabled = vibrationEnabled
                 lastGradualSeconds = gradualSeconds
+                lastSoundUri = soundUri
 
-                startAlarm(vibrationEnabled, gradualSeconds, episode)
+                startAlarm(vibrationEnabled, gradualSeconds, episode, soundUri)
             }
         }
         return START_NOT_STICKY
@@ -422,7 +427,8 @@ class AlarmService : Service() {
     private fun startAlarm(
         vibrationEnabled: Boolean,
         gradualSeconds: Int,
-        episode: Int = alarmEpisode
+        episode: Int = alarmEpisode,
+        soundUri: String = ""
     ) {
         startAlarmJob?.cancel()
         startAlarmJob = serviceScope.launch {
@@ -472,21 +478,51 @@ class AlarmService : Service() {
                         }
                         acquiredFocus = focusRequest
 
-                        val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-
-                        createdPlayer = MediaPlayer().apply {
-                            setAudioAttributes(alarmAttributes)
-                            // Hold the CPU awake while ringing; without a wake mode the
-                            // device can suspend between audio buffers once the screen
-                            // goes dark and playback stalls (#171).
-                            setWakeMode(applicationContext, PowerManager.PARTIAL_WAKE_LOCK)
-                            setDataSource(this@AlarmService, alarmUri)
-                            isLooping = true
-                            setVolume(0f, 0f)
-                            prepare()
-                            start()
+                        val candidates = resolveAlarmSoundCandidates(
+                            customSoundUri = soundUri,
+                            defaultAlarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+                            defaultNotificationUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                        )
+                        if (candidates.isEmpty()) {
+                            throw IllegalStateException("No alarm sound URI available")
                         }
+
+                        var startedPlayer: MediaPlayer? = null
+                        for ((index, candidateUri) in candidates.withIndex()) {
+                            var attemptPlayer: MediaPlayer? = null
+                            try {
+                                attemptPlayer = MediaPlayer().apply {
+                                    setAudioAttributes(alarmAttributes)
+                                    // Hold the CPU awake while ringing; without a wake mode the
+                                    // device can suspend between audio buffers once the screen
+                                    // goes dark and playback stalls (#171).
+                                    setWakeMode(applicationContext, PowerManager.PARTIAL_WAKE_LOCK)
+                                    setDataSource(this@AlarmService, candidateUri)
+                                    isLooping = true
+                                    setVolume(0f, 0f)
+                                    prepare()
+                                    start()
+                                }
+                                startedPlayer = attemptPlayer
+                                break
+                            } catch (candidateError: Exception) {
+                                runCatching {
+                                    if (attemptPlayer?.isPlaying == true) attemptPlayer.stop()
+                                    attemptPlayer?.release()
+                                }
+                                if (index < candidates.lastIndex) {
+                                    android.util.Log.w(
+                                        "AlarmService",
+                                        "Custom alarm sound unavailable, falling back to default",
+                                        candidateError
+                                    )
+                                } else {
+                                    throw candidateError
+                                }
+                            }
+                        }
+                        createdPlayer = startedPlayer
+                            ?: throw IllegalStateException("No alarm sound could be prepared")
 
                         // If a newer episode or dismiss arrived while preparing on IO, release
                         // our local resources immediately so nothing is leaked (F-06).
@@ -698,7 +734,7 @@ class AlarmService : Service() {
     private fun reRing() {
         _phase.value = AlarmPhase.FIRING
         _isAlarmFiring.value = true
-        startAlarm(lastVibrationEnabled, lastGradualSeconds)
+        startAlarm(lastVibrationEnabled, lastGradualSeconds, soundUri = lastSoundUri)
     }
 
     private fun performFullDismiss(
@@ -844,6 +880,24 @@ class AlarmService : Service() {
         serviceScope.cancel()
         super.onDestroy()
     }
+}
+
+/**
+ * Builds ordered, deduplicated playback URI candidates: custom sound first (when non-blank
+ * and parseable), then default alarm URI, then default notification URI.
+ */
+internal fun resolveAlarmSoundCandidates(
+    customSoundUri: String?,
+    defaultAlarmUri: android.net.Uri?,
+    defaultNotificationUri: android.net.Uri?
+): List<android.net.Uri> {
+    val candidates = LinkedHashSet<android.net.Uri>()
+    customSoundUri?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+        runCatching { android.net.Uri.parse(raw) }.getOrNull()?.let { candidates.add(it) }
+    }
+    defaultAlarmUri?.let { candidates.add(it) }
+    defaultNotificationUri?.let { candidates.add(it) }
+    return candidates.toList()
 }
 
 /**
