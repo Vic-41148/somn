@@ -224,7 +224,7 @@ open class BackupRepository @Inject constructor(
             // Room creates the file lazily; before first open there is nothing to back up.
             // A missing file alongside user data is only possible after the first open.
             if (hasUserData()) {
-                Log.w(TAG, "Database file missing at ${databaseFile().path}. Nothing to back up")
+                Log.w(TAG, "Database file missing (${databaseFile().name}). Nothing to back up")
                 return BackupResult.Failure(text(R.string.backup_database_missing))
             }
         }

@@ -13,6 +13,7 @@ import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.data.repository.UserProfileRepository
 import dev.vic41148.somn.core.domain.model.SessionType
+import dev.vic41148.somn.core.domain.model.SleepSession
 import dev.vic41148.somn.core.domain.model.SleepStage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -204,5 +205,133 @@ class TrendsHonestyTest {
         }
 
         jobs.forEach { it.cancel() }
+    }
+
+    @Test
+    fun trends_rangedAllSessionsIncludesNapAndCommuteForEveningChart() = runBlocking {
+        val now = System.currentTimeMillis()
+        val mainId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = now - 24 * 3600_000L,
+                endTimeMillis = now - 16 * 3600_000L,
+                sleepDurationMinutes = 480,
+                sleepScore = 85,
+                isCompleted = true,
+                sessionType = SessionType.MAIN_SLEEP.name
+            )
+        )
+        val napId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = now - 10 * 3600_000L,
+                endTimeMillis = now - 9 * 3600_000L,
+                sleepDurationMinutes = 60,
+                sleepScore = 0,
+                isCompleted = true,
+                sessionType = SessionType.NAP.name
+            )
+        )
+        val commuteId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = now - 6 * 3600_000L,
+                endTimeMillis = now - 5 * 3600_000L,
+                sleepDurationMinutes = 45,
+                sleepScore = 0,
+                isCompleted = true,
+                sessionType = SessionType.COMMUTE.name
+            )
+        )
+
+        val jobs = listOf(
+            launch { viewModel.sessions.collect {} },
+            launch { viewModel.allCompletedSessions.collect {} },
+            launch { viewModel.rangedSessions.collect {} },
+            launch { viewModel.rangedAllSessions.collect {} }
+        )
+        drain()
+
+        assertThat(viewModel.rangedSessions.value.map { it.id }).containsExactly(mainId)
+        assertThat(viewModel.rangedAllSessions.value.map { it.id }).containsExactly(mainId, napId, commuteId).inOrder()
+        jobs.forEach { it.cancel() }
+    }
+
+    @Test
+    fun trends_excludesDiarySyntheticScoreFromScoreMetric_keepsDuration() = runBlocking {
+        val now = System.currentTimeMillis()
+        val mainId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = now - 48 * 3600_000L,
+                endTimeMillis = now - 40 * 3600_000L,
+                sleepDurationMinutes = 480,
+                sleepScore = 88,
+                isCompleted = true,
+                sessionType = SessionType.MAIN_SLEEP.name
+            )
+        )
+        val diaryId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = now - 24 * 3600_000L,
+                endTimeMillis = now - 16 * 3600_000L,
+                sleepDurationMinutes = 450,
+                sleepScore = 52,
+                isCompleted = true,
+                sessionType = SessionType.DIARY.name
+            )
+        )
+
+        val jobs = listOf(
+            launch { viewModel.sessions.collect {} },
+            launch { viewModel.rangedSessions.collect {} },
+            launch { viewModel.metricSessions.collect {} },
+            launch { viewModel.trendStats.collect {} }
+        )
+        drain()
+
+        viewModel.selectMetric(TrendMetric.SCORE)
+        drain()
+        assertThat(viewModel.metricSessions.value.map { it.id }).containsExactly(mainId)
+        assertThat(viewModel.trendStats.value!!.average).isEqualTo("88")
+
+        viewModel.selectMetric(TrendMetric.DURATION_HOURS)
+        drain()
+        assertThat(viewModel.metricSessions.value.map { it.id }).containsExactly(mainId, diaryId).inOrder()
+
+        jobs.forEach { it.cancel() }
+    }
+
+    @Test
+    fun trendsEfficiencyExcludesDiaryNightsAndDiaryOnlyHistoryIsEmpty() {
+        val now = System.currentTimeMillis()
+        fun night(id: Long, type: SessionType, efficiency: Float) = SleepSession(
+            id = id,
+            startTimeMillis = now - id * 24 * 3600_000L,
+            endTimeMillis = now - id * 24 * 3600_000L + 8 * 3600_000L,
+            sleepDurationMinutes = 450,
+            timeInBedMinutes = 480,
+            sleepEfficiency = efficiency,
+            sleepScore = 70,
+            isCompleted = true,
+            sessionType = type
+        )
+        val tracked = night(1, SessionType.MAIN_SLEEP, 90f)
+        val manual = night(2, SessionType.MAIN_SLEEP, 85f)
+        val diary = night(3, SessionType.DIARY, 99f)
+
+        val efficiencyNights = viewModel.sessionsForMetric(
+            listOf(tracked, manual, diary), TrendMetric.EFFICIENCY, emptySet()
+        )
+        assertThat(efficiencyNights.map { it.id }).containsExactly(1L, 2L).inOrder()
+
+        // Diary-only history: no honest efficiency (or score) nights at all, so
+        // the screen renders its diary-specific empty state, never a 0% ring.
+        assertThat(
+            viewModel.sessionsForMetric(listOf(diary), TrendMetric.EFFICIENCY, emptySet())
+        ).isEmpty()
+        assertThat(
+            viewModel.sessionsForMetric(listOf(diary), TrendMetric.SCORE, emptySet())
+        ).isEmpty()
+        // Duration still counts diary nights.
+        assertThat(
+            viewModel.sessionsForMetric(listOf(diary), TrendMetric.DURATION_HOURS, emptySet())
+        ).containsExactly(diary)
     }
 }

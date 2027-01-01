@@ -326,4 +326,160 @@ class SleepSessionMetricsTest {
         assertEquals(0, result.timeInBedMinutes)
         assertEquals(0f, result.sleepEfficiency, 0.01f)
     }
+
+    @Test
+    fun terminalStopPickupLiftEpochIsExcludedFromWakeEvents() {
+        val epochs = listOf(
+            SleepEpoch(sessionId = 1L, timestampMillis = startMs, stage = SleepStage.LIGHT, movementMagnitude = 0.02f, movementVariability = 0.01f, vecRms = 0.01f, featureVersion = 2),
+            SleepEpoch(sessionId = 1L, timestampMillis = startMs + EPOCH_DURATION_MS, stage = SleepStage.LIGHT, movementMagnitude = 0.02f, movementVariability = 0.01f, vecRms = 0.01f, featureVersion = 2),
+            SleepEpoch(sessionId = 1L, timestampMillis = startMs + 2 * EPOCH_DURATION_MS, stage = SleepStage.AWAKE, movementMagnitude = 1.66f, movementVariability = 1.0f, vecRms = null, deltaThetaMaxDeg = null, featureVersion = null)
+        )
+        val result = summarizeEpochsIntoSession(
+            session = baseSession(),
+            epochs = epochs,
+            endTimeMillis = startMs + 2 * EPOCH_DURATION_MS + 10_000L
+        )
+        assertEquals(0, result.wakeEvents)
+    }
+
+    @Test
+    fun weakTerminalStopPickupLiftStaysAwakeAndIsExcludedFromWakeEvents() {
+        val epochs = MutableList(20) { i ->
+            SleepEpoch(
+                sessionId = 1L,
+                timestampMillis = startMs + i * EPOCH_DURATION_MS,
+                stage = SleepStage.LIGHT,
+                movementMagnitude = if (i % 2 == 0) 0.01f else 0.04f,
+                movementVariability = if (i % 2 == 0) 0.004f else 0.012f,
+                vecRms = if (i % 2 == 0) 0.008f else 0.03f,
+                featureVersion = 2
+            )
+        }
+        // Weak stop-button pickup lift (< 1.5f) with marker shape.
+        epochs[19] = SleepEpoch(
+            sessionId = 1L,
+            timestampMillis = startMs + 19 * EPOCH_DURATION_MS,
+            stage = SleepStage.AWAKE,
+            movementMagnitude = 0.35f,
+            movementVariability = 1.0f,
+            vecRms = null,
+            deltaThetaMaxDeg = null,
+            featureVersion = null
+        )
+        val finalized = AdaptiveStageClassifier().finalizeTrackedEpochs(epochs).epochs
+        assertEquals(SleepStage.AWAKE, finalized.last().stage)
+
+        val summary = summarizeEpochsIntoSession(
+            session = baseSession(),
+            epochs = finalized,
+            endTimeMillis = startMs + 19 * EPOCH_DURATION_MS + 10_000L
+        )
+        assertEquals(0, summary.wakeEvents)
+
+        // Same weak lift mid-night stays AWAKE and counts as 1 wake event.
+        val withMidLift = epochs.toMutableList()
+        withMidLift[10] = withMidLift[19].copy(timestampMillis = startMs + 10 * EPOCH_DURATION_MS)
+        val finalizedMid = AdaptiveStageClassifier().finalizeTrackedEpochs(withMidLift).epochs
+        assertEquals(SleepStage.AWAKE, finalizedMid[10].stage)
+        assertEquals(SleepStage.AWAKE, finalizedMid.last().stage)
+        val summaryMid = summarizeEpochsIntoSession(
+            session = baseSession(),
+            epochs = finalizedMid,
+            endTimeMillis = startMs + 19 * EPOCH_DURATION_MS + 10_000L
+        )
+        assertEquals(1, summaryMid.wakeEvents)
+    }
+
+    @Test
+    fun midNightLiftAndNormalFinalAwakeEpochStillCountAsWakeEvents() {
+        val midNightLift = listOf(
+            SleepEpoch(sessionId = 1L, timestampMillis = startMs, stage = SleepStage.LIGHT, movementMagnitude = 0.02f, movementVariability = 0.01f, vecRms = 0.01f, featureVersion = 2),
+            SleepEpoch(sessionId = 1L, timestampMillis = startMs + 3 * EPOCH_DURATION_MS, stage = SleepStage.AWAKE, movementMagnitude = 1.66f, movementVariability = 1.0f, vecRms = null, deltaThetaMaxDeg = null, featureVersion = null),
+            SleepEpoch(sessionId = 1L, timestampMillis = startMs + 4 * EPOCH_DURATION_MS, stage = SleepStage.LIGHT, movementMagnitude = 0.02f, movementVariability = 0.01f, vecRms = 0.01f, featureVersion = 2)
+        )
+        assertEquals(
+            1,
+            summarizeEpochsIntoSession(baseSession(), midNightLift, startMs + 5 * EPOCH_DURATION_MS).wakeEvents
+        )
+
+        val normalFinalAwake = listOf(
+            SleepEpoch(sessionId = 1L, timestampMillis = startMs, stage = SleepStage.LIGHT, movementMagnitude = 0.02f, movementVariability = 0.01f, vecRms = 0.01f, featureVersion = 2),
+            SleepEpoch(sessionId = 1L, timestampMillis = startMs + 3 * EPOCH_DURATION_MS, stage = SleepStage.AWAKE, movementMagnitude = 0.25f, movementVariability = 0.12f, vecRms = 0.20f, featureVersion = 2),
+            SleepEpoch(sessionId = 1L, timestampMillis = startMs + 4 * EPOCH_DURATION_MS, stage = SleepStage.AWAKE, movementMagnitude = 0.25f, movementVariability = 0.12f, vecRms = 0.20f, featureVersion = 2)
+        )
+        // Wake run starting > 90 s before stop still counts as 1 wake event.
+        assertEquals(
+            1,
+            summarizeEpochsIntoSession(baseSession(), normalFinalAwake, startMs + 7 * EPOCH_DURATION_MS).wakeEvents
+        )
+    }
+
+    @Test
+    fun edgePlacementAndTrailingPickupAwakeRunsAreExcludedFromWakeEvents() {
+        val epochs = listOf(
+            SleepEpoch(sessionId = 1L, timestampMillis = startMs, stage = SleepStage.LIGHT, movementMagnitude = 0.02f, movementVariability = 0.01f, vecRms = 0.01f, featureVersion = 2),
+            // Put-down handling inside initial 60 s placement window.
+            SleepEpoch(sessionId = 1L, timestampMillis = startMs + EPOCH_DURATION_MS, stage = SleepStage.AWAKE, movementMagnitude = 0.22f, movementVariability = 0.10f, vecRms = 0.18f, featureVersion = 2),
+            SleepEpoch(sessionId = 1L, timestampMillis = startMs + 2 * EPOCH_DURATION_MS, stage = SleepStage.LIGHT, movementMagnitude = 0.02f, movementVariability = 0.01f, vecRms = 0.01f, featureVersion = 2),
+            SleepEpoch(sessionId = 1L, timestampMillis = startMs + 3 * EPOCH_DURATION_MS, stage = SleepStage.LIGHT, movementMagnitude = 0.02f, movementVariability = 0.01f, vecRms = 0.01f, featureVersion = 2),
+            // 2-epoch trailing pickup run starting 60 s before stop (regular vector epochs).
+            SleepEpoch(sessionId = 1L, timestampMillis = startMs + 4 * EPOCH_DURATION_MS, stage = SleepStage.AWAKE, movementMagnitude = 0.25f, movementVariability = 0.12f, vecRms = 0.20f, featureVersion = 2),
+            SleepEpoch(sessionId = 1L, timestampMillis = startMs + 5 * EPOCH_DURATION_MS, stage = SleepStage.AWAKE, movementMagnitude = 0.25f, movementVariability = 0.12f, vecRms = 0.20f, featureVersion = 2)
+        )
+        assertEquals(
+            0,
+            summarizeEpochsIntoSession(baseSession(), epochs, startMs + 6 * EPOCH_DURATION_MS).wakeEvents
+        )
+    }
+
+    @Test
+    fun bedtimeVarianceMinutes_handlesFallbackConsistencyMidnightAndFilters() {
+        val utc = java.time.ZoneId.of("UTC")
+        fun mainAt(dayOffset: Long, hour: Int, minute: Int, id: Long, type: SessionType = SessionType.MAIN_SLEEP, duration: Int = 480) =
+            SleepSession(
+                id = id,
+                startTimeMillis = java.time.ZonedDateTime.of(2026, 12, 10, hour, minute, 0, 0, utc)
+                    .plusDays(dayOffset).toInstant().toEpochMilli(),
+                endTimeMillis = java.time.ZonedDateTime.of(2026, 12, 10, hour, minute, 0, 0, utc)
+                    .plusDays(dayOffset).plusMinutes(duration.toLong()).toInstant().toEpochMilli(),
+                sleepDurationMinutes = duration,
+                isCompleted = true,
+                sessionType = type,
+                timezoneId = "UTC"
+            )
+
+        // Fewer than 3 primary nights -> null (consistency omitted and renormalized).
+        org.junit.Assert.assertNull(bedtimeVarianceMinutes(listOf(mainAt(0, 23, 0, 1L))))
+        org.junit.Assert.assertNull(bedtimeVarianceMinutes(listOf(mainAt(0, 23, 0, 1L), mainAt(1, 23, 10, 2L))))
+
+        // Consistent midnight-crossing bedtimes across 3+ nights (23:50, 00:10, 00:00 -> stdev ~ 8.2 min).
+        val midnightConsistent = listOf(
+            mainAt(0, 23, 50, 1L),
+            mainAt(1, 0, 10, 2L),
+            mainAt(2, 0, 0, 3L)
+        )
+        assertEquals(8.2f, bedtimeVarianceMinutes(midnightConsistent)!!, 0.2f)
+
+        // Ignores NAP and zero-duration rows.
+        val filtered = listOf(
+            mainAt(0, 23, 0, 1L),
+            mainAt(1, 23, 0, 2L),
+            mainAt(2, 23, 0, 5L),
+            mainAt(3, 14, 0, 3L, type = SessionType.NAP),
+            mainAt(4, 4, 0, 4L, duration = 0)
+        )
+        assertEquals(0f, bedtimeVarianceMinutes(filtered)!!, 0.001f)
+
+        // Two primary nights plus a NAP still stays null (< 3 primary nights).
+        val twoPlusNap = listOf(
+            mainAt(0, 23, 0, 1L),
+            mainAt(1, 23, 0, 2L),
+            mainAt(2, 14, 0, 3L, type = SessionType.NAP)
+        )
+        org.junit.Assert.assertNull(bedtimeVarianceMinutes(twoPlusNap))
+
+        // Erratic bedtimes yield high variance.
+        val erratic = listOf(mainAt(0, 22, 0, 1L), mainAt(1, 2, 0, 2L), mainAt(2, 5, 0, 3L))
+        assertTrue(bedtimeVarianceMinutes(erratic)!! > 100f)
+    }
 }

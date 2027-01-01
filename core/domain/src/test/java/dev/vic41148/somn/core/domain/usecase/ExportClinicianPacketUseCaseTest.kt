@@ -89,12 +89,13 @@ class ExportClinicianPacketUseCaseTest {
         assertTrue(packet.epochsCsv, packet.epochsCsv.contains("0.010000,1.500000"))
         assertTrue(packet.epochsCsv, packet.epochsCsv.contains("0.040000,-0.500000"))
         assertEquals(
-            "session_id,timestamp_iso_with_offset,type,duration_seconds,intensity_db,has_clip",
+            "session_id,timestamp_iso_with_offset,type,duration_seconds,intensity_db,has_clip,excluded_from_stats," +
+                "raw_label,confidence,snore_probability",
             packet.audioEventsCsv.lineSequence().first()
         )
         assertEquals(
             "session_id,date_iso,duration_minutes,efficiency_percent,sleep_score," +
-                "epoch_count,known_stage_percent,avg_breathing_rate_brpm,cough_event_count,alarm_used",
+                "epoch_count,known_stage_percent,avg_breathing_rate_brpm,cough_event_count,alarm_used,session_type",
             packet.qualityCsv.lineSequence().first()
         )
         for (csv in listOf(packet.sessionsCsv, packet.epochsCsv, packet.audioEventsCsv, packet.qualityCsv)) {
@@ -130,6 +131,24 @@ class ExportClinicianPacketUseCaseTest {
         assertTrue(qualityRow, qualityRow.contains("66.7"))
         assertTrue(qualityRow, qualityRow.contains("14.5"))
         assertTrue(qualityRow, qualityRow.contains(",1,"))
+        // session_type closes the row (default fixture is a main sleep).
+        assertTrue(qualityRow, qualityRow.endsWith(",MAIN_SLEEP"))
+    }
+
+    @Test
+    fun qualityRowCarriesDiarySessionType() {
+        val diary = session().copy(
+            sessionType = dev.vic41148.somn.core.domain.model.SessionType.DIARY
+        )
+        val packet = useCase.build(
+            sessions = listOf(diary),
+            epochsBySessionId = emptyMap(),
+            audioBySessionId = emptyMap(),
+            zone = zone
+        )
+        val qualityRow = packet.qualityCsv.lines().filter { it.isNotEmpty() }.drop(1).single()
+
+        assertTrue(qualityRow, qualityRow.endsWith(",DIARY"))
     }
 
     @Test
@@ -141,7 +160,64 @@ class ExportClinicianPacketUseCaseTest {
             zone = zone
         )
 
-        assertTrue(packet.audioEventsCsv, packet.audioEventsCsv.contains("SNORE,4,61,true"))
+        assertTrue(packet.audioEventsCsv, packet.audioEventsCsv.contains("SNORE,4,61,true,false"))
+    }
+
+    @Test
+    fun audioRowReportsExcludedFromStatsFlag() {
+        val events = listOf(
+            audioEvents().single(),
+            AudioEvent(
+                sessionId = 7L,
+                timestampMillis = 1_767_842_100_000L,
+                durationSeconds = 2,
+                type = AudioEventType.AMBIENT,
+                intensityDecibels = 42,
+                excludedFromStats = true
+            )
+        )
+        val packet = ExportClinicianPacketUseCase(clipFileExists = { false }).build(
+            sessions = listOf(session()),
+            epochsBySessionId = emptyMap(),
+            audioBySessionId = mapOf(7L to events),
+            zone = zone
+        )
+
+        assertTrue(packet.audioEventsCsv, packet.audioEventsCsv.contains("SNORE,4,61,false,false"))
+        assertTrue(packet.audioEventsCsv, packet.audioEventsCsv.contains("AMBIENT,2,42,false,true"))
+    }
+
+    @Test
+    fun audioRowReportsRawLabelConfidenceAndSnoreProbabilityWithRfc4180Quoting() {
+        val events = listOf(
+            AudioEvent(
+                sessionId = 7L,
+                timestampMillis = 1_767_842_000_000L,
+                durationSeconds = 5,
+                type = AudioEventType.TALK,
+                intensityDecibels = 52,
+                rawLabel = "Child speech, kid speaking",
+                confidence = 0.875f,
+                snoreProbability = 0.6125f
+            ),
+            AudioEvent(
+                sessionId = 7L,
+                timestampMillis = 1_767_842_100_000L,
+                durationSeconds = 2,
+                type = AudioEventType.SNORE,
+                intensityDecibels = 49
+            )
+        )
+        val packet = ExportClinicianPacketUseCase(clipFileExists = { false }).build(
+            sessions = listOf(session()),
+            epochsBySessionId = emptyMap(),
+            audioBySessionId = mapOf(7L to events),
+            zone = zone
+        )
+        val rows = packet.audioEventsCsv.lines().filter { it.isNotEmpty() }.drop(1)
+        assertEquals(2, rows.size)
+        assertTrue(rows[0], rows[0].endsWith(",TALK,5,52,false,false,\"Child speech, kid speaking\",0.8750,0.6125"))
+        assertTrue(rows[1], rows[1].endsWith(",SNORE,2,49,false,false,,,"))
     }
 
     @Test

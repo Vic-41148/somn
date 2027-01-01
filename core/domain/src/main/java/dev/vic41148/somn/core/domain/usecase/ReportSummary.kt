@@ -27,7 +27,13 @@ data class ReportSummary(
     val bankedNights: Int = 0,
     val totalSleepMinutes: Int,
     /** False when no completed session in the summary has an estimated efficiency value. */
-    val hasEstimatedEfficiency: Boolean = true
+    val hasEstimatedEfficiency: Boolean = true,
+    /**
+     * False when every night in the summary is unscored for sensor baselines
+     * (diary-only history): score rings/chips render an em dash instead of a
+     * red 0. Duration and night counts stay valid either way.
+     */
+    val hasScoredSessions: Boolean = false
 )
 
 /**
@@ -54,18 +60,32 @@ fun summarizeSessions(
     spentDates: Set<LocalDate> = emptySet(),
     /** Session IDs that have at least one recorded epoch row (distinguishes flat tracked vs manual/diary). */
     sessionIdsWithEpochs: Set<Long> = emptySet(),
+    /**
+     * Canonical calendar window on wake day: only the longest primary session per
+     * wake day inside this range counts, so a 7-day window can never report more
+     * nights than days and future-dated rows cannot enter it.
+     */
+    wakeWindow: ClosedRange<LocalDate>? = null,
     zone: ZoneId = ZoneId.systemDefault()
 ): ReportSummary? {
-    val completed = sessions.filter {
-        it.isCompleted && (excludeSinceMillis == null || it.startTimeMillis < excludeSinceMillis)
+    val primary = sessions.filter {
+        it.isCompleted && it.countsAsPrimaryNight() &&
+            (excludeSinceMillis == null || it.startTimeMillis < excludeSinceMillis)
+    }
+    if (primary.isEmpty()) return null
+    fun dayOf(millis: Long) = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+    // One representative night per wake day (longest wins), the same rule the
+    // Weekly Rhythm bars use, so split nights and duplicate primary blocks on
+    // one day cannot double-count nights or skew duration/score averages.
+    val completed = mainSleepByWakeDay(primary, zone).values.filter {
+        wakeWindow == null || it.wakeDay(zone) in wakeWindow
     }
     if (completed.isEmpty()) return null
-    fun dayOf(millis: Long) = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
     val frozenDays = if (excludeSinceMillis == null) emptySet()
     else generateSequence(dayOf(excludeSinceMillis)) { it.plusDays(1) }
         .takeWhile { !it.isAfter(today) }.toSet()
     val consistency = computeConsistency(
-        loggedDays = completed.map { dayOf(it.startTimeMillis) }.toSet(),
+        loggedDays = completed.map { it.wakeDay(zone) }.toSet(),
         today = today,
         spentDates = spentDates,
         frozenDays = frozenDays
@@ -78,8 +98,13 @@ fun summarizeSessions(
     // score/duration averages keep every sensor night.
     val stageScored = scored.filter { it.hasEstimatedStages() }
     // v0.2.8: efficiency skips sessions that have epochs and no estimated stages;
-    // manual/diary/imported sessions (no epochs) keep their existing behavior.
-    val efficiencyScored = completed.filter { !it.hasUnestimatedEfficiency(it.id in sessionIdsWithEpochs) }
+    // manual/imported sessions (no epochs) keep their existing behavior. Diary
+    // nights are excluded too: their efficiency is self-reported arithmetic over
+    // the tapped block, not a sensor-derived value, so it must not feed the
+    // sensor efficiency baseline (duration/night counts still include them).
+    val efficiencyScored = completed.filter {
+        it.countsTowardStageBaselines() && !it.hasUnestimatedEfficiency(it.id in sessionIdsWithEpochs)
+    }
     val scoredByTime = scored.sortedBy { it.startTimeMillis }
     return ReportSummary(
         nights = completed.size,
@@ -98,7 +123,8 @@ fun summarizeSessions(
         graceUsed = consistency.graceUsed,
         bankedNights = consistency.bankedNights,
         totalSleepMinutes = completed.sumOf { it.cappedDurationMinutes() },
-        hasEstimatedEfficiency = efficiencyScored.isNotEmpty()
+        hasEstimatedEfficiency = efficiencyScored.isNotEmpty(),
+        hasScoredSessions = scored.isNotEmpty()
     )
 }
 

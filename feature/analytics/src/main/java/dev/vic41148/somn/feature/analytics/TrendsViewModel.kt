@@ -8,6 +8,7 @@ import dev.vic41148.somn.core.data.repository.UserProfileRepository
 import dev.vic41148.somn.core.domain.model.MenstrualCyclePhase
 import dev.vic41148.somn.core.domain.model.SleepSession
 import dev.vic41148.somn.core.domain.usecase.cappedDurationMinutes
+import dev.vic41148.somn.core.domain.usecase.countsTowardStageBaselines
 import dev.vic41148.somn.core.domain.usecase.formatDurationShort
 import dev.vic41148.somn.core.domain.usecase.hasEstimatedStages
 import dev.vic41148.somn.core.domain.usecase.hasUnestimatedEfficiency
@@ -63,6 +64,10 @@ class TrendsViewModel @Inject constructor(
     // the same reasoning CircadianViewModel already applies.
     /** DATA-03: one metric at a time, since the metrics do not share a scale. */
     val sessions: StateFlow<List<SleepSession>> = sleepRepository.observeMainSleepSessions()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** All completed sessions including naps/commutes so [EveningAnchoredCard] can render short rest blocks. */
+    val allCompletedSessions: StateFlow<List<SleepSession>> = sleepRepository.observeCompletedSessions()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** Session IDs that have at least one recorded epoch row (distinguishes flat tracked vs manual/diary). */
@@ -124,15 +129,30 @@ class TrendsViewModel @Inject constructor(
         filtered.sortedBy { it.startTimeMillis }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** All completed sessions (including naps/commutes) inside the selected range for evening-anchored bars. */
+    val rangedAllSessions: StateFlow<List<SleepSession>> = combine(allCompletedSessions, rangeDays) { list, days ->
+        val filtered = if (days == null) list
+        else {
+            val cutoff = System.currentTimeMillis() - days * 24 * 60 * 60 * 1000L
+            list.filter { it.startTimeMillis >= cutoff }
+        }
+        filtered.sortedBy { it.startTimeMillis }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     /** Filters [sessions] down to nights with an honest value for [metric]. */
     fun sessionsForMetric(
         sessions: List<SleepSession>,
         metric: TrendMetric,
         sessionIdsWithEpochs: Set<Long>
     ): List<SleepSession> = when (metric) {
-        TrendMetric.SCORE,
+        TrendMetric.SCORE -> sessions.filter { it.countsTowardStageBaselines() }
         TrendMetric.DURATION_HOURS -> sessions
-        TrendMetric.EFFICIENCY -> sessions.filter { !it.hasUnestimatedEfficiency(it.id in sessionIdsWithEpochs) }
+        // Diary efficiency is self-reported block arithmetic, not sensor-derived:
+        // it stays out of the efficiency trend exactly like the synthetic score
+        // stays out of the score trend (manual epochless nights still count).
+        TrendMetric.EFFICIENCY -> sessions.filter {
+            it.countsTowardStageBaselines() && !it.hasUnestimatedEfficiency(it.id in sessionIdsWithEpochs)
+        }
         TrendMetric.DEEP_PERCENT,
         TrendMetric.REM_PERCENT -> sessions.filter { it.hasEstimatedStages() }
     }

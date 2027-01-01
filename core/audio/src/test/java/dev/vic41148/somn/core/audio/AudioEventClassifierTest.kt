@@ -392,6 +392,270 @@ class AudioEventClassifierTest {
     }
 
     @Test
+    fun `brief soft room transient after warmup is gated to AMBIENT instead of COUGH`() {
+        val rejected = mutableListOf<String>()
+        val floor = AdaptiveNoiseFloor()
+        val c = AudioEventClassifier(
+            noiseFloor = floor,
+            onRejectedEvent = { reason, _, _, _, _ -> rejected += reason }
+        )
+        val roomTone = toneWithAmp(120.0, 0.002) // ~33 dB
+        for (sec in 0 until 20) {
+            c.processBuffer(roomTone, sessionId = 1, timestampMillis = sec * 1000L)
+        }
+        assertTrue(floor.isReady)
+
+        // 300ms low-ZCR burst at ~55 dB (1s RMS ~50 dB, +17 dB over floor, < 60 dB cough gate).
+        val softTransient = ShortArray(sampleRate) { i ->
+            if (i < (sampleRate * 0.3).toInt()) {
+                (sin(2 * PI * 300.0 * i / sampleRate) * 0.025 * Short.MAX_VALUE).toInt().toShort()
+            } else {
+                0
+            }
+        }
+        val emitted = mutableListOf<dev.vic41148.somn.core.domain.model.AudioEvent>()
+        for (sec in 20 until 26) {
+            val buf = if (sec == 20) softTransient else roomTone
+            c.processBuffer(buf, sessionId = 1, timestampMillis = sec * 1000L)?.let {
+                emitted += it.first
+            }
+        }
+        assertEquals(1, emitted.size)
+        assertEquals(AudioEventType.AMBIENT, emitted.single().type)
+        assertTrue(emitted.single().excludedFromStats)
+        assertTrue("Expected zcr_ambiguous_transient rejection, got $rejected", "zcr_ambiguous_transient" in rejected)
+    }
+
+    @Test
+    fun `ultra-brief low-zcr bump without yamnet is gated to AMBIENT instead of COUGH`() {
+        val c = AudioEventClassifier()
+        val bump = ShortArray(sampleRate) { i ->
+            if (i < (sampleRate * 0.1).toInt()) {
+                (sin(2 * PI * 150.0 * i / sampleRate) * 0.5 * Short.MAX_VALUE).toInt().toShort()
+            } else {
+                0
+            }
+        }
+        val emitted = mutableListOf<dev.vic41148.somn.core.domain.model.AudioEvent>()
+        for (i in 0 until 6) {
+            val buf = if (i == 0) bump else quietBuffer()
+            c.processBuffer(buf, sessionId = 1, timestampMillis = i * 1000L)?.let {
+                emitted += it.first
+            }
+        }
+        assertEquals(1, emitted.size)
+        assertEquals(AudioEventType.AMBIENT, emitted.single().type)
+        assertTrue(emitted.single().excludedFromStats)
+    }
+
+    @Test
+    fun `genuine loud cough burst after warmup still classifies as COUGH`() {
+        val floor = AdaptiveNoiseFloor()
+        val c = AudioEventClassifier(noiseFloor = floor)
+        val roomTone = toneWithAmp(120.0, 0.002) // ~33 dB
+        for (sec in 0 until 20) {
+            c.processBuffer(roomTone, sessionId = 1, timestampMillis = sec * 1000L)
+        }
+        assertTrue(floor.isReady)
+
+        val cough = ShortArray(sampleRate) { i ->
+            if (i < (sampleRate * 0.3).toInt()) {
+                (sin(2 * PI * 300.0 * i / sampleRate) * 0.5 * Short.MAX_VALUE).toInt().toShort()
+            } else {
+                0
+            }
+        }
+        val emitted = mutableListOf<dev.vic41148.somn.core.domain.model.AudioEvent>()
+        for (sec in 20 until 26) {
+            val buf = if (sec == 20) cough else roomTone
+            c.processBuffer(buf, sessionId = 1, timestampMillis = sec * 1000L)?.let {
+                emitted += it.first
+            }
+        }
+        assertEquals(1, emitted.size)
+        assertEquals(AudioEventType.COUGH, emitted.single().type)
+        assertFalse(emitted.single().excludedFromStats)
+    }
+
+    @Test
+    fun `active duration uses adaptive threshold so soft sustained snore stays SNORE`() {
+        val floor = AdaptiveNoiseFloor()
+        val c = AudioEventClassifier(noiseFloor = floor)
+        val quietFloor = toneWithAmp(120.0, 0.001) // ~27 dB
+        for (sec in 0 until 20) {
+            c.processBuffer(quietFloor, sessionId = 1, timestampMillis = sec * 1000L)
+        }
+        assertTrue(floor.isReady)
+
+        // 0.3s at ~53 dB + 0.7s at ~42 dB: hardcoded 45 dB sees only 0.3s (transient/cough window),
+        // while adaptive floor (27 + 13 = 40 dB) sees all 1.0s active -> SNORE.
+        val softSnore = ShortArray(sampleRate) { i ->
+            val amp = if (i < (sampleRate * 0.3).toInt()) 0.02 else 0.006
+            (sin(2 * PI * 150.0 * i / sampleRate) * amp * Short.MAX_VALUE).toInt().toShort()
+        }
+        val emitted = mutableListOf<AudioEventType>()
+        for (sec in 20 until 26) {
+            val buf = if (sec == 20) softSnore else quietFloor
+            c.processBuffer(buf, sessionId = 1, timestampMillis = sec * 1000L)?.let {
+                emitted += it.first.type
+            }
+        }
+        assertEquals(listOf(AudioEventType.SNORE), emitted)
+    }
+
+    @Test
+    fun `high-zcr speech burst after warmup without yamnet still classifies as TALK`() {
+        val floor = AdaptiveNoiseFloor()
+        val c = AudioEventClassifier(noiseFloor = floor)
+        val roomTone = toneWithAmp(120.0, 0.002)
+        for (sec in 0 until 20) {
+            c.processBuffer(roomTone, sessionId = 1, timestampMillis = sec * 1000L)
+        }
+        val talk = toneWithAmp(1800.0, 0.3)
+        val emitted = mutableListOf<AudioEventType>()
+        for (sec in 20 until 26) {
+            val buf = if (sec == 20) talk else roomTone
+            c.processBuffer(buf, sessionId = 1, timestampMillis = sec * 1000L)?.let {
+                emitted += it.first.type
+            }
+        }
+        assertEquals(listOf(AudioEventType.TALK), emitted)
+    }
+
+    private fun emitSingleEvent(
+        classifier: AudioEventClassifier
+    ): dev.vic41148.somn.core.domain.model.AudioEvent {
+        val burst = toneWithAmp(150.0, 0.5)
+        val emitted = mutableListOf<dev.vic41148.somn.core.domain.model.AudioEvent>()
+        for (i in 0 until 6) {
+            val buf = if (i < 2) burst else quietBuffer()
+            classifier.processBuffer(buf, sessionId = 1, timestampMillis = i * 1000L)?.let {
+                emitted += it.first
+            }
+        }
+        assertEquals(1, emitted.size)
+        return emitted.single()
+    }
+
+    @Test
+    fun `speech burst inside a snore event sets hasSpeechVeto without changing the snore label`() {
+        // The detailed result stands in for the aggregate over every window: snore
+        // wins the top label, but one speech-heavy window pushed the max
+        // speech-family probability over the veto threshold.
+        val classifier = AudioEventClassifier(
+            yamnetClassifyDetailed = {
+                YamnetInferenceResult(
+                    type = AudioEventType.SNORE,
+                    confidence = 0.9f,
+                    snoreProbability = 0.9f,
+                    rawLabel = "Snoring",
+                    maxSpeechFamilyProbability = 0.95f
+                )
+            }
+        )
+
+        val event = emitSingleEvent(classifier)
+
+        assertEquals(AudioEventType.SNORE, event.type)
+        assertEquals(0.95f, event.maxSpeechFamilyProbability!!, 0.0001f)
+        assertTrue(event.hasSpeechVeto)
+        assertFalse(event.yamnetInferenceFailed)
+    }
+
+    @Test
+    fun `speech veto boundary is inclusive at the threshold`() {
+        fun classifierFor(speechProbability: Float) = AudioEventClassifier(
+            yamnetClassifyDetailed = {
+                YamnetInferenceResult(
+                    type = AudioEventType.SNORE,
+                    confidence = 0.9f,
+                    snoreProbability = 0.9f,
+                    rawLabel = "Snoring",
+                    maxSpeechFamilyProbability = speechProbability
+                )
+            }
+        )
+
+        assertTrue(
+            emitSingleEvent(classifierFor(AudioEventClassifier.SPEECH_VETO_THRESHOLD)).hasSpeechVeto
+        )
+        assertFalse(emitSingleEvent(classifierFor(0.69f)).hasSpeechVeto)
+    }
+
+    @Test
+    fun `yamnet returning null fails closed without changing the fallback label`() {
+        val classifier = AudioEventClassifier(yamnetClassifyDetailed = { null })
+
+        val emitted = mutableListOf<dev.vic41148.somn.core.domain.model.AudioEvent>()
+        for (i in 0 until 5) {
+            val buf = if (i == 0) coughShapedBuffer() else quietBuffer()
+            classifier.processBuffer(buf, sessionId = 1, timestampMillis = i * 1000L)?.let {
+                emitted += it.first
+            }
+        }
+
+        assertEquals(1, emitted.size)
+        val event = emitted.single()
+        assertEquals(AudioEventType.COUGH, event.type)
+        assertEquals(null, event.maxSpeechFamilyProbability)
+        assertFalse(event.hasSpeechVeto)
+        assertTrue(event.yamnetInferenceFailed)
+    }
+
+    @Test
+    fun `yamnet throwing fails closed instead of propagating out of processBuffer`() {
+        val classifier = AudioEventClassifier(
+            yamnetClassifyDetailed = { throw IllegalStateException("model died") }
+        )
+
+        val event = emitSingleEvent(classifier)
+
+        assertEquals(AudioEventType.SNORE, event.type)
+        assertTrue(event.yamnetInferenceFailed)
+        assertFalse(event.hasSpeechVeto)
+    }
+
+    @Test
+    fun `partial yamnet window failure on the result fails closed`() {
+        val classifier = AudioEventClassifier(
+            yamnetClassifyDetailed = {
+                YamnetInferenceResult(
+                    type = AudioEventType.SNORE,
+                    confidence = 0.9f,
+                    snoreProbability = 0.9f,
+                    rawLabel = "Snoring",
+                    maxSpeechFamilyProbability = 0.1f,
+                    inferenceFailed = true
+                )
+            }
+        )
+
+        val event = emitSingleEvent(classifier)
+
+        assertEquals(AudioEventType.SNORE, event.type)
+        assertTrue(event.yamnetInferenceFailed)
+    }
+
+    @Test
+    fun `heuristic only mode is neither a speech veto nor an inference failure`() {
+        val classifier = AudioEventClassifier()
+
+        val emitted = mutableListOf<dev.vic41148.somn.core.domain.model.AudioEvent>()
+        for (i in 0 until 5) {
+            val buf = if (i == 0) coughShapedBuffer() else quietBuffer()
+            classifier.processBuffer(buf, sessionId = 1, timestampMillis = i * 1000L)?.let {
+                emitted += it.first
+            }
+        }
+
+        val event = emitted.single()
+        assertEquals(AudioEventType.COUGH, event.type)
+        assertFalse(event.hasSpeechVeto)
+        assertFalse(event.yamnetInferenceFailed)
+        assertEquals(null, event.maxSpeechFamilyProbability)
+    }
+
+    @Test
     fun `high-zcr talk event does not poison subsequent low-zcr snore event`() {
         val c = AudioEventClassifier()
         val highZcrTalk = toneWithAmp(2500.0, 0.5) // 5000 zero crossings/sec -> TALK

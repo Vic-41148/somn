@@ -181,14 +181,13 @@ class SleepRepository @Inject constructor(
     }
 
     suspend fun insertManualSession(session: SleepSession) {
-        val prepared = if (session.healthConnectClientRecordId == null) {
-            session.copy(
-                healthConnectClientRecordId = java.util.UUID.randomUUID().toString(),
-                hcSyncState = session.hcSyncState ?: dev.vic41148.somn.core.domain.model.HcSyncState.PENDING
-            )
-        } else {
-            session
-        }
+        // 0-epoch rows (manual and diary inserts) never sync to Health Connect:
+        // leave hcSyncState null and stamp no client record ID, so deleting one
+        // creates no tombstone for a record that was never uploaded.
+        val prepared = session.copy(
+            healthConnectClientRecordId = null,
+            hcSyncState = null
+        )
         sessionDao.insert(prepared.toEntity())
         WidgetRefresher.notifyAll()
     }
@@ -304,7 +303,7 @@ class SleepRepository @Inject constructor(
         return sessionDao.getAllCompletedSessions().map { it.toDomain() }
     }
 
-    /** SESS-04: main-sleep-only variant for consistency/streak/circadian aggregates, excludes naps/commute/shift. */
+    /** SESS-04: primary-night variant (MAIN_SLEEP/DIARY/SHIFT) for consistency/streak/circadian aggregates, excludes naps/commute. */
     suspend fun getRecentMainSleepSessions(limit: Int): List<SleepSession> {
         return sessionDao.getRecentMainSleepSessions(limit).map { it.toDomain() }
     }
@@ -313,12 +312,12 @@ class SleepRepository @Inject constructor(
         return sessionDao.getSessionsSince(fromMillis).map { it.toDomain() }
     }
 
-    /** SESS-04: main-sleep-only variant for consistency/streak/circadian aggregates, excludes naps/commute/shift. */
+    /** SESS-04: primary-night variant (MAIN_SLEEP/DIARY/SHIFT) for consistency/streak/circadian aggregates, excludes naps/commute. */
     suspend fun getMainSleepSessionsSince(fromMillis: Long): List<SleepSession> {
         return sessionDao.getMainSleepSessionsSince(fromMillis).map { it.toDomain() }
     }
 
-    /** SESS-04: main-sleep-only variant for consistency/streak/circadian aggregates, excludes naps/commute/shift. */
+    /** SESS-04: primary-night variant (MAIN_SLEEP/DIARY/SHIFT) for consistency/streak/circadian aggregates, excludes naps/commute. */
     fun observeMainSleepSessions(): Flow<List<SleepSession>> {
         return sessionDao.observeMainSleepSessions().map { list -> list.map { it.toDomain() } }
     }
@@ -357,6 +356,17 @@ class SleepRepository @Inject constructor(
 
     suspend fun updateMood(sessionId: Long, mood: Int) {
         sessionDao.updateMood(sessionId, mood)
+    }
+
+    /**
+     * Column-only mood + score write for diary nights, whose synthetic score is
+     * derived from the subjective quality rating: both columns move together so
+     * the stored score never disagrees with the rating the user just picked.
+     */
+    suspend fun updateMoodAndScore(sessionId: Long, mood: Int, score: Int) {
+        sessionDao.updateMoodAndScore(sessionId, mood, score)
+        // Diary mood edits recompute the stored score, which colors widget bars.
+        WidgetRefresher.notifyAll()
     }
 
     // --- Epochs ---

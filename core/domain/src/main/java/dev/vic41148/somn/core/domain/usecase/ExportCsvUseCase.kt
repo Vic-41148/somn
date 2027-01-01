@@ -11,7 +11,7 @@ import java.util.Locale
 class ExportCsvUseCase {
 
     companion object {
-        private const val HEADER = "Date,Bedtime,Wake Time,Duration (min),Efficiency (%),Deep Sleep (%),Light Sleep (%),Wake Events,Mood,Notes,Score"
+        private const val HEADER = "Date,Bedtime,Wake Time,Duration (min),Efficiency (%),Deep Sleep (%),Light Sleep (%),Wake Events,Mood,Notes,Score,session_type"
     }
 
     operator fun invoke(
@@ -35,13 +35,15 @@ class ExportCsvUseCase {
             // quoted field and corrupt every column after it for the rest of the row. RFC4180
             // escapes an embedded quote as a doubled `""`.
             val notes = session.notes.replace("\n", " ").replace("\"", "\"\"")
-            val efficiencyText = if (session.hasUnestimatedEfficiency(session.id in sessionIdsWithEpochs)) {
+            val unestimated = session.hasUnestimatedEfficiency(session.id in sessionIdsWithEpochs)
+            val efficiencyText = if (unestimated) {
                 ""
             } else {
                 // Locale.US is load-bearing: default-locale formatting in comma-decimal
                 // locales emits "90,5", splitting one field into two and corrupting the row.
                 String.format(Locale.US, "%.1f", session.sleepEfficiency)
             }
+            val scoreText = if (unestimated) "" else session.sleepScore.toString()
             val stagesEstimated = session.hasEstimatedStages()
             val deepText = if (stagesEstimated) String.format(Locale.US, "%.1f", session.deepSleepPercent) else ""
             val lightText = if (stagesEstimated) String.format(Locale.US, "%.1f", session.lightSleepPercent) else ""
@@ -51,7 +53,7 @@ class ExportCsvUseCase {
                 "${session.sleepDurationMinutes},$efficiencyText," +
                 "$deepText,$lightText," +
                 "${session.wakeEvents},${session.moodRating}," +
-                "\"$notes\",${session.sleepScore}"
+                "\"$notes\",$scoreText,${session.sessionType.name}"
             )
         }
 

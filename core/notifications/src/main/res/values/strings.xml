@@ -15,9 +15,11 @@
     <string name="notification_weekly_title">Weekly sleep report</string>
     <string name="notification_weekly_empty">No sleep sessions were tracked this week. Try tracking tonight to start building insights!</string>
     <string name="notification_weekly_trend_great">Great week of showing up.</string>
-    <string name="notification_weekly_trend_steady">Steady week.</string>
+    <string name="notification_weekly_trend_steady">Solid week.</string>
+    <string name="notification_weekly_trend_fair">Fair week. Small routine adjustments can help.</string>
     <string name="notification_weekly_trend_recovering">Recovering week. Logging matters more than scores.</string>
     <string name="notification_weekly_summary">%1$d nights tracked\nAverage score: %2$d\nAverage duration: %3$dh %4$dm\nAverage efficiency: %5$d%%\n%6$s</string>
+    <string name="notification_weekly_summary_no_score">%1$d nights tracked\nAverage duration: %2$dh %3$dm\nAverage efficiency: %4$s</string>
     <string name="notification_wind_down_title">Time to wind down</string>
     <string name="notification_wind_down_with_time">Your usual bedtime is around %1$s. Screens off, lights low, a short wind-down beats scrolling.</string>
     <string name="notification_wind_down">Screens off, lights low. A short wind-down now beats scrolling.</string>

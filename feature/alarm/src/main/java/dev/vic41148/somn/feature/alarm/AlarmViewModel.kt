@@ -107,7 +107,8 @@ class AlarmViewModel @Inject constructor(
         wakeWindowMinutes: Int = 30,
         vibrationEnabled: Boolean = true,
         gradualVolumeSeconds: Int = 60,
-        snoozeDurationMinutes: Int = 9
+        snoozeDurationMinutes: Int = 9,
+        soundUri: String = ""
     ) {
         viewModelScope.launch {
             val alarm = Alarm(
@@ -119,6 +120,7 @@ class AlarmViewModel @Inject constructor(
                 vibrationEnabled = vibrationEnabled,
                 gradualVolumeSeconds = gradualVolumeSeconds,
                 snoozeDurationMinutes = snoozeDurationMinutes,
+                soundUri = soundUri,
                 captchaType = try {
                     CaptchaType.valueOf(captchaType.uppercase())
                 } catch (e: Exception) {

@@ -213,7 +213,8 @@ class HabitViewModelBehaviorTest {
 
         assertThat(viewModel.sleepDebt.value?.totalDebtMinutes).isEqualTo(344)
         assertThat(viewModel.recoveryPlan.value?.estimatedRecoveryDays).isEqualTo(4)
-        assertThat(viewModel.recoveryPlan.value?.additionalMinutesPerNight).isEqualTo(86)
+        // Monotonic capped recovery pace (MAX_ADDITIONAL_PER_NIGHT = 90).
+        assertThat(viewModel.recoveryPlan.value?.additionalMinutesPerNight).isEqualTo(90)
 
         val impact = viewModel.tagImpacts.value.single { it.tagName == "Travel" }
         assertThat(impact.taggedAvgScore).isEqualTo(60)

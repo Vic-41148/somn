@@ -28,4 +28,8 @@
  <string name="alarm_event_dismissed">Dismissed</string>
  <string name="alarm_event_confirmed_awake">Confirmed awake</string>
  <string name="alarm_event_missed">Missed</string>
+ <string name="alarm_sound">Alarm sound</string>
+ <string name="alarm_sound_default">Default</string>
+ <string name="alarm_sound_custom">Custom sound</string>
+ <string name="alarm_sound_picker_title">Choose alarm sound</string>
 </resources>

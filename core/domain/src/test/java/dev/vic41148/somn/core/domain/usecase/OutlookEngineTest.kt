@@ -230,4 +230,36 @@ class OutlookEngineTest {
         )
         assertThat(s).doesNotContain("readiness")
     }
+
+    @Test
+    fun `inertia window returns null when last session is older than 24 hours`() {
+        val wake = 1_767_870_000_000L
+        val session = dev.vic41148.somn.core.domain.model.SleepSession(
+            startTimeMillis = wake - 8 * 3_600_000L,
+            endTimeMillis = wake,
+            sleepDurationMinutes = 480,
+            sleepScore = 60,
+            isCompleted = true
+        )
+        assertThat(inertiaWindowMinutes(session, nowMillis = wake + 12 * 3_600_000L)).isEqualTo(45)
+        assertThat(inertiaWindowMinutes(session, nowMillis = wake + 25 * 3_600_000L)).isNull()
+    }
+
+    @Test
+    fun `isMorningBriefingHour matches shared 4am to 4pm window`() {
+        for (h in 0..23) {
+            assertThat(isMorningBriefingHour(h)).isEqualTo(h in 4..16)
+        }
+    }
+
+    @Test
+    fun `russian evening recovery hint pluralizes minutes accurately`() {
+        val ru = java.util.Locale("ru")
+        fun hint(n: Int) = buildOutlook(readiness(ReadinessZone.STEADY), debt(), null, n, isMorning = false, locale = ru)
+        assertThat(hint(1)).contains("1 минуту")
+        assertThat(hint(2)).contains("2 минуты")
+        assertThat(hint(21)).contains("21 минуту")
+        assertThat(hint(22)).contains("22 минуты")
+        assertThat(hint(78)).contains("78 минут")
+    }
 }

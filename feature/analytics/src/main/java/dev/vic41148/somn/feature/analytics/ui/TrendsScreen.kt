@@ -53,6 +53,7 @@ fun TrendsScreen(
     viewModel: TrendsViewModel = hiltViewModel()
 ) {
     val sessions by viewModel.rangedSessions.collectAsState()
+    val eveningSessions by viewModel.rangedAllSessions.collectAsState()
     val metricSessions by viewModel.metricSessions.collectAsState()
     val sessionIdsWithEpochs by viewModel.sessionIdsWithEpochs.collectAsState()
     val selectedMetric by viewModel.selectedMetric.collectAsState()
@@ -133,8 +134,8 @@ fun TrendsScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             // 4.10: evening-anchored bars over the selected range - overnight
-            // sleep reads as one block on the evening it started.
-            EveningAnchoredCard(sessions = sessions)
+            // sleep reads as one block on the evening it started, with naps/commutes shown too.
+            EveningAnchoredCard(sessions = eveningSessions)
             Spacer(modifier = Modifier.height(16.dp))
 
             stats?.let { TrendStatsCard(stats = it, metric = metric) }
@@ -153,8 +154,17 @@ fun TrendsScreen(
                 )
             ) {
                 if (metricSessions.isEmpty()) {
+                    // Diary-only history has no sensor score/efficiency to chart:
+                    // say that plainly instead of the flat-night stages copy.
+                    val diaryOnlyEmpty = (metric == TrendMetric.SCORE || metric == TrendMetric.EFFICIENCY) &&
+                        sessions.any {
+                            it.sessionType == dev.vic41148.somn.core.domain.model.SessionType.DIARY
+                        }
                     Text(
-                        text = stringResource(R.string.stages_not_estimated_note),
+                        text = stringResource(
+                            if (diaryOnlyEmpty) R.string.trends_diary_only_empty
+                            else R.string.stages_not_estimated_note
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

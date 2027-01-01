@@ -28,9 +28,17 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import dev.vic41148.somn.feature.alarm.AlarmViewModel
 import dev.vic41148.somn.feature.alarm.R
+import android.app.Activity
+import android.content.Intent
+import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.text.format.DateFormat
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import dev.vic41148.somn.core.domain.model.CaptchaType
 import kotlin.math.roundToInt
 
@@ -51,6 +59,7 @@ fun AlarmEditScreen(
     var gradualVolumeSeconds by rememberSaveable { mutableIntStateOf(60) }
     var snoozeDurationMinutes by rememberSaveable { mutableIntStateOf(9) }
     var captchaTypeName by rememberSaveable { mutableStateOf(CaptchaType.NONE.name) }
+    var soundUri by rememberSaveable { mutableStateOf("") }
     var showFullScreenPrompt by remember { mutableStateOf(false) }
     var isInitialized by rememberSaveable { mutableStateOf(false) }
     // Single source of truth for the edited time, seeded once per alarm (below) and
@@ -147,6 +156,7 @@ fun AlarmEditScreen(
                 gradualVolumeSeconds = alarm.gradualVolumeSeconds
                 snoozeDurationMinutes = alarm.snoozeDurationMinutes
                 captchaTypeName = alarm.captchaType.name
+                soundUri = alarm.soundUri
                 // The picker used to snapshot editingAlarm?.hour at first composition (null ->
                 // 7:00) and never sync, so editing an alarm always opened showing 7:00 AM.
                 hour = alarm.hour
@@ -345,6 +355,76 @@ fun AlarmEditScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
+            val ringtoneLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartActivityForResult()
+            ) { result ->
+                if (result.resultCode == Activity.RESULT_OK) {
+                    val pickedUri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+                    }
+                    soundUri = if (pickedUri == null || pickedUri == Settings.System.DEFAULT_ALARM_ALERT_URI) {
+                        ""
+                    } else {
+                        pickedUri.toString()
+                    }
+                }
+            }
+            val defaultSoundLabel = stringResource(R.string.alarm_sound_default)
+            val customSoundLabel = stringResource(R.string.alarm_sound_custom)
+            val pickerTitle = stringResource(R.string.alarm_sound_picker_title)
+            val soundDisplayName = remember(soundUri, defaultSoundLabel, customSoundLabel, context) {
+                if (soundUri.isBlank()) {
+                    defaultSoundLabel
+                } else {
+                    runCatching {
+                        RingtoneManager.getRingtone(context, Uri.parse(soundUri))?.getTitle(context)
+                    }.getOrNull()?.takeIf { it.isNotBlank() } ?: customSoundLabel
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .sizeIn(minHeight = 48.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                        val existingUri = if (soundUri.isNotBlank()) {
+                            runCatching { Uri.parse(soundUri) }.getOrNull()
+                        } else {
+                            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                        }
+                        val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, pickerTitle)
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri)
+                        }
+                        runCatching { ringtoneLauncher.launch(intent) }
+                    }
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = stringResource(R.string.alarm_sound),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.width(16.dp))
+                Text(
+                    text = soundDisplayName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -463,7 +543,8 @@ fun AlarmEditScreen(
                                     vibrationEnabled = vibrationEnabled,
                                     gradualVolumeSeconds = gradualVolumeSeconds,
                                     snoozeDurationMinutes = snoozeDurationMinutes,
-                                    captchaType = chosenCaptcha
+                                    captchaType = chosenCaptcha,
+                                    soundUri = soundUri
                                 )
                             )
                         } else {
@@ -476,7 +557,8 @@ fun AlarmEditScreen(
                                 wakeWindowMinutes = wakeWindow.toInt(),
                                 vibrationEnabled = vibrationEnabled,
                                 gradualVolumeSeconds = gradualVolumeSeconds,
-                                snoozeDurationMinutes = snoozeDurationMinutes
+                                snoozeDurationMinutes = snoozeDurationMinutes,
+                                soundUri = soundUri
                             )
                         }
                         if (needsFullScreenIntentPrompt(

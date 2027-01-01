@@ -304,4 +304,85 @@ class ImportSleepAsAndroidUseCaseTest {
         assertThat(session.deepSleepPercent).isEqualTo(22.5f)
         assertThat(session.notes).isEqualTo("Imported from Sleep as Android: Woke briefly\nsettled right back")
     }
+
+    @Test
+    fun invoke_readerOver8MbWithWideMovementColumns_importsAllRowsWithoutOom() {
+        val rowCount = 1000
+        val wideTail = "," + "\"0.12345678\"".repeat(750) // ~9.7 KB per row -> ~9.8 MB total
+        val lines = sequence {
+            yield("Id,Tz,From,To,Hours,Rating,Comment,DeepSleep,Graph\n")
+            for (i in 0 until rowCount) {
+                val day = (i % 28) + 1
+                val month = ((i / 28) % 12) + 1
+                val year = 2020 + (i / 336)
+                val nextDay = if (day < 28) day + 1 else 1
+                val nextMonth = if (day < 28) month else if (month < 12) month + 1 else 1
+                val nextYear = if (day < 28 || month < 12) year else year + 1
+                val from = "%04d-%02d-%02d 22:30:00".format(Locale.US, year, month, day)
+                val to = "%04d-%02d-%02d 06:30:00".format(Locale.US, nextYear, nextMonth, nextDay)
+                yield("\"$i\",\"UTC\",\"$from\",\"$to\",\"7.5\",\"4.0\",\"ok\",\"20.0\"$wideTail\n")
+            }
+        }
+        val streamingReader = java.io.BufferedReader(
+            object : java.io.Reader() {
+                private val iter = lines.iterator()
+                private var current = ""
+                private var pos = 0
+
+                override fun read(cbuf: CharArray, off: Int, len: Int): Int {
+                    var written = 0
+                    while (written < len) {
+                        if (pos >= current.length) {
+                            if (!iter.hasNext()) return if (written == 0) -1 else written
+                            current = iter.next()
+                            pos = 0
+                        }
+                        val n = minOf(len - written, current.length - pos)
+                        current.toCharArray(cbuf, off + written, pos, pos + n)
+                        pos += n
+                        written += n
+                    }
+                    return written
+                }
+
+                override fun close() = Unit
+            }
+        )
+
+        val result = useCase(streamingReader)
+
+        assertThat(result.skippedRowCount).isEqualTo(0)
+        assertThat(result.sessions).hasSize(rowCount)
+        assertThat(result.sessions.first().sleepDurationMinutes).isEqualTo(450)
+        assertThat(result.sessions.last().deepSleepPercent).isEqualTo(20.0f)
+    }
+
+    @Test
+    fun invoke_readerMultiLineQuotedCommentAndBom_parsesIdenticallyToString() {
+        val csv = "\uFEFFId,Tz,From,To,Hours,Rating,Comment,DeepSleep\r\n" +
+            "\"1\",\"Europe/Prague\",\"2026-01-01 22:30:00\",\"2026-01-02 06:30:00\",\"7.25\",\"4.0\",\"Line \"\"one\"\"\nLine two\",\"19.5\"\r\n" +
+            "Id,Tz,From,To,Hours,Rating,Comment,DeepSleep\r\n" +
+            "\"2\",\"Europe/Prague\",\"2026-01-02 23:00:00\",\"2026-01-03 07:00:00\",\"8.0\",\"5.0\",\"Great\",\"22.0\"\r\n"
+
+        val fromString = useCase(csv)
+        val fromReader = useCase(java.io.BufferedReader(java.io.StringReader(csv)))
+
+        assertThat(fromReader).isEqualTo(fromString)
+        assertThat(fromReader.sessions).hasSize(2)
+        assertThat(fromReader.sessions.first().notes)
+            .isEqualTo("Imported from Sleep as Android: Line \"one\"\nLine two")
+    }
+
+    @Test
+    fun invoke_readerOversizedSingleRecord_throwsIoException() {
+        val hugeComment = "a".repeat(1_050_000)
+        val csv = "From,To,Comment\n2026-01-01 22:00:00,2026-01-02 06:00:00,\"$hugeComment"
+        var threw = false
+        try {
+            useCase(java.io.BufferedReader(java.io.StringReader(csv)))
+        } catch (_: java.io.IOException) {
+            threw = true
+        }
+        assertThat(threw).isTrue()
+    }
 }

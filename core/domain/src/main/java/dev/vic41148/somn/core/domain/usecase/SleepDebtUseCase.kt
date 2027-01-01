@@ -7,6 +7,7 @@ import dev.vic41148.somn.core.domain.model.RecoveryPlan
 import dev.vic41148.somn.core.domain.model.SleepDebt
 import dev.vic41148.somn.core.domain.model.SleepSession
 import java.time.LocalDate
+import java.time.ZoneId
 import kotlin.math.ceil
 import kotlin.math.min
 import kotlin.math.pow
@@ -47,8 +48,9 @@ class SleepDebtUseCase {
     fun calculate(
         sessions: List<SleepSession>,
         targetSleepMinutes: Int,
-        zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
-        today: LocalDate = LocalDate.now(zone)
+        zone: ZoneId = ZoneId.systemDefault(),
+        today: LocalDate = LocalDate.now(zone),
+        excludeSinceMillis: Long? = null
     ): Pair<SleepDebt, RecoveryPlan> {
         val window = (0 until WINDOW_DAYS).map { daysAgo ->
             today.minusDays(daysAgo.toLong())
@@ -59,7 +61,10 @@ class SleepDebtUseCase {
         val longestFirst = compareBy<SleepSession> { it.sleepDurationMinutes }
             .thenBy { it.endTimeMillis }
         val sessionByDate = sessions
-            .filter { it.isCompleted }
+            .filter {
+                it.isCompleted && it.countsAsPrimaryNight() &&
+                    (excludeSinceMillis == null || it.startTimeMillis < excludeSinceMillis)
+            }
             .groupBy { it.wakeDay(zone) }
             .mapValues { (_, daySessions) -> daySessions.maxWithOrNull(longestFirst)!! }
 
@@ -120,13 +125,12 @@ class SleepDebtUseCase {
     ): RecoveryPlan {
         if (totalDebtMinutes <= 0) return RecoveryPlan.NONE
 
-        // F-7: split the debt exactly across the fewest nights at the ≤90 min/night
-        // cap instead of rounding up (75m x 2 prescribed 150m for an 80m debt).
-        // The final night takes the remainder, so the plan never overshoots.
-        val maxAdditionalPerNight = min(MAX_ADDITIONAL_PER_NIGHT, totalDebtMinutes)
-        val recoveryDays = ceil(totalDebtMinutes.toDouble() / maxAdditionalPerNight)
+        // Monotonic capped pace: never spike tonight's extra sleep upward when debt
+        // decays across a multiple of 90 (361m -> 73m, 360m -> 90m sawtooth).
+        // The final night absorbs only the remainder so total recovery never overshoots.
+        val additionalPerNight = min(MAX_ADDITIONAL_PER_NIGHT, totalDebtMinutes)
+        val recoveryDays = ceil(totalDebtMinutes.toDouble() / additionalPerNight)
             .toInt().coerceAtLeast(1)
-        val additionalPerNight = ceil(totalDebtMinutes.toDouble() / recoveryDays).toInt()
         val finalNightMinutes = totalDebtMinutes - additionalPerNight * (recoveryDays - 1)
 
         val bedtimeShift = additionalPerNight  // go to bed this many minutes earlier
@@ -135,7 +139,7 @@ class SleepDebtUseCase {
             totalDebtMinutes, additionalPerNight, recoveryDays, targetSleepMinutes, finalNightMinutes
         )
         val russianExplanation = buildRussianExplanation(
-            totalDebtMinutes, additionalPerNight, recoveryDays, targetSleepMinutes
+            totalDebtMinutes, additionalPerNight, recoveryDays, targetSleepMinutes, finalNightMinutes
         )
 
         return RecoveryPlan(
@@ -184,15 +188,21 @@ class SleepDebtUseCase {
         debtMinutes: Int,
         additionalMinutes: Int,
         recoveryDays: Int,
-        targetMinutes: Int
+        targetMinutes: Int,
+        finalNightMinutes: Int = additionalMinutes
     ): String {
         val debt = russianDuration(debtMinutes)
         val extra = russianDuration(additionalMinutes)
         val newTarget = targetMinutes + additionalMinutes
+        val finalNote = if (recoveryDays > 1 && finalNightMinutes != additionalMinutes) {
+            " В последнюю ночь понадобится только ${russianDuration(finalNightMinutes)} дополнительно."
+        } else {
+            ""
+        }
         return "За последние 14 дней (недавние ночи весят больше) накопился дефицит сна $debt. Добавьте $extra сна каждую ночь. " +
             "Цель: ${newTarget / 60} ч ${newTarget % 60} мин вместо ${targetMinutes / 60} ч " +
             "${targetMinutes % 60} мин — примерно за ${russianNights(recoveryDays)} дефицит закроется. " +
-            "Ложитесь на $extra раньше обычного."
+            "Ложитесь на $extra раньше обычного.$finalNote"
     }
 
     private fun durationText(hours: Int, minutes: Int): String =

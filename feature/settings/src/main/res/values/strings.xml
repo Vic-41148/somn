@@ -82,6 +82,9 @@
     <string name="updates_prerelease_suffix"> (pre-release)</string>
     <string name="updates_status_installed">Installed</string>
     <string name="updates_status_ready">Update ready</string>
+    <string name="home_card_readiness_today">Morning Ready &amp; Today Cards</string>
+    <string name="home_card_readiness_today_description">Shows your daily readiness verdict, outlook, tonight\'s target, and caffeine estimate on Home.</string>
+    <string name="home_card_this_week">This Week Card</string>
     <string name="home_card_weekly_rhythm">Weekly Rhythm Card</string>
     <string name="home_card_sleep_debt">Sleep Debt Card</string>
     <string name="home_card_wind_down">Wind-Down Card</string>
@@ -145,6 +148,9 @@
     <string name="smart_wake_test_start">Test movement</string>
     <string name="smart_wake_test_stop">Stop test</string>
     <string name="smart_wake_test_live">Live (~3s): %1$s m/s² (%2$s)</string>
+    <string name="smart_wake_test_rolling_waiting">Tracking epoch (30s rolling): collecting %1$s%%…</string>
+    <string name="smart_wake_test_rolling_wake">Tracking epoch (30s rolling): %1$s m/s² — would wake</string>
+    <string name="smart_wake_test_rolling_hold">Tracking epoch (30s rolling): %1$s m/s² — below threshold</string>
     <string name="smart_wake_test_epoch_waiting">Sustained (30s): collecting first epoch…</string>
     <string name="smart_wake_test_epoch_wake">Sustained (30s): %1$s m/s² — would wake</string>
     <string name="smart_wake_test_epoch_hold">Sustained (30s): %1$s m/s² — below threshold</string>
@@ -169,6 +175,8 @@
     <string name="mic_sensitivity_title">Microphone sensitivity</string>
     <string name="mic_sensitivity_body">Higher values catch quieter sounds; lower values ignore more room noise. Applies to new nights.</string>
     <string name="mic_sensitivity_value">%1$s dB</string>
+    <string name="save_audio_clips_title">Save sound clips</string>
+    <string name="save_audio_clips_body">Off by default. When on, Somn saves a short clip for each detected sound so you can listen back. Saved clips can contain anything said in the room, including by other people.</string>
     <string name="record_talk_anomaly_title">Save talk &amp; anomaly clips</string>
-    <string name="record_talk_anomaly_body">Off by default for privacy. When off, only event metadata and timestamps are kept for speech and unusual sounds.</string>
+    <string name="record_talk_anomaly_body">Off by default. When on, and sound clips are on, Somn also saves clips for speech and unusual sounds. A clip labelled as another sound can still contain speech, so this does not guarantee speech is excluded from saved clips.</string>
 </resources>

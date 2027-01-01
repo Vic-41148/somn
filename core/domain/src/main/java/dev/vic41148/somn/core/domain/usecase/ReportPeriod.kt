@@ -45,32 +45,46 @@ fun buildPeriodReport(
     // Defaults stay English so the pure-domain tests and PDF copy are deterministic;
     // the UI passes the active app locale explicitly.
     locale: Locale = Locale.US,
-    sessionIdsWithEpochs: Set<Long> = emptySet()
+    sessionIdsWithEpochs: Set<Long> = emptySet(),
+    /** Explicit today so callers and the summary streak share one date; derived from [nowMillis] when null. */
+    today: LocalDate? = null,
+    /** This month's already-forgiven streak grace dates, threaded into the summary like History. */
+    spentDates: Set<LocalDate> = emptySet()
 ): PeriodReport {
-    // F-6: the window is [window.days] calendar days ending today, inclusive:
-    // Week = today-6..today (7 days), not an 8-day inclusive ms range.
+    // F-6: the window is [window.days] WAKE days ending today, inclusive:
+    // Week = today-6..today (7 days), not an 8-day inclusive ms range. A night
+    // that starts before midnight on firstDay-1 and wakes on firstDay belongs to
+    // firstDay, so filtering on startTimeMillis would drop the oldest night of
+    // every normal week.
     val zone = ZoneId.systemDefault()
-    val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
-    val firstDay = today.minusDays(window.days - 1L)
+    val resolvedToday = today ?: Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+    val firstDay = resolvedToday.minusDays(window.days - 1L)
     val cutoff = firstDay.atStartOfDay(zone).toInstant().toEpochMilli()
-    val inWindow = sessions.filter { it.isCompleted && it.startTimeMillis >= cutoff }
+    val wakeWindow = firstDay..resolvedToday
+    val inWindow = sessions.filter { it.isCompleted && it.wakeDay(zone) in wakeWindow }
     val summary = summarizeSessions(
         sessions = inWindow,
         excludeSinceMillis = excludeSinceMillis,
-        sessionIdsWithEpochs = sessionIdsWithEpochs
+        today = resolvedToday,
+        spentDates = spentDates,
+        sessionIdsWithEpochs = sessionIdsWithEpochs,
+        wakeWindow = wakeWindow
     )
     val nights = summary?.nights ?: 0
-    val activeInWindow = inWindow
-        .filter { excludeSinceMillis == null || it.startTimeMillis < excludeSinceMillis }
-        .sortedBy { it.startTimeMillis }
+    val activeInWindow = mainSleepByWakeDay(inWindow, zone, excludeSinceMillis)
+        .values.sortedBy { it.startTimeMillis }
     return PeriodReport(
         window = window,
         nightsTracked = nights,
-        windowLabel = formatPeriodLabel(cutoff, nowMillis, locale),
+        windowLabel = formatPeriodLabel(
+            cutoff,
+            resolvedToday.atStartOfDay(zone).toInstant().toEpochMilli(),
+            locale
+        ),
         calibration = if (locale.language == "ru") "$nights/${window.days} ночей"
         else "$nights/${window.days} nights",
         summary = summary,
-        scoreTrend = activeInWindow.map { it.sleepScore },
+        scoreTrend = activeInWindow.filter { it.countsTowardStageBaselines() }.map { it.sleepScore },
         sessionIds = activeInWindow.map { it.id }
     )
 }
@@ -131,14 +145,19 @@ fun toReportPdfModel(
     } else {
         buildList {
             add(t("Nights tracked", "Ночей с отслеживанием") to "${s.nights}")
-            if (includeScores) add(t("Average score", "Средняя оценка") to "${s.avgScore}")
+            if (includeScores) {
+                add(
+                    t("Average score", "Средняя оценка") to
+                        if (s.hasScoredSessions) "${s.avgScore}" else t("Not estimated", "—")
+                )
+            }
             add(t("Average sleep", "Средняя длительность сна") to formatDurationShort(s.avgDurationMinutes))
             add(
                 t("Average efficiency", "Средняя эффективность") to
                     if (s.hasEstimatedEfficiency) "${s.avgEfficiencyPercent}%" else t("Not estimated", "—")
             )
             add(t("Total sleep", "Всего сна") to formatDurationShort(s.totalSleepMinutes))
-            if (includeScores) {
+            if (includeScores && s.hasScoredSessions) {
                 add(t("Best night", "Лучшая ночь") to "${s.bestScore}")
                 add(
                     t("Trend", "Тенденция") to when {
@@ -147,6 +166,8 @@ fun toReportPdfModel(
                         else -> t("Steady", "Стабильно")
                     }
                 )
+            }
+            if (includeScores) {
                 add(
                     t("Streak", "Серия") to if (ru) {
                         russianNights(s.streakNights)
@@ -239,7 +260,14 @@ fun toClinicianPdfModel(
                     if (summary.hasEstimatedEfficiency) "${summary.avgEfficiencyPercent}%" else t("Not estimated", "—")
             )
             if (includeScores) {
-                add(t("Average score", "Средняя оценка") to "${summary.avgScore}")
+                add(
+                    t("Average score", "Средняя оценка") to
+                        if (summary.hasScoredSessions) {
+                            "${summary.avgScore}"
+                        } else {
+                            t("Not estimated", "—")
+                        }
+                )
             }
         }
     }
@@ -247,14 +275,22 @@ fun toClinicianPdfModel(
     val nightlyRows = last30.map { session ->
         val date = Instant.ofEpochMilli(session.startTimeMillis).atZone(zone)
             .toLocalDate().format(dateFormat)
-        val effText = if (session.hasUnestimatedEfficiency(session.id in sessionIdsWithEpochs)) {
+        // Diary nights carry no sensor efficiency or score: say so in the row
+        // instead of presenting self-reported numbers as measured ones.
+        val isDiary = session.sessionType == dev.vic41148.somn.core.domain.model.SessionType.DIARY
+        val effText = if (isDiary || session.hasUnestimatedEfficiency(session.id in sessionIdsWithEpochs)) {
             t("Not estimated", "—")
         } else {
             "${session.sleepEfficiency.toInt()}%"
         }
+        val scoreText = if (isDiary) {
+            "${t("diary score (self-reported)", "оценка дневника (самоотчёт)")} ${session.sleepScore}"
+        } else {
+            "${t("score", "оценка")} ${session.sleepScore}"
+        }
         val value = if (includeScores) {
             "${formatDurationShort(session.sleepDurationMinutes)} · " +
-                "$effText · ${t("score", "оценка")} ${session.sleepScore}"
+                "$effText · $scoreText"
         } else {
             "${formatDurationShort(session.sleepDurationMinutes)} · $effText"
         }

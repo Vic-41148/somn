@@ -4,6 +4,7 @@ import dev.vic41148.somn.core.domain.model.AssessmentConfidence
 import dev.vic41148.somn.core.domain.model.ChronotypeAssessment
 import dev.vic41148.somn.core.domain.model.Chronotype
 import dev.vic41148.somn.core.domain.model.AgreementStatus
+import dev.vic41148.somn.core.domain.model.SessionType
 import dev.vic41148.somn.core.domain.model.SleepSession
 import dev.vic41148.somn.core.domain.model.UserProfile
 import java.time.Instant
@@ -38,9 +39,10 @@ class ChronotypeAssessmentUseCase {
         val questionnaireScore = profile.chronotypeMeqScore
 
         // Filter to alarm-free completed sessions only; diary nights (4.8/D13) are
-        // self-reported blocks, not sensor baselines, so they never qualify.
+        // self-reported blocks and shift-work sleeps break daytime midpoint assumptions.
         val alarmFreeSessions = sessions.filter {
-            it.isCompleted && !it.alarmUsed && it.countsTowardStageBaselines()
+            it.isCompleted && !it.alarmUsed && it.countsTowardStageBaselines() &&
+                it.sessionType != SessionType.SHIFT
         }
         val nightCount = alarmFreeSessions.size
 

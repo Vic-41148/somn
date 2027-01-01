@@ -32,6 +32,7 @@ import dev.vic41148.somn.core.data.repository.AlarmRepository
 import dev.vic41148.somn.core.data.repository.HealthConnectSync
 import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
+import dev.vic41148.somn.core.domain.model.AudioEventType
 import dev.vic41148.somn.core.domain.model.SleepEpoch
 import dev.vic41148.somn.core.domain.model.SleepStage
 import dev.vic41148.somn.core.domain.model.Alarm
@@ -116,7 +117,6 @@ class SleepTrackingService : Service() {
     private var epochConfSum = 0.0
     private var epochConfCount = 0
     private var lastMotionEpochInsertMillis = 0L
-    private var skipNextEpoch = false
 
     // 3.2: recent bump/vibration spike timestamps (oldest first), written by the
     // motion collector coroutine and read by the audio coroutine - hence the lock.
@@ -519,7 +519,6 @@ class SleepTrackingService : Service() {
         rejectedAudioCounts.clear()
         activeDiagnosticSessionId = sessionId
         activeAudioSourceName = if (effectiveMode == TrackingMode.SONAR) "SONAR" else "MIC_OFF"
-        skipNextEpoch = false
         pendingRawEpoch = null
         prevPrevStage   = null
         prevStage       = null
@@ -583,6 +582,12 @@ class SleepTrackingService : Service() {
                     val placement = runCatching {
                         preferencesRepository.phonePlacement.first()
                     }.getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
+                    val saveAudioClips = runCatching {
+                        preferencesRepository.saveAudioClips.first()
+                    }.getOrDefault(false)
+                    val recordTalkAnomalyClips = runCatching {
+                        preferencesRepository.recordTalkAnomalyClips.first()
+                    }.getOrDefault(false)
                     val rejectCallback: (String, Int, Double, String?, Float?) -> Unit =
                         { reason, _, _, _, _ ->
                             rejectedAudioCounts.merge(reason, 1) { a, b -> a + b }
@@ -615,7 +620,9 @@ class SleepTrackingService : Service() {
                         placement = placement,
                         mode = effectiveMode,
                         yamnetEnabled = yamnetModelFile != null,
-                        captureMeta = captureMeta
+                        captureMeta = captureMeta,
+                        saveAudioClips = saveAudioClips,
+                        recordTalkAnomalyClips = recordTalkAnomalyClips
                     )
                     audioJob = activeScope.launch { audioCollector.collectLoop() }
                     activeScope.launch {
@@ -637,12 +644,20 @@ class SleepTrackingService : Service() {
                 val placement = runCatching {
                     preferencesRepository.phonePlacement.first()
                 }.getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
+                val saveAudioClips = runCatching {
+                    preferencesRepository.saveAudioClips.first()
+                }.getOrDefault(false)
+                val recordTalkAnomalyClips = runCatching {
+                    preferencesRepository.recordTalkAnomalyClips.first()
+                }.getOrDefault(false)
                 logSessionStartDiagnostics(
                     sessionId = sessionId,
                     placement = placement,
                     mode = effectiveMode,
                     yamnetEnabled = false,
-                    captureMeta = null
+                    captureMeta = null,
+                    saveAudioClips = saveAudioClips,
+                    recordTalkAnomalyClips = recordTalkAnomalyClips
                 )
             }
         }
@@ -708,17 +723,21 @@ class SleepTrackingService : Service() {
 
         // Phone-lifted → immediate AWAKE epoch. Written raw, bypassing the stage-smoothing
         // buffer in handleEpoch() - a real lift is a strong signal, not single-epoch noise.
-        // Note the skip it causes (skipNextEpoch below) can make the next smoothing window
-        // non-consecutive (e.g. [E1, E2, E4]), harmless, mode-of-3 stays sane.
         //
         // SIGNIFICANT_MOTION fires per sensor sample above threshold, so sustained shaking
-        // used to insert an epoch row per sample (217 rows in 101s on a Samsung) AND keep
-        // re-arming skipNextEpoch, which then suppressed the regular 30s epoch — the one
-        // carrying the smart-wake check — for exactly the windows that should trigger it.
+        // used to insert an epoch row per sample (217 rows in 101s on a Samsung).
         // Debounce lift/motion inserts to one per epoch window (F-9: also quiet during
         // the first-minute placement window) and run the smart-wake check on
-        // this path too, so a motion burst inside the wake window fires early wake even
-        // when its regular epoch is skipped.
+        // this path too, so a motion burst inside the wake window fires early wake
+        // immediately instead of waiting for the regular epoch.
+        //
+        // The regular 30s epoch covering this window is KEPT (P5): it carries the
+        // real magnitude/variability and vector features for the calibration CSV.
+        // This insert row itself stays an instantaneous marker with sentinel
+        // values (magnitude floored at the 1.5 detector threshold, variability
+        // 1.0, no vector features — those accumulators belong to the 30s epoch
+        // and are consumed at its boundary), which is exactly the shape
+        // isTerminalStopPickupLiftEpoch recognises for a stop-button pickup.
         val collectionStartMillis = System.currentTimeMillis()
         activeScope.launch {
             accelerometerCollector.liftEvents.collect { liftEvent ->
@@ -760,14 +779,12 @@ class SleepTrackingService : Service() {
                     alarmTimeMillis = nextAlarmTimeMillis,
                     wakeWindowMinutes = nextAlarm?.wakeWindowMinutes ?: 30
                 )
-                skipNextEpoch = true
                 checkSmartWake(SleepStage.AWAKE, liftEvent.movementMagnitude.coerceAtLeast(1.5f))
             }
         }
 
         collectionJob = activeScope.launch {
             accelerometerCollector.epochFlow.collect { epochData ->
-                if (skipNextEpoch) { skipNextEpoch = false; return@collect }
                 handleEpoch(epochData, sessionId)
             }
         }
@@ -899,14 +916,37 @@ class SleepTrackingService : Service() {
                         "(dropped total: ${_droppedBumpAudioEvents.value})"
                 )
             } else {
-            // Persist a playable WAV clip for every event type (not just talk) - the session
-            // detail audio player replays snore, cough, talk and anomaly clips from these files.
+            // No WAV clip for any event type unless the user opted in; the event row is
+            // still inserted below with clipPath = null so counts, timeline and stats
+            // work identically. TALK/ANOMALY additionally need their own opt-in.
+            val saveAudioClips = runCatching {
+                preferencesRepository.saveAudioClips.first()
+            }.getOrDefault(false)
             val saveTalkAnomalyClips = runCatching {
                 preferencesRepository.recordTalkAnomalyClips.first()
             }.getOrDefault(false)
-            val isSensitiveAudio = event.type == dev.vic41148.somn.core.domain.model.AudioEventType.TALK ||
-                event.type == dev.vic41148.somn.core.domain.model.AudioEventType.ANOMALY
-            val shouldSaveClip = !isSensitiveAudio || saveTalkAnomalyClips
+            val yamnetActive = synchronized(yamnetLock) { yamnetClassifier != null }
+            val shouldSaveClip = shouldPersistAudioClip(
+                type = event.type,
+                saveAudioClips = saveAudioClips,
+                recordTalkAnomalyClips = saveTalkAnomalyClips,
+                hasSpeechVeto = event.hasSpeechVeto,
+                yamnetInferenceFailed = event.yamnetInferenceFailed,
+                yamnetActive = yamnetActive
+            )
+            // Direct speech veto / failed inference suppressed this clip: count it
+            // in the rejected-audio diagnostics. The metadata row below is untouched
+            // (inserted with a null clipPath either way).
+            if (
+                !shouldSaveClip && saveAudioClips && !saveTalkAnomalyClips && yamnetActive &&
+                event.type != AudioEventType.TALK && event.type != AudioEventType.ANOMALY
+            ) {
+                if (event.hasSpeechVeto) {
+                    rejectedAudioCounts.merge("yamnet_speech_veto", 1) { a, b -> a + b }
+                } else if (event.yamnetInferenceFailed) {
+                    rejectedAudioCounts.merge("yamnet_inference_failed", 1) { a, b -> a + b }
+                }
+            }
             val clipPath = if (shouldSaveClip) {
                 val clipDirName = when (event.type) {
                     dev.vic41148.somn.core.domain.model.AudioEventType.TALK -> "sleep_talk"
@@ -940,6 +980,20 @@ class SleepTrackingService : Service() {
             kotlinx.coroutines.withContext(Dispatchers.IO) {
                 event = event.copy(clipPath = clipPath, excludedFromStats = excludedFromStats)
                 sleepRepository.insertAudioEvent(event)
+            }
+            activeDiagnosticSessionId?.let { diagSessionId ->
+                runCatching {
+                    SensingDiagnosticLogStore.append(
+                        context = applicationContext,
+                        sessionId = diagSessionId,
+                        eventType = "audio_event",
+                        fields = buildAudioEventDiagnosticFields(
+                            event = event,
+                            clipSaved = clipPath != null,
+                            excludedFromStats = excludedFromStats
+                        )
+                    )
+                }
             }
             if (
                 !event.excludedFromStats &&
@@ -998,6 +1052,7 @@ class SleepTrackingService : Service() {
             putExtra(AlarmReceiver.EXTRA_GRADUAL_SECONDS, alarm.gradualVolumeSeconds)
             putExtra(AlarmReceiver.EXTRA_CAPTCHA_TYPE,   alarm.captchaType.name)
             putExtra(AlarmReceiver.EXTRA_WAKE_WINDOW_MINUTES, alarm.wakeWindowMinutes)
+            putExtra(AlarmReceiver.EXTRA_SOUND_URI, alarm.soundUri)
             putExtra(AlarmReceiver.EXTRA_SCHEDULED_TRIGGER_MILLIS, scheduledTriggerMillis)
             putExtra(AlarmReceiver.EXTRA_FIRED_BY_SMART_WAKE, true)
         }
@@ -1127,16 +1182,19 @@ class SleepTrackingService : Service() {
         activeDiagnosticSessionId = null
         if (diagSessionId != null) {
             runCatching {
+                val yamnetActive = synchronized(yamnetLock) { yamnetClassifier != null }
+                val yamnetDropped = synchronized(yamnetLock) { yamnetClassifier?.droppedWindowCount } ?: 0
                 SensingDiagnosticLogStore.append(
                     context = applicationContext,
                     sessionId = diagSessionId,
                     eventType = "audio_summary",
-                    fields = mapOf(
-                        "audio_source" to activeAudioSourceName,
-                        "audio_drops_total" to audioDropsTotal.get(),
-                        "audio_resets_total" to audioResetsTotal.get(),
-                        "yamnet_dropped_windows" to (synchronized(yamnetLock) { yamnetClassifier?.droppedWindowCount } ?: 0),
-                        "rejected_counts" to rejectedAudioCounts.toMap()
+                    fields = buildAudioSummaryDiagnosticFields(
+                        audioSource = activeAudioSourceName,
+                        audioDropsTotal = audioDropsTotal.get(),
+                        audioResetsTotal = audioResetsTotal.get(),
+                        yamnetEnabled = yamnetActive,
+                        yamnetDroppedWindows = yamnetDropped,
+                        rejectedCounts = rejectedAudioCounts.toMap()
                     )
                 )
                 gapSnapshot?.let { snap ->
@@ -1275,11 +1333,12 @@ class SleepTrackingService : Service() {
         val audioEvents = sleepRepository.getAudioEvents(session.id)
         val placement = runCatching { preferencesRepository.phonePlacement.first() }
             .getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
+        val mode = if (_sessionUsedSonar.value) TrackingMode.SONAR else TrackingMode.ACCELEROMETER
         val epochs = finalizeEpochsAdaptively(
             sessionId = session.id,
             epochs = rawEpochs,
             sleepRepository = sleepRepository,
-            mode = if (_sessionUsedSonar.value) TrackingMode.SONAR else TrackingMode.ACCELEROMETER,
+            mode = mode,
             placement = placement,
             audioEvents = audioEvents,
             breathingCorroboration = consumeEpochCorroboration(session.id),
@@ -1311,13 +1370,35 @@ class SleepTrackingService : Service() {
             return
         }
 
-        val score = dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase()
-            .scoreForSession(
-                session = completedSession,
-                profile = profile,
-                efficiencyAndStagesEstimated = !dev.vic41148.somn.core.domain.usecase.efficiencyNotEstimated(epochs),
-                cyclePhase = cyclePhase
+        val score = if (
+            dev.vic41148.somn.core.domain.usecase.shouldComputeOvernightScore(
+                completedSession,
+                epochs,
+                mode,
+                placement
             )
+        ) {
+            val bedtimeVariance = dev.vic41148.somn.core.domain.usecase.bedtimeVarianceMinutes(
+                sessions = runCatching { sleepRepository.getRecentMainSleepSessions(14) }
+                    .getOrDefault(emptyList()),
+                currentSession = completedSession
+            )
+            dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase()
+                .scoreForSession(
+                    session = completedSession,
+                    profile = profile,
+                    efficiencyAndStagesEstimated = dev.vic41148.somn.core.domain.usecase.scoreIncludesEfficiencyAndStages(
+                        completedSession,
+                        epochs,
+                        mode,
+                        placement
+                    ),
+                    cyclePhase = cyclePhase,
+                    averageBedtimeVarianceMinutes = bedtimeVariance
+                )
+        } else {
+            0
+        }
         sleepRepository.completeSession(completedSession.copy(sleepScore = score))
 
         // PR 2: notification-stop nights take the same single sync path as the ViewModel
@@ -1344,7 +1425,9 @@ class SleepTrackingService : Service() {
         placement: dev.vic41148.somn.core.domain.model.PhonePlacement,
         mode: TrackingMode,
         yamnetEnabled: Boolean,
-        captureMeta: dev.vic41148.somn.core.audio.AudioCaptureMetadata?
+        captureMeta: dev.vic41148.somn.core.audio.AudioCaptureMetadata?,
+        saveAudioClips: Boolean,
+        recordTalkAnomalyClips: Boolean
     ) {
         runCatching {
             val appVersion = runCatching {
@@ -1359,9 +1442,13 @@ class SleepTrackingService : Service() {
                     "mode" to mode.name,
                     "placement" to placement.name,
                     "yamnet_enabled" to yamnetEnabled,
+                    "save_audio_clips" to saveAudioClips,
+                    "record_talk_anomaly_clips" to recordTalkAnomalyClips,
                     "audio_source" to (captureMeta?.audioSourceName ?: activeAudioSourceName),
                     "audio_source_fallback" to (captureMeta?.usedFallback ?: false),
+                    "agc_available" to (captureMeta?.agcAvailable ?: false),
                     "agc_disabled" to (captureMeta?.agcDisabled ?: false),
+                    "ns_available" to (captureMeta?.nsAvailable ?: false),
                     "ns_disabled" to (captureMeta?.nsDisabled ?: false),
                     "device_model" to android.os.Build.MODEL,
                     "sdk_int" to android.os.Build.VERSION.SDK_INT,
@@ -1456,8 +1543,7 @@ internal const val START_FOREGROUND_TWO_ARG = -1
 /**
  * Whether a significant-motion event may insert its immediate AWAKE epoch: at most one per
  * [MOTION_EPOCH_DEBOUNCE_MS] window. Without the debounce every above-threshold sensor
- * sample inserted a row (hundreds during one shake) and re-armed the skip that suppresses
- * the regular epoch carrying the smart-wake check. Pure seam, unit-tested like the others.
+ * sample inserted a row (hundreds during one shake). Pure seam, unit-tested like the others.
  */
 internal fun motionEpochDue(lastInsertMillis: Long, nowMillis: Long): Boolean =
     nowMillis - lastInsertMillis >= SleepTrackingService.MOTION_EPOCH_DEBOUNCE_MS
@@ -1499,6 +1585,73 @@ internal fun pruneMotionSpikes(
     while (spikes.isNotEmpty() && nowMs - spikes.first() > maxAgeMs) spikes.removeFirst()
     while (spikes.size > maxCount) spikes.removeFirst()
 }
+
+/**
+ * Whether an audio event may persist a WAV clip at all. The master opt-in gates
+ * every [AudioEventType]; TALK/ANOMALY additionally require their own opt-in.
+ *
+ * Direct speech veto: when clips are on, talk/anomaly clips are off, and YAMNet is
+ * active, a non-talk event is still suppressed if any window carried speech at or
+ * above the speech-veto threshold (exposed as `hasSpeechVeto` on the emitted event),
+ * or if YAMNet inference failed for the event (fail-closed - an uninspected event
+ * must not leak room speech into a clip).
+ * When talk/anomaly clips are explicitly opted in, neither veto applies. Pure seam,
+ * unit-tested over every type.
+ */
+internal fun shouldPersistAudioClip(
+    type: AudioEventType,
+    saveAudioClips: Boolean,
+    recordTalkAnomalyClips: Boolean,
+    hasSpeechVeto: Boolean = false,
+    yamnetInferenceFailed: Boolean = false,
+    yamnetActive: Boolean = false
+): Boolean {
+    if (!saveAudioClips) return false
+    return when (type) {
+        AudioEventType.TALK, AudioEventType.ANOMALY -> recordTalkAnomalyClips
+        else -> !(
+            !recordTalkAnomalyClips && yamnetActive &&
+                (hasSpeechVeto || yamnetInferenceFailed)
+            )
+    }
+}
+
+internal fun buildAudioEventDiagnosticFields(
+    event: dev.vic41148.somn.core.domain.model.AudioEvent,
+    clipSaved: Boolean,
+    excludedFromStats: Boolean
+): Map<String, Any?> = mapOf(
+    "event_ts_ms" to event.timestampMillis,
+    "type" to event.type.name,
+    "duration_s" to event.durationSeconds,
+    "intensity_db" to event.intensityDecibels,
+    "raw_label" to event.rawLabel,
+    "confidence" to event.confidence,
+    "snore_probability" to event.snoreProbability,
+    "max_speech_prob" to event.maxSpeechFamilyProbability,
+    "speech_veto" to event.hasSpeechVeto,
+    "yamnet_failed" to event.yamnetInferenceFailed,
+    "clip_saved" to clipSaved,
+    "excluded_from_stats" to excludedFromStats
+)
+
+internal fun buildAudioSummaryDiagnosticFields(
+    audioSource: String,
+    audioDropsTotal: Int,
+    audioResetsTotal: Int,
+    yamnetEnabled: Boolean,
+    yamnetDroppedWindows: Int,
+    rejectedCounts: Map<String, Int>
+): Map<String, Any?> = mapOf(
+    "audio_source" to audioSource,
+    "audio_drops_total" to audioDropsTotal,
+    "audio_resets_total" to audioResetsTotal,
+    "yamnet_enabled" to yamnetEnabled,
+    "yamnet_dropped_windows" to yamnetDroppedWindows,
+    "yamnet_speech_veto_count" to (rejectedCounts["yamnet_speech_veto"] ?: 0),
+    "yamnet_inference_failed_count" to (rejectedCounts["yamnet_inference_failed"] ?: 0),
+    "rejected_counts" to rejectedCounts
+)
 
 internal fun effectiveTrackingMode(
     requested: TrackingMode,

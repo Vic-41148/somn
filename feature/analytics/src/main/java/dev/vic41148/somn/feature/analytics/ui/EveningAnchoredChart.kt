@@ -79,7 +79,7 @@ internal fun eveningAnchoredBars(
                     startMinute = (overlapStart - windowStartMillis) / 60_000f,
                     endMinute = (overlapEnd - windowStartMillis) / 60_000f,
                     sessionId = session.id,
-                    isNap = session.sessionType == SessionType.NAP,
+                    isNap = session.sessionType == SessionType.NAP || session.sessionType == SessionType.COMMUTE,
                     windowMinutes = windowMinutes
                 )
             }

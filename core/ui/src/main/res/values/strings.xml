@@ -25,7 +25,7 @@
     <string name="score_tier_great">Great</string>
     <string name="score_tier_good">Good</string>
     <string name="score_tier_fair">Fair</string>
-    <string name="score_tier_poor">Poor</string>
+    <string name="score_tier_poor">Recovering</string>
     <string name="stage_awake">Awake</string>
     <string name="stage_light">Light sleep</string>
     <string name="stage_deep">Deep sleep</string>

@@ -148,7 +148,8 @@ class AnalyticsViewModelEditTest {
                 sessionId = sessionId,
                 timestampMillis = t,
                 stage = stage.name,
-                movementMagnitude = 0.01f
+                movementMagnitude = if (idx % 2 == 0) 0.005f else 0.04f,
+                movementVariability = if (idx % 2 == 0) 0.002f else 0.02f
             )
             t += EPOCH_DURATION_MS
             idx++
@@ -164,7 +165,8 @@ class AnalyticsViewModelEditTest {
         assertThat(updated.editedAtMillis).isNotNull()
         assertThat(updated.timeInBedMinutes).isEqualTo(410)
         assertThat(updated.sleepDurationMinutes).isEqualTo(410)
-        assertThat(updated.sleepScore).isEqualTo(93)
+        // Thin history (< 3 primary nights) omits consistency -> renormalized over 80 = 96.
+        assertThat(updated.sleepScore).isEqualTo(96)
         // Prior HC record ID triggers re-export through HealthConnectSync to replace the old window.
         assertThat(fakeGateway.insertedRecords).hasSize(1)
         assertThat(fakeGateway.insertedRecords.single().startMillis).isEqualTo(newStart)
@@ -213,5 +215,226 @@ class AnalyticsViewModelEditTest {
         val err = viewModel.editSessionTimes(id, now - 3_600_000L, now + 3_600_000L)
         assertThat(err).isEqualTo(EditSessionTimeError.IN_FUTURE)
         assertThat(sleepRepository.getSession(id)!!.editedAtMillis).isNull()
+    }
+
+    @Test
+    fun editSessionTimes_forDiarySession_preservesDiaryScoringAndMetadata() = runBlocking {
+        database.userProfileDao().upsert(UserProfileEntity(targetSleepHours = 8.0f, onboardingCompleted = true))
+        val now = System.currentTimeMillis()
+        val start = now - 8 * 3_600_000L
+        val end = now - 1 * 3_600_000L
+        val diaryId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = start,
+                endTimeMillis = end,
+                sleepDurationMinutes = 420,
+                timeInBedMinutes = 420,
+                sleepEfficiency = 100f,
+                sleepOnsetMinutes = 15,
+                wakeEvents = 2,
+                moodRating = 4,
+                sleepScore = 85,
+                isCompleted = true,
+                sessionType = dev.vic41148.somn.core.domain.model.SessionType.DIARY.name,
+                timezoneId = "UTC"
+            )
+        )
+
+        val newEnd = start + 6 * 3_600_000L // 360 min = 0.75 of 480 min target
+        val err = viewModel.editSessionTimes(diaryId, start, newEnd)
+        assertThat(err).isNull()
+
+        val updated = sleepRepository.getSession(diaryId)!!
+        val expectedDiaryScore = dev.vic41148.somn.core.domain.usecase.DiarySessionUseCase()
+            .scoreForDuration(sleepMinutes = 360, subjectiveQuality = 4, targetMinutes = 480)
+        assertThat(updated.sessionType).isEqualTo(dev.vic41148.somn.core.domain.model.SessionType.DIARY)
+        assertThat(updated.sleepScore).isEqualTo(expectedDiaryScore)
+        assertThat(updated.moodRating).isEqualTo(4)
+        assertThat(updated.sleepOnsetMinutes).isEqualTo(15)
+        assertThat(updated.wakeEvents).isEqualTo(2)
+    }
+
+    @Test
+    fun updateMood_forDiarySession_recomputesStoredScore() = runBlocking {
+        database.userProfileDao().upsert(UserProfileEntity(targetSleepHours = 8.0f, onboardingCompleted = true))
+        val now = System.currentTimeMillis()
+        val start = now - 8 * 3_600_000L
+        val diaryId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = start,
+                endTimeMillis = start + 8 * 3_600_000L,
+                sleepDurationMinutes = 445,
+                timeInBedMinutes = 480,
+                sleepEfficiency = 92f,
+                sleepOnsetMinutes = 15,
+                wakeEvents = 2,
+                moodRating = 4,
+                sleepScore = 85,
+                isCompleted = true,
+                sessionType = dev.vic41148.somn.core.domain.model.SessionType.DIARY.name,
+                timezoneId = "UTC"
+            )
+        )
+
+        viewModel.updateMood(diaryId, 1)
+
+        val updated = sleepRepository.getSession(diaryId)!!
+        val expected = dev.vic41148.somn.core.domain.usecase.DiarySessionUseCase()
+            .scoreForDuration(sleepMinutes = 445, subjectiveQuality = 1, targetMinutes = 480)
+        assertThat(updated.moodRating).isEqualTo(1)
+        assertThat(updated.sleepScore).isEqualTo(expected)
+    }
+
+    @Test
+    fun updateMood_forTrackedSession_keepsScore() = runBlocking {
+        database.userProfileDao().upsert(UserProfileEntity(targetSleepHours = 8.0f, onboardingCompleted = true))
+        val now = System.currentTimeMillis()
+        val start = now - 8 * 3_600_000L
+        val sessionId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = start,
+                endTimeMillis = start + 8 * 3_600_000L,
+                sleepDurationMinutes = 460,
+                timeInBedMinutes = 480,
+                sleepScore = 77,
+                moodRating = 3,
+                isCompleted = true,
+                sessionType = dev.vic41148.somn.core.domain.model.SessionType.MAIN_SLEEP.name,
+                timezoneId = "UTC"
+            )
+        )
+
+        viewModel.updateMood(sessionId, 5)
+
+        val updated = sleepRepository.getSession(sessionId)!!
+        assertThat(updated.moodRating).isEqualTo(5)
+        assertThat(updated.sleepScore).isEqualTo(77)
+    }
+
+    @Test
+    fun editSessionTimes_changingMainSleepToNap_clearsScoreAndOversleep() = runBlocking {
+        database.userProfileDao().upsert(UserProfileEntity(targetSleepHours = 6.0f, onboardingCompleted = true))
+        val now = System.currentTimeMillis()
+        val start = now - 10 * 3_600_000L
+        val end = now - 1 * 3_600_000L
+        val sessionId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = start,
+                endTimeMillis = end,
+                sleepDurationMinutes = 540,
+                timeInBedMinutes = 540,
+                sleepEfficiency = 100f,
+                sleepScore = 88,
+                isOversleep = true,
+                isCompleted = true,
+                sessionType = dev.vic41148.somn.core.domain.model.SessionType.MAIN_SLEEP.name,
+                timezoneId = "UTC"
+            )
+        )
+
+        val err = viewModel.editSessionTimes(
+            sessionId = sessionId,
+            newStartMillis = start,
+            newEndMillis = end,
+            newSessionType = dev.vic41148.somn.core.domain.model.SessionType.NAP
+        )
+        assertThat(err).isNull()
+
+        val updated = sleepRepository.getSession(sessionId)!!
+        assertThat(updated.sessionType).isEqualTo(dev.vic41148.somn.core.domain.model.SessionType.NAP)
+        assertThat(updated.sleepScore).isEqualTo(0)
+        assertThat(updated.isOversleep).isFalse()
+        assertThat(updated.editedAtMillis).isNotNull()
+    }
+
+    @Test
+    fun editSessionTimes_changingMainSleepToShift_recomputesWithShiftRules() = runBlocking {
+        val profile = UserProfileEntity(targetSleepHours = 8.0f, onboardingCompleted = true)
+        database.userProfileDao().upsert(profile)
+        val now = System.currentTimeMillis()
+        val start = now - 9 * 3_600_000L
+        val end = now - 1 * 3_600_000L
+        val sessionId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = start,
+                endTimeMillis = end,
+                sleepDurationMinutes = 480,
+                timeInBedMinutes = 480,
+                sleepEfficiency = 90f,
+                deepSleepPercent = 20f,
+                lightSleepPercent = 60f,
+                remSleepPercent = 20f,
+                sleepScore = 70,
+                isCompleted = true,
+                sessionType = dev.vic41148.somn.core.domain.model.SessionType.MAIN_SLEEP.name,
+                timezoneId = "UTC"
+            )
+        )
+        val epochEntities = mutableListOf<SleepEpochEntity>()
+        var t = start
+        var idx = 0
+        while (t < end) {
+            val stage = if (idx % 5 == 0) SleepStage.DEEP else SleepStage.LIGHT
+            epochEntities += SleepEpochEntity(
+                sessionId = sessionId,
+                timestampMillis = t,
+                stage = stage.name,
+                movementMagnitude = if (idx % 2 == 0) 0.005f else 0.04f,
+                movementVariability = if (idx % 2 == 0) 0.002f else 0.02f
+            )
+            t += EPOCH_DURATION_MS
+            idx++
+        }
+        database.sleepEpochDao().insertAll(epochEntities)
+
+        val err = viewModel.editSessionTimes(
+            sessionId = sessionId,
+            newStartMillis = start,
+            newEndMillis = end,
+            newSessionType = dev.vic41148.somn.core.domain.model.SessionType.SHIFT
+        )
+        assertThat(err).isNull()
+
+        val updated = sleepRepository.getSession(sessionId)!!
+        assertThat(updated.sessionType).isEqualTo(dev.vic41148.somn.core.domain.model.SessionType.SHIFT)
+        assertThat(updated.editedAtMillis).isNotNull()
+        val expectedScore = CalculateSleepScoreUseCase().scoreForSession(
+            session = updated,
+            profile = userProfileRepository.getProfile(),
+            efficiencyAndStagesEstimated = true
+        )
+        assertThat(updated.sleepScore).isEqualTo(expectedScore)
+    }
+
+    @Test
+    fun editSessionTimes_forDiarySession_ignoresRequestedTypeChange() = runBlocking {
+        database.userProfileDao().upsert(UserProfileEntity(targetSleepHours = 8.0f, onboardingCompleted = true))
+        val now = System.currentTimeMillis()
+        val start = now - 8 * 3_600_000L
+        val end = now - 1 * 3_600_000L
+        val diaryId = database.sleepSessionDao().insert(
+            SleepSessionEntity(
+                startTimeMillis = start,
+                endTimeMillis = end,
+                sleepDurationMinutes = 420,
+                timeInBedMinutes = 420,
+                moodRating = 3,
+                sleepScore = 75,
+                isCompleted = true,
+                sessionType = dev.vic41148.somn.core.domain.model.SessionType.DIARY.name,
+                timezoneId = "UTC"
+            )
+        )
+
+        val err = viewModel.editSessionTimes(
+            sessionId = diaryId,
+            newStartMillis = start,
+            newEndMillis = end,
+            newSessionType = dev.vic41148.somn.core.domain.model.SessionType.MAIN_SLEEP
+        )
+        assertThat(err).isNull()
+
+        val updated = sleepRepository.getSession(diaryId)!!
+        assertThat(updated.sessionType).isEqualTo(dev.vic41148.somn.core.domain.model.SessionType.DIARY)
     }
 }

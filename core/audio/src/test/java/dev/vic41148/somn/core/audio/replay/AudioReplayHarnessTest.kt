@@ -1,6 +1,10 @@
 package dev.vic41148.somn.core.audio.replay
 
+import dev.vic41148.somn.core.audio.AudioEventClassifier
+import dev.vic41148.somn.core.audio.YamnetInferenceResult
+import dev.vic41148.somn.core.domain.model.AudioEventType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -26,6 +30,28 @@ class AudioReplayHarnessTest {
         val wav = WavTestReader.read(resourceBytes("/replay/fixtures/$name"))
         return AudioReplay.replay(wav.toMono16k())
     }
+
+    private fun replayFixture(
+        name: String,
+        classifier: AudioEventClassifier
+    ): AudioReplayResult {
+        val wav = WavTestReader.read(resourceBytes("/replay/fixtures/$name"))
+        return AudioReplay.replay(wav.toMono16k(), classifier = classifier)
+    }
+
+    private fun mockedYamnetClassifier(
+        maxSpeechFamilyProbability: Float
+    ): AudioEventClassifier = AudioEventClassifier(
+        yamnetClassifyDetailed = {
+            YamnetInferenceResult(
+                type = AudioEventType.SNORE,
+                confidence = 0.9f,
+                snoreProbability = 0.9f,
+                rawLabel = "Snoring",
+                maxSpeechFamilyProbability = maxSpeechFamilyProbability
+            )
+        }
+    )
 
     @Test
     fun everyAudioFixtureMatchesItsGoldenExpectations() {
@@ -62,6 +88,52 @@ class AudioReplayHarnessTest {
             )
             assertEquals(1.0, score.recall, 0.0)
         }
+    }
+
+    // golden.json stays fallback-only: its loop above replays every fixture with
+    // the default heuristic classifier, so a mocked-YAMNet expectation cannot live
+    // there without breaking that coverage. The mocked-YAMNet speech-veto replay
+    // instead reuses the committed snore.wav fixture through AudioReplay's
+    // classifier seam and asserts the veto telemetry on the detected event.
+    @Test
+    fun mockedYamnetSpeechVetoReplayFlagsSpeechInsideSnoreFixture() {
+        val fallback = replayFixture("snore.wav")
+        assertEquals(1, fallback.events.size)
+        assertFalse(fallback.events.single().hasSpeechVeto)
+        assertFalse(fallback.events.single().yamnetInferenceFailed)
+
+        val mocked = replayFixture("snore.wav", mockedYamnetClassifier(0.95f))
+
+        assertEquals(1, mocked.events.size)
+        val event = mocked.events.single()
+        assertEquals("SNORE", event.type)
+        assertEquals(0.95f, event.maxSpeechFamilyProbability!!, 0.0001f)
+        assertTrue(event.hasSpeechVeto)
+        assertFalse(event.yamnetInferenceFailed)
+    }
+
+    @Test
+    fun mockedYamnetCleanReplayDoesNotVetoSnoreFixture() {
+        val mocked = replayFixture("snore.wav", mockedYamnetClassifier(0.1f))
+
+        val event = mocked.events.single()
+        assertEquals("SNORE", event.type)
+        assertFalse(event.hasSpeechVeto)
+        assertFalse(event.yamnetInferenceFailed)
+    }
+
+    @Test
+    fun mockedYamnetFailureReplayFailsClosedOnEmittedEvent() {
+        val classifier = AudioEventClassifier(
+            yamnetClassifyDetailed = { throw IllegalStateException("model died") }
+        )
+
+        val mocked = replayFixture("snore.wav", classifier)
+
+        val event = mocked.events.single()
+        assertEquals("SNORE", event.type)
+        assertFalse(event.hasSpeechVeto)
+        assertTrue(event.yamnetInferenceFailed)
     }
 
     @Test

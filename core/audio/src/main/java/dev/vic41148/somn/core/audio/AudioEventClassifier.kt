@@ -35,12 +35,27 @@ class AudioEventClassifier(
         const val MIN_SILENT_ROOM_DB = 36.0
         private const val MAX_ROOM_FLOOR_DB = 70.0
         private const val MIN_FALLBACK_EMIT_DB = 50
+        private const val ZCR_COUGH_MIN_ACTIVE_SEC = 0.2
+        private const val ZCR_COUGH_MAX_ACTIVE_SEC = 0.8
+        private const val ZCR_COUGH_MIN_ZCR = 100
+        private const val ZCR_COUGH_MAX_ZCR = 1500
+        private const val ZCR_COUGH_MIN_DB = 60.0
+        private const val ZCR_COUGH_MIN_MARGIN_DB = 20.0
 
         /**
          * F-3: below this YAMNet confidence the top class is a guess (the audited
          * night's bogus coughs averaged 0.17), so it must not label the event.
          */
         const val MIN_YAMNET_CONFIDENCE = 0.30f
+
+        /**
+         * Direct speech-veto threshold: an event whose max speech-family probability
+         * (across every scored window) reaches this value must not save a clip when
+         * talk/anomaly clips are not opted in, whatever its top label is. Mirrors
+         * [YamnetLabels.SPEECH_VETO_THRESHOLD] (0.70f, chosen in AUDIO_REPORT.md
+         * sections 2-3); a test pins the two constants equal.
+         */
+        const val SPEECH_VETO_THRESHOLD = YamnetLabels.SPEECH_VETO_THRESHOLD
         const val MIN_SENSITIVITY_OFFSET_DB = -12f
         const val MAX_SENSITIVITY_OFFSET_DB = 12f
     }
@@ -196,8 +211,32 @@ class AudioEventClassifier(
         val outBuffer = currentBuffer.copyOf(bufferedSampleCount)
         val activeDurationSec = computeActiveDurationSeconds(outBuffer)
 
-        val yamnetResult = yamnetClassifyDetailed?.invoke(outBuffer)
-        val yamnetType = yamnetResult?.type ?: yamnetClassify?.invoke(outBuffer)
+        // Fail-closed YAMNet handling: a configured classifier that throws, returns
+        // null (no window could be scored), or reports a per-window failure marks
+        // this event yamnetInferenceFailed. The heuristic still labels the metadata
+        // row below, but the tracking service suppresses the clip for such events
+        // when talk/anomaly clips are not opted in. A classifier that was never
+        // configured is not a failure - it is the plain heuristic path.
+        var yamnetInferenceFailed = false
+        val yamnetResult = try {
+            yamnetClassifyDetailed?.invoke(outBuffer)
+        } catch (e: Exception) {
+            yamnetInferenceFailed = true
+            null
+        }
+        if (yamnetClassifyDetailed != null && yamnetResult == null) {
+            yamnetInferenceFailed = true
+        }
+        if (yamnetResult?.inferenceFailed == true) {
+            yamnetInferenceFailed = true
+        }
+        val yamnetType = yamnetResult?.type ?: try {
+            yamnetClassify?.invoke(outBuffer)
+        } catch (e: Exception) {
+            if (yamnetClassify != null) yamnetInferenceFailed = true
+            null
+        }
+        val hasSpeechVeto = yamnetResult?.hasSpeechVeto == true
         // F-3: when YAMNet actually ran, an unmapped top class (e.g. "Silence")
         // or a below-floor confidence is an AMBIENT observation excluded from
         // stats - never a relabeling opportunity for the ZCR heuristic, which
@@ -223,12 +262,29 @@ class AudioEventClassifier(
                 )
             }
         }
+        val isZcrTransientWindow = activeDurationSec <= ZCR_COUGH_MAX_ACTIVE_SEC && maxZcr < ZCR_COUGH_MAX_ZCR
+        val meetsZcrCoughGate = activeDurationSec in ZCR_COUGH_MIN_ACTIVE_SEC..ZCR_COUGH_MAX_ACTIVE_SEC &&
+            maxZcr in ZCR_COUGH_MIN_ZCR until ZCR_COUGH_MAX_ZCR &&
+            maxIntensity >= (ZCR_COUGH_MIN_DB - clampedOffsetDb) &&
+            (!noiseFloor.isReady || maxDbOverFloor >= (ZCR_COUGH_MIN_MARGIN_DB - clampedOffsetDb))
+        val zcrAmbiguousTransient = yamnetResult == null && yamnetType == null &&
+            isZcrTransientWindow && !meetsZcrCoughGate
+        if (zcrAmbiguousTransient) {
+            onRejectedEvent?.invoke(
+                "zcr_ambiguous_transient",
+                maxIntensity,
+                maxDbOverFloor,
+                null,
+                null
+            )
+        }
         val type = when {
             // F02: DEVICE_NOISE from YAMNet never falls back to ZCR SNORE.
             yamnetType == AudioEventType.DEVICE_NOISE -> AudioEventType.DEVICE_NOISE
             yamnetGatedToAmbient -> AudioEventType.AMBIENT
             yamnetType != null -> yamnetType
-            activeDurationSec in 0.05..0.8 && maxZcr < 1500 -> AudioEventType.COUGH
+            meetsZcrCoughGate -> AudioEventType.COUGH
+            zcrAmbiguousTransient -> AudioEventType.AMBIENT
             maxZcr > 2000 || avgZcr > 1000 -> AudioEventType.TALK
             else -> AudioEventType.SNORE
         }
@@ -242,7 +298,10 @@ class AudioEventClassifier(
             confidence = yamnetResult?.confidence,
             snoreProbability = yamnetResult?.snoreProbability,
             rawLabel = yamnetResult?.rawLabel,
-            excludedFromStats = type == AudioEventType.AMBIENT || type == AudioEventType.DEVICE_NOISE
+            excludedFromStats = type == AudioEventType.AMBIENT || type == AudioEventType.DEVICE_NOISE,
+            maxSpeechFamilyProbability = yamnetResult?.maxSpeechFamilyProbability,
+            hasSpeechVeto = hasSpeechVeto,
+            yamnetInferenceFailed = yamnetInferenceFailed
         )
 
         val peakOverFloor = maxDbOverFloor
@@ -295,7 +354,10 @@ class AudioEventClassifier(
     private fun computeActiveDurationSeconds(samples: ShortArray): Double {
         if (samples.isEmpty()) return 0.0
         var activeSubWindows = 0
+        val useAdaptive = noiseFloor.isReady
         val subThresholdDb = LOUD_THRESHOLD_DB - clampedOffsetDb
+        val adaptiveMarginDb = ADAPTIVE_MARGIN_DB - clampedOffsetDb
+        val minSilentRoomDb = MIN_SILENT_ROOM_DB - clampedOffsetDb
         var offset = 0
         while (offset < samples.size) {
             val end = minOf(samples.size, offset + SUB_WINDOW_SAMPLES)
@@ -305,7 +367,13 @@ class AudioEventClassifier(
                 sumSq += s * s
             }
             val rms = sqrt(sumSq / (end - offset))
-            if (calculateDecibels(rms) > subThresholdDb) {
+            val isSubActive = if (useAdaptive) {
+                noiseFloor.dbOverFloor(rms.toFloat()) >= adaptiveMarginDb &&
+                    calculateDecibels(rms) > minSilentRoomDb
+            } else {
+                calculateDecibels(rms) > subThresholdDb
+            }
+            if (isSubActive) {
                 activeSubWindows++
             }
             offset = end

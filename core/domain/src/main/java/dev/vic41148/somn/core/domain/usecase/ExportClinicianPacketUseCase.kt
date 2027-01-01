@@ -73,7 +73,10 @@ class ExportClinicianPacketUseCase(
         append(SESSIONS_HEADER).append(CRLF)
         for (session in sessions) {
             val epochs = epochsBySessionId[session.id].orEmpty()
-            val effText = if (efficiencyNotEstimated(epochs)) "" else usPercent(session.sleepEfficiency)
+            val unestimated = efficiencyNotEstimated(epochs)
+            val effText = if (unestimated) "" else usPercent(session.sleepEfficiency)
+            val scoreText = if (unestimated) "" else session.sleepScore.toString()
+            val onsetText = if (unestimated) "" else session.sleepOnsetMinutes.toString()
             append(session.id.toString()).append(',')
                 .append(csvField(iso(session.startTimeMillis, zone))).append(',')
                 .append(csvField(iso(session.endTimeMillis, zone))).append(',')
@@ -82,10 +85,10 @@ class ExportClinicianPacketUseCase(
                 .append(csvField(effText)).append(',')
                 .append(csvField(session.sessionType.name)).append(',')
                 .append(session.alarmUsed).append(',')
-                .append(session.sleepScore).append(',')
+                .append(scoreText).append(',')
                 .append(session.moodRating).append(',')
                 .append(session.wakeEvents).append(',')
-                .append(session.sleepOnsetMinutes).append(',')
+                .append(onsetText).append(',')
                 .append(csvField(session.timezoneId)).append(',')
                 .append(csvField(session.editedAtMillis?.let { iso(it, zone) } ?: "")).append(',')
                 .append(csvField(session.notes))
@@ -126,7 +129,11 @@ class ExportClinicianPacketUseCase(
                     .append(csvField(event.type.name)).append(',')
                     .append(event.durationSeconds).append(',')
                     .append(event.intensityDecibels).append(',')
-                    .append(event.clipPath?.let { clipFileExists(it) } ?: false)
+                    .append(event.clipPath?.let { clipFileExists(it) } ?: false).append(',')
+                    .append(event.excludedFromStats).append(',')
+                    .append(csvField(event.rawLabel.orEmpty())).append(',')
+                    .append(csvField(event.confidence?.let { usScore(it) } ?: "")).append(',')
+                    .append(csvField(event.snoreProbability?.let { usScore(it) } ?: ""))
                     .append(CRLF)
             }
         }
@@ -145,18 +152,21 @@ class ExportClinicianPacketUseCase(
             } else {
                 epochs.count { it.stage != SleepStage.UNKNOWN } * 100f / epochs.size
             }
-            val effText = if (efficiencyNotEstimated(epochs)) "" else usPercent(session.sleepEfficiency)
+            val unestimated = efficiencyNotEstimated(epochs)
+            val effText = if (unestimated) "" else usPercent(session.sleepEfficiency)
+            val scoreText = if (unestimated) "" else session.sleepScore.toString()
             val date = Instant.ofEpochMilli(session.startTimeMillis).atZone(zone).toLocalDate()
             append(session.id.toString()).append(',')
                 .append(csvField(date.toString())).append(',')
                 .append(session.sleepDurationMinutes).append(',')
                 .append(csvField(effText)).append(',')
-                .append(session.sleepScore).append(',')
+                .append(scoreText).append(',')
                 .append(epochs.size).append(',')
                 .append(csvField(usPercent(knownPercent))).append(',')
                 .append(csvField(session.avgBreathingRateBrpm?.let { usPercent(it) } ?: "")).append(',')
                 .append(session.coughEventCount).append(',')
-                .append(session.alarmUsed)
+                .append(session.alarmUsed).append(',')
+                .append(csvField(session.sessionType.name))
                 .append(CRLF)
         }
     }
@@ -172,6 +182,9 @@ class ExportClinicianPacketUseCase(
     /** Movement values: sub-0.1 by nature, so six decimals like the epoch CSV. */
     private fun usValue(value: Float): String = String.format(Locale.US, "%f", value)
 
+    /** Classifier probabilities: four decimals keep threshold audits exact without noise. */
+    private fun usScore(value: Float): String = String.format(Locale.US, "%.4f", value)
+
     private companion object {
         const val CRLF = "\r\n"
         const val SESSIONS_HEADER =
@@ -181,10 +194,11 @@ class ExportClinicianPacketUseCase(
         const val EPOCHS_HEADER =
             "session_id,timestamp_iso_with_offset,stage,movement_magnitude,movement_variability,audio_margin_db"
         const val AUDIO_HEADER =
-            "session_id,timestamp_iso_with_offset,type,duration_seconds,intensity_db,has_clip"
+            "session_id,timestamp_iso_with_offset,type,duration_seconds,intensity_db,has_clip,excluded_from_stats," +
+                "raw_label,confidence,snore_probability"
         const val QUALITY_HEADER =
             "session_id,date_iso,duration_minutes,efficiency_percent,sleep_score," +
-                "epoch_count,known_stage_percent,avg_breathing_rate_brpm,cough_event_count,alarm_used"
+                "epoch_count,known_stage_percent,avg_breathing_rate_brpm,cough_event_count,alarm_used,session_type"
     }
 }
 

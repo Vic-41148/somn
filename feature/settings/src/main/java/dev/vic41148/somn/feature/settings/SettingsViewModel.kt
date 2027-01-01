@@ -43,12 +43,12 @@ import java.time.LocalDate
 import javax.inject.Inject
 
 import dev.vic41148.somn.core.data.repository.BackupRepository
-import dev.vic41148.somn.core.data.backup.MAX_CSV_IMPORT_BYTES
+import dev.vic41148.somn.core.data.backup.BoundedInputStream
+import dev.vic41148.somn.core.data.backup.MAX_STREAMING_CSV_IMPORT_BYTES
 import dev.vic41148.somn.core.data.backup.NasClient
 import dev.vic41148.somn.core.data.backup.NasSyncWorker
 import dev.vic41148.somn.core.data.backup.NasTestResult
 import dev.vic41148.somn.core.data.backup.PortableCrypto
-import dev.vic41148.somn.core.data.backup.readBoundedText
 import dev.vic41148.somn.core.domain.model.NasConfig
 import dev.vic41148.somn.core.domain.model.NasProtocol
 import androidx.work.OneTimeWorkRequestBuilder
@@ -332,6 +332,9 @@ class SettingsViewModel @Inject constructor(
         collectInto(preferencesRepository.showReadinessCard) { state, enabled ->
             state.copy(showReadinessCard = enabled)
         }
+        collectInto(preferencesRepository.showHomeThisWeek) { state, enabled ->
+            state.copy(showHomeThisWeek = enabled)
+        }
         collectInto(preferencesRepository.showHomeWeeklyRhythm) { state, enabled ->
             state.copy(showHomeWeeklyRhythm = enabled)
         }
@@ -405,6 +408,9 @@ class SettingsViewModel @Inject constructor(
         collectInto(preferencesRepository.micSensitivityOffsetDb) { state, offset ->
             state.copy(micSensitivityOffsetDb = offset)
         }
+        collectInto(preferencesRepository.saveAudioClips) { state, enabled ->
+            state.copy(saveAudioClips = enabled)
+        }
         collectInto(preferencesRepository.recordTalkAnomalyClips) { state, enabled ->
             state.copy(recordTalkAnomalyClips = enabled)
         }
@@ -455,6 +461,8 @@ class SettingsViewModel @Inject constructor(
             dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS,
         /** 3.5 (#41): mic sensitivity offset in dB (-6..+6 slider, default 0). */
         val micSensitivityOffsetDb: Float = 0f,
+        /** Master opt-in for WAV clip saving of any event type (default false). */
+        val saveAudioClips: Boolean = false,
         /** 4.3 (S5): opt-in WAV clip saving for TALK/ANOMALY events (default false). */
         val recordTalkAnomalyClips: Boolean = false,
         /** Dock bubble pops on touch instead of only after a press-and-hold. */
@@ -464,6 +472,7 @@ class SettingsViewModel @Inject constructor(
         /** R1: whether the Morning Ready verdict + Today outlook cards show on Home. */
         val showReadinessCard: Boolean = true,
         /** Home card visibility toggles (#210), all shown by default. */
+        val showHomeThisWeek: Boolean = true,
         val showHomeWeeklyRhythm: Boolean = true,
         val showHomeSleepDebt: Boolean = true,
         val showHomeWindDown: Boolean = true,
@@ -752,6 +761,10 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferencesRepository.updateMicSensitivityOffsetDb(offsetDb) }
     }
 
+    fun updateSaveAudioClips(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateSaveAudioClips(enabled) }
+    }
+
     fun updateRecordTalkAnomalyClips(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.updateRecordTalkAnomalyClips(enabled) }
     }
@@ -775,6 +788,10 @@ class SettingsViewModel @Inject constructor(
 
     fun updateShowReadinessCard(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.updateShowReadinessCard(enabled) }
+    }
+
+    fun updateShowHomeThisWeek(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateShowHomeThisWeek(enabled) }
     }
 
     fun updateShowHomeWeeklyRhythm(enabled: Boolean) {
@@ -1344,11 +1361,11 @@ class SettingsViewModel @Inject constructor(
             _importStatus.value = "Importing..."
             try {
                 val summary = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    val csv = context.contentResolver.openInputStream(uri)
-                        ?.readBoundedText(MAX_CSV_IMPORT_BYTES, Charsets.UTF_8)
-                        ?: return@withContext "Import failed: couldn't read the selected file."
-
-                    val result = importSleepAsAndroid(csv)
+                    val result = context.contentResolver.openInputStream(uri)?.use { stream ->
+                        BoundedInputStream(stream, MAX_STREAMING_CSV_IMPORT_BYTES)
+                            .bufferedReader(Charsets.UTF_8)
+                            .use { reader -> importSleepAsAndroid(reader) }
+                    } ?: return@withContext "Import failed: couldn't read the selected file."
                     _importWarnings.value = result.warnings.map { warning ->
                         warning.localizedImportWarning(context)
                     }
@@ -1362,7 +1379,7 @@ class SettingsViewModel @Inject constructor(
                             sleepScore = calculateScore.scoreForSession(
                                 session = session,
                                 profile = profile,
-                                efficiencyAndStagesEstimated = scoreIncludesEfficiencyAndStages(session, emptyList()),
+                                efficiencyAndStagesEstimated = dev.vic41148.somn.core.domain.usecase.scoreIncludesEfficiencyAndStages(session, emptyList()),
                                 cyclePhase = cyclePhase
                             )
                         )

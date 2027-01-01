@@ -15,13 +15,16 @@ import dev.vic41148.somn.core.domain.usecase.ManualSessionUseCase
 import dev.vic41148.somn.core.domain.usecase.ReportSummary
 import dev.vic41148.somn.core.domain.usecase.WeeklyConsistency
 import dev.vic41148.somn.core.domain.usecase.computeConsistency
+import dev.vic41148.somn.core.domain.usecase.bedtimeVarianceMinutes
 import dev.vic41148.somn.core.domain.usecase.scoreIncludesEfficiencyAndStages
+import dev.vic41148.somn.core.domain.usecase.shouldComputeOvernightScore
 import dev.vic41148.somn.core.domain.usecase.mainSleepByWakeDay
 import dev.vic41148.somn.core.domain.usecase.spentDatesForMonth
 import dev.vic41148.somn.core.domain.usecase.spentDatesToCsv
 import dev.vic41148.somn.core.domain.usecase.summarizeSessions
 import dev.vic41148.somn.core.domain.usecase.toGraceMonthKey
 import dev.vic41148.somn.core.domain.usecase.weeklyConsistency
+import dev.vic41148.somn.core.domain.usecase.wakeDay
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -89,18 +92,71 @@ class AnalyticsViewModel @Inject constructor(
         _rangeDays.value = days
     }
 
-    /** Sessions inside the selected range, newest first, drives both the header stats and the list. */
-    val rangedSessions: StateFlow<List<SleepSession>> = combine(sessions, rangeDays) { list, days ->
-        if (days == null) list
-        else {
-            val cutoff = System.currentTimeMillis() - days * 24 * 60 * 60 * 1000L
-            list.filter { it.startTimeMillis >= cutoff }
-        }
+    /** Calendar day key for ranged windows; refreshed by the init ticker so ranges roll over at midnight. */
+    private val currentDay = MutableStateFlow(java.time.LocalDate.now())
+
+    /** Personal sleep target in minutes (profile goal, 8h fallback), the History Sleep-ring denominator. */
+    val targetSleepMinutes: StateFlow<Int> = userProfileRepository.observeProfile()
+        .map { targetSleepMinutesForHours(it?.targetSleepHours) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 480)
+
+    /** Sessions inside the selected wake-day range, newest first, drives both the header stats and the list. */
+    val rangedSessions: StateFlow<List<SleepSession>> = combine(sessions, rangeDays, currentDay) { list, days, day ->
+        filterSessionsByWakeWindow(list, days, day, java.time.ZoneId.systemDefault())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** User clock-format preference, resolved at the UI layer via resolve24h. */
     val timeFormatPreference: StateFlow<TimeFormatPreference> = preferencesRepository.timeFormatPreference
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TimeFormatPreference.SYSTEM)
+
+    val trackingMode: StateFlow<dev.vic41148.somn.core.domain.model.TrackingMode> =
+        preferencesRepository.trackingMode
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5000),
+                dev.vic41148.somn.core.domain.model.TrackingMode.ACCELEROMETER
+            )
+
+    val phonePlacement: StateFlow<dev.vic41148.somn.core.domain.model.PhonePlacement> =
+        preferencesRepository.phonePlacement
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5000),
+                dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS
+            )
+
+    /** Builds the score explanation matching persisted score inputs for Session Detail. */
+    suspend fun scoreDetailsForSession(
+        session: SleepSession,
+        epochs: List<dev.vic41148.somn.core.domain.model.SleepEpoch>
+    ): dev.vic41148.somn.core.domain.model.SleepScore? {
+        if (!session.sessionType.isOvernightScored() || session.sleepScore <= 0) return null
+        val profile = runCatching { userProfileRepository.getProfile() }.getOrNull()
+        if (session.sessionType == dev.vic41148.somn.core.domain.model.SessionType.DIARY) {
+            return calculateSleepScoreUseCase.diaryScoreDetails(
+                session = session,
+                targetHours = profile?.targetSleepHours ?: 8.0f
+            )
+        }
+        if (!shouldComputeOvernightScore(session, epochs, trackingMode.value, phonePlacement.value)) {
+            return null
+        }
+        val cyclePhase = runCatching { userProfileRepository.getCurrentCyclePhase() }.getOrNull()
+        val recent = runCatching { sleepRepository.getRecentMainSleepSessions(14) }
+            .getOrDefault(emptyList())
+        return calculateSleepScoreUseCase.scoreDetailsForSession(
+            session = session,
+            profile = profile,
+            efficiencyAndStagesEstimated = scoreIncludesEfficiencyAndStages(
+                session = session,
+                epochs = epochs,
+                mode = trackingMode.value,
+                placement = phonePlacement.value
+            ),
+            cyclePhase = cyclePhase,
+            averageBedtimeVarianceMinutes = bedtimeVarianceMinutes(recent, currentSession = session)
+        )
+    }
 
     /** Spec §6.6 gamification kill-switch, hides streaks/rings/badges everywhere downstream. */
     val showStreaksScores: StateFlow<Boolean> = preferencesRepository.showStreaksScores
@@ -111,10 +167,10 @@ class AnalyticsViewModel @Inject constructor(
         preferencesRepository.allowSleepDetailScreenshots
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
-    private val graceMonth: StateFlow<String?> = preferencesRepository.graceMonth
+    val graceMonth: StateFlow<String?> = preferencesRepository.graceMonth
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    private val graceDatesCsv: StateFlow<String?> = preferencesRepository.graceDatesCsv
+    val graceDatesCsv: StateFlow<String?> = preferencesRepository.graceDatesCsv
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     /** Aggregate stats for the selected range. A null value means an empty range, and the caller shows the empty state. */
@@ -173,6 +229,13 @@ class AnalyticsViewModel @Inject constructor(
     )
 
     init {
+        viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(60_000L)
+                val now = java.time.LocalDate.now()
+                if (currentDay.value != now) currentDay.value = now
+            }
+        }
         viewModelScope.launch {
             ledger.collect { entry ->
                 if (entry != null && entry.result.newlySpent.isNotEmpty()) {
@@ -313,20 +376,32 @@ class AnalyticsViewModel @Inject constructor(
         manualSessionUseCase.validateEditWindow(startMillis, endMillis)
 
     /**
-     * Updates a completed session's start/end timestamps, trims epochs outside `[newStart, newEnd)`,
-     * recomputes duration/efficiency/stage metrics and sleep score, persists `editedAtMillis`, and
-     * replaces any prior Health Connect record (#144). Returns null on success or a validation error.
+     * Updates a completed session's start/end timestamps (and optionally episode type for non-Diary
+     * sessions), trims epochs outside `[newStart, newEnd)`, recomputes duration/efficiency/stage
+     * metrics and sleep score, persists `editedAtMillis`, and replaces any prior Health Connect
+     * record (#144). Returns null on success or a validation error.
      */
     suspend fun editSessionTimes(
         sessionId: Long,
         newStartMillis: Long,
-        newEndMillis: Long
+        newEndMillis: Long,
+        newSessionType: dev.vic41148.somn.core.domain.model.SessionType? = null
     ): EditSessionTimeError? {
         val now = System.currentTimeMillis()
         manualSessionUseCase.validateEditWindow(newStartMillis, newEndMillis, now)?.let { return it }
 
         return withContext(NonCancellable + kotlinx.coroutines.Dispatchers.IO) {
             val session = sleepRepository.getSession(sessionId) ?: return@withContext null
+            val effectiveType = if (session.sessionType == dev.vic41148.somn.core.domain.model.SessionType.DIARY) {
+                dev.vic41148.somn.core.domain.model.SessionType.DIARY
+            } else {
+                newSessionType ?: session.sessionType
+            }
+            val typedSession = if (effectiveType == session.sessionType) {
+                session
+            } else {
+                session.copy(sessionType = effectiveType)
+            }
             val epochs = sleepRepository.getEpochs(sessionId)
             val profile = runCatching { userProfileRepository.getProfile() }.getOrNull()
             val cyclePhase = runCatching { userProfileRepository.getCurrentCyclePhase() }.getOrNull()
@@ -336,7 +411,7 @@ class AnalyticsViewModel @Inject constructor(
             }.getOrDefault(120)
 
             val edited = manualSessionUseCase.editSessionTimes(
-                session = session,
+                session = typedSession,
                 epochs = epochs,
                 newStartMillis = newStartMillis,
                 newEndMillis = newEndMillis,
@@ -345,18 +420,69 @@ class AnalyticsViewModel @Inject constructor(
                 oversleepThresholdMinutes = oversleepThresholdMinutes
             ) ?: return@withContext EditSessionTimeError.END_NOT_AFTER_START
 
-            val updatedScore = calculateSleepScoreUseCase.scoreForSession(
-                session = edited.session,
-                profile = profile,
-                efficiencyAndStagesEstimated = scoreIncludesEfficiencyAndStages(edited.session, edited.keptEpochs),
-                cyclePhase = cyclePhase
-            )
+            val updatedScore = when {
+                edited.session.sessionType == dev.vic41148.somn.core.domain.model.SessionType.DIARY ->
+                    dev.vic41148.somn.core.domain.usecase.DiarySessionUseCase().scoreForDuration(
+                        sleepMinutes = edited.session.sleepDurationMinutes,
+                        subjectiveQuality = if (edited.session.moodRating in 1..5) edited.session.moodRating else 3,
+                        targetMinutes = targetSleepMinutes
+                    )
+                edited.session.sessionType.isOvernightScored() -> {
+                    val recent = runCatching { sleepRepository.getRecentMainSleepSessions(14) }
+                        .getOrDefault(emptyList())
+                    val placement = runCatching { preferencesRepository.phonePlacement.first() }
+                        .getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
+                    val mode = runCatching { preferencesRepository.trackingMode.first() }
+                        .getOrDefault(dev.vic41148.somn.core.domain.model.TrackingMode.ACCELEROMETER)
+                    if (!shouldComputeOvernightScore(edited.session, edited.keptEpochs, mode, placement)) {
+                        0
+                    } else {
+                        calculateSleepScoreUseCase.scoreForSession(
+                            session = edited.session,
+                            profile = profile,
+                            efficiencyAndStagesEstimated = scoreIncludesEfficiencyAndStages(
+                                edited.session,
+                                edited.keptEpochs,
+                                mode = mode,
+                                placement = placement
+                            ),
+                            cyclePhase = cyclePhase,
+                            averageBedtimeVarianceMinutes = bedtimeVarianceMinutes(recent, currentSession = edited.session)
+                        )
+                    }
+                }
+                else -> 0
+            }
             val finalSession = edited.session.copy(sleepScore = updatedScore)
             val previousHcId = sleepRepository.updateEditedSession(finalSession)
             if (previousHcId != null) {
                 runCatching { healthConnectSync.syncSession(sessionId) }
             }
             null
+        }
+    }
+
+    /**
+     * Mood edit with diary score sync: a diary night's synthetic score derives
+     * from its subjective rating, so updating the rating recomputes the stored
+     * score in the same column-only write. Other session types keep the plain
+     * mood column update (their scores do not depend on mood).
+     */
+    suspend fun updateMood(sessionId: Long, mood: Int) {
+        withContext(NonCancellable) {
+            val session = sleepRepository.getSession(sessionId) ?: return@withContext
+            if (session.sessionType == dev.vic41148.somn.core.domain.model.SessionType.DIARY) {
+                val profile = runCatching { userProfileRepository.getProfile() }.getOrNull()
+                val targetMinutes = ((profile?.targetSleepHours ?: 8.0f) * 60).toInt()
+                val score = dev.vic41148.somn.core.domain.usecase.DiarySessionUseCase().scoreForDuration(
+                    sleepMinutes = session.sleepDurationMinutes,
+                    subjectiveQuality = mood.coerceIn(1, 5),
+                    targetMinutes = targetMinutes
+                )
+                sleepRepository.updateMoodAndScore(sessionId, mood, score)
+            } else {
+                sleepRepository.updateMood(sessionId, mood)
+            }
         }
     }
 
@@ -368,16 +494,32 @@ class AnalyticsViewModel @Inject constructor(
 
     private val exportEpochsCsv = dev.vic41148.somn.core.domain.usecase.ExportSessionEpochsCsvUseCase()
 
-    /** #204 Step 1: one night of epochs as CSV, written to the SAF file the user picked. */
+    /**
+     * #204 Step 1: one night of epochs as CSV, written to the SAF file the user picked.
+     * Supplied [placement]/[mode] are recorded as leading `#` calibration-context
+     * lines (P5); app version and device model come from this device at export time.
+     */
     fun exportEpochsCsvTo(
         context: android.content.Context,
         epochs: List<dev.vic41148.somn.core.domain.model.SleepEpoch>,
         zone: java.time.ZoneId,
-        uri: android.net.Uri
+        uri: android.net.Uri,
+        placement: dev.vic41148.somn.core.domain.model.PhonePlacement? = null,
+        mode: dev.vic41148.somn.core.domain.model.TrackingMode? = null
     ) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val ok = runCatching {
-                val csv = exportEpochsCsv(epochs, zone)
+                val appVersion = runCatching {
+                    context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                }.getOrNull()
+                val csv = exportEpochsCsv(
+                    epochs = epochs,
+                    zone = zone,
+                    placement = placement,
+                    mode = mode,
+                    appVersion = appVersion,
+                    deviceModel = android.os.Build.MODEL
+                )
                 context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
                     out.write(csv.toByteArray(Charsets.UTF_8))
                 } ?: error("Could not open the destination")
@@ -423,6 +565,40 @@ class AnalyticsViewModel @Inject constructor(
                 android.widget.Toast.makeText(
                     context,
                     context.getString(if (ok) R.string.clip_saved else R.string.clip_save_failed),
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    /** Bulk clip export: decrypts every session clip into one SAF ZIP with a manifest CSV. */
+    fun exportAllClipsZipTo(
+        context: android.content.Context,
+        events: List<dev.vic41148.somn.core.domain.model.AudioEvent>,
+        uri: android.net.Uri
+    ) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val exported = try {
+                val stream = context.contentResolver.openOutputStream(uri, "wt")
+                if (stream == null) {
+                    0
+                } else {
+                    stream.use { out ->
+                        writeClipsZip(events, audioClipStore::readClipBytes, out)
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("AnalyticsViewModel", "Clips ZIP export failed", e)
+                0
+            }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                android.widget.Toast.makeText(
+                    context,
+                    if (exported > 0) {
+                        context.getString(R.string.clips_zip_saved, exported)
+                    } else {
+                        context.getString(R.string.clips_zip_save_failed)
+                    },
                     android.widget.Toast.LENGTH_SHORT
                 ).show()
             }
@@ -500,4 +676,89 @@ class AnalyticsViewModel @Inject constructor(
         _exportStatus.value = null
         _csvExport.value = null
     }
+}
+
+/** Profile sleep target in minutes, 8h fallback when no profile/target is stored. */
+internal fun targetSleepMinutesForHours(targetSleepHours: Float?): Int =
+    ((targetSleepHours ?: 8.0f) * 60).toInt()
+
+/**
+ * Sessions whose wake day falls inside the last [days] calendar days ending
+ * [today] (null [days] = all history), the canonical window shared with Home
+ * "This Week" and Reports. A night starting the evening before [today] minus
+ * days-1 and waking on that first day is inside; future wake days are not.
+ */
+internal fun filterSessionsByWakeWindow(
+    sessions: List<SleepSession>,
+    days: Int?,
+    today: java.time.LocalDate,
+    zone: java.time.ZoneId
+): List<SleepSession> {
+    if (days == null) return sessions
+    val window = today.minusDays(days - 1L)..today
+    return sessions.filter { it.wakeDay(zone) in window }
+}
+
+/** RFC 4180 quoting: quote only when the field contains comma, quote, CR, or LF. */
+private fun csvEscape(value: String): String =
+    if (value.any { it == ',' || it == '"' || it == '\r' || it == '\n' }) {
+        "\"" + value.replace("\"", "\"\"") + "\""
+    } else {
+        value
+    }
+
+private fun formatScore(value: Float?): String =
+    value?.let { String.format(java.util.Locale.US, "%.4f", it) } ?: ""
+
+/**
+ * Decrypts and writes every event with a clip into one chronological ZIP
+ * archive plus a `manifest.csv` index. Unreadable or empty clips are skipped
+ * so one damaged file cannot abort the export of the rest of the night.
+ */
+internal fun writeClipsZip(
+    events: List<dev.vic41148.somn.core.domain.model.AudioEvent>,
+    readBytes: (String) -> ByteArray,
+    output: java.io.OutputStream
+): Int {
+    val withClips = events.filter { it.clipPath != null }.sortedBy { it.timestampMillis }
+    if (withClips.isEmpty()) return 0
+    val manifestLines = mutableListOf(
+        "filename,event_id,type,timestamp_ms,duration_s,intensity_db,excluded_from_stats," +
+            "raw_label,confidence,snore_probability"
+    )
+    var exported = 0
+    java.util.zip.ZipOutputStream(output).use { zip ->
+        for (event in withClips) {
+            val path = event.clipPath ?: continue
+            val bytes = try {
+                readBytes(path)
+            } catch (_: Exception) {
+                continue
+            }
+            if (bytes.isEmpty()) continue
+            val name = String.format(
+                java.util.Locale.US,
+                "%03d_%s_%d_%ds_%ddB.wav",
+                exported + 1,
+                event.type.name.lowercase(java.util.Locale.US),
+                event.timestampMillis,
+                event.durationSeconds,
+                event.intensityDecibels
+            )
+            zip.putNextEntry(java.util.zip.ZipEntry(name))
+            zip.write(bytes)
+            zip.closeEntry()
+            manifestLines += "$name,${event.id},${event.type.name},${event.timestampMillis}," +
+                "${event.durationSeconds},${event.intensityDecibels},${event.excludedFromStats}," +
+                "${csvEscape(event.rawLabel.orEmpty())},${formatScore(event.confidence)}," +
+                formatScore(event.snoreProbability)
+            exported++
+        }
+        if (exported > 0) {
+            zip.putNextEntry(java.util.zip.ZipEntry("manifest.csv"))
+            zip.write(manifestLines.joinToString("\n").toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+        }
+    }
+    return exported
 }

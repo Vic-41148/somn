@@ -99,7 +99,7 @@ internal fun rasterRows(
                     startMinute = (overlapStart - windowStartMillis) / 60_000f,
                     endMinute = (overlapEnd - windowStartMillis) / 60_000f,
                     kind = when (session.sessionType) {
-                        SessionType.NAP -> RasterKind.NAP
+                        SessionType.NAP, SessionType.COMMUTE -> RasterKind.NAP
                         else -> if (session.alarmUsed) RasterKind.ALARM else RasterKind.NATURAL
                     },
                     sessionId = session.id
@@ -525,7 +525,7 @@ private fun RasterTable(
         }
         recorded.forEach { session ->
             val kind = when (session.sessionType) {
-                SessionType.NAP -> RasterKind.NAP
+                SessionType.NAP, SessionType.COMMUTE -> RasterKind.NAP
                 else -> if (session.alarmUsed) RasterKind.ALARM else RasterKind.NATURAL
             }
             val startTime = java.time.Instant.ofEpochMilli(session.startTimeMillis).atZone(zone)

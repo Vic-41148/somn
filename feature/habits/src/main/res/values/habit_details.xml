@@ -36,6 +36,9 @@
     <string name="habit_sleep_debt_detail_earlier">%1$d min earlier</string>
     <string name="habit_sleep_debt_detail_nights">Nights: %1$d</string>
     <string name="habit_sleep_debt_detail_no_debt">No debt!</string>
+    <string name="habit_sleep_debt_detail_no_nights">Track a night to start tracking sleep debt</string>
+    <string name="habit_sleep_debt_detail_duration_hr">%1$dh %2$dm</string>
+    <string name="habit_sleep_debt_detail_duration_min">%1$dm</string>
     <string name="habit_sleep_debt_detail_caught_up">You are all caught up</string>
     <string name="habit_sleep_debt_detail_accumulated">the accumulated sleep debt</string>
     <string name="habit_daily_log_time">Time</string>

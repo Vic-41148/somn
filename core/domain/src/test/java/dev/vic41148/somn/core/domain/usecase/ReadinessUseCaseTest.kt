@@ -4,11 +4,14 @@ import com.google.common.truth.Truth.assertThat
 import dev.vic41148.somn.core.domain.model.DebtLevel
 import dev.vic41148.somn.core.domain.model.DebtTrend
 import dev.vic41148.somn.core.domain.model.ExternalVitalsSnapshot
+import dev.vic41148.somn.core.domain.model.SessionType
 import dev.vic41148.somn.core.domain.model.SleepDebt
 import dev.vic41148.somn.core.domain.model.SleepSession
 import org.junit.Test
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.Locale
 
 class ReadinessUseCaseTest {
 
@@ -120,6 +123,38 @@ class ReadinessUseCaseTest {
     fun `bedtimes across midnight measure as close together`() {
         // 23:30 and 00:30 are 60 min apart, not 23h apart.
         assertThat(circularStdevMinutes(listOf(1410, 30))).isWithin(1f).of(30f)
+    }
+
+    @Test
+    fun `nap and commute sessions are excluded from readiness window and cap`() {
+        val today = LocalDate.now()
+        val mainNights = (1..4).map { sessionOn(today.minusDays(it.toLong()), score = 88) }
+        val lowNap = sessionOn(today, hour = 14, score = 0, durationMinutes = 30)
+            .copy(sessionType = dev.vic41148.somn.core.domain.model.SessionType.NAP)
+        val lowCommute = sessionOn(today, hour = 17, score = 20, durationMinutes = 40)
+            .copy(sessionType = dev.vic41148.somn.core.domain.model.SessionType.COMMUTE)
+
+        val baseline = assessReadiness(mainNights, noDebt(), nowMillis = nowMillis())!!
+        val withShortRest = assessReadiness(mainNights + lowNap + lowCommute, noDebt(), nowMillis = nowMillis())!!
+
+        assertThat(withShortRest.nightsUsed).isEqualTo(baseline.nightsUsed)
+        assertThat(withShortRest.score).isEqualTo(baseline.score)
+        assertThat(withShortRest.zone).isEqualTo(baseline.zone)
+    }
+
+    @Test
+    fun `diary night counts toward nightsUsed without score contributor or 45 cap`() {
+        val today = LocalDate.now()
+        val diary = sessionOn(today, score = 30, durationMinutes = 420)
+            .copy(sessionType = dev.vic41148.somn.core.domain.model.SessionType.DIARY)
+
+        val result = assessReadiness(listOf(diary), noDebt(), nowMillis = nowMillis())!!
+        assertThat(result.nightsUsed).isEqualTo(1)
+        val lastNight = result.contributors.first { it.label == "Last night" }
+        assertThat(lastNight.hasData).isFalse()
+        assertThat(lastNight.detail).doesNotContain("Score")
+        // Debt score is 100 (zero debt); Diary synthetic score 30 must not cap readiness at 59.
+        assertThat(result.score).isEqualTo(100)
     }
 
     @Test
@@ -239,5 +274,148 @@ class ReadinessUseCaseTest {
         val contributor = result.contributors.first { it.label == "Yesterday's activity" }
         assertThat(contributor.score).isEqualTo(50)
         assertThat(contributor.detail).contains("steps")
+    }
+
+    @Test
+    fun `111-min flat night with score 63 is capped to REST`() {
+        val today = LocalDate.now()
+        val yesterdayNight = sessionOn(today.minusDays(1), hour = 2, score = 63, durationMinutes = 111)
+        val debt = noDebt().copy(totalDebtMinutes = 310, level = DebtLevel.SEVERE, trend = DebtTrend.INSUFFICIENT_DATA)
+        val result = assessReadiness(
+            sessions = listOf(yesterdayNight),
+            debt = debt,
+            nowMillis = nowMillis(),
+            targetSleepMinutes = 480
+        )!!
+        assertThat(result.score).isEqualTo(33)
+        assertThat(result.zone).isEqualTo(ReadinessZone.REST)
+        assertThat(result.capReason).isEqualTo(ReadinessCapReason.VERY_SHORT_SLEEP)
+    }
+
+    @Test
+    fun `220-min short night is capped to STEADY even with zero debt and high score`() {
+        val today = LocalDate.now()
+        val shortNight = sessionOn(today, hour = 2, score = 75, durationMinutes = 220)
+        val result = assessReadiness(
+            sessions = listOf(shortNight),
+            debt = noDebt(),
+            nowMillis = nowMillis(),
+            targetSleepMinutes = 480
+        )!!
+        assertThat(result.score).isEqualTo(59)
+        assertThat(result.zone).isEqualTo(ReadinessZone.STEADY)
+        assertThat(result.capReason).isEqualTo(ReadinessCapReason.SHORT_SLEEP)
+    }
+
+    @Test
+    fun `stale last night beyond 36 hours returns null`() {
+        val zone = ZoneId.of("UTC")
+        val now = LocalDateTime.of(2026, 3, 10, 12, 0).atZone(zone).toInstant().toEpochMilli()
+        fun endedHoursAgo(hoursAgo: Long) = SleepSession(
+            startTimeMillis = now - (hoursAgo + 7) * 3_600_000L,
+            endTimeMillis = now - hoursAgo * 3_600_000L,
+            sleepDurationMinutes = 111,
+            sleepScore = 63,
+            isCompleted = true,
+            timezoneId = "UTC"
+        )
+
+        assertThat(assessReadiness(listOf(endedHoursAgo(35)), noDebt(), nowMillis = now, zone = zone)).isNotNull()
+        assertThat(assessReadiness(listOf(endedHoursAgo(37)), noDebt(), nowMillis = now, zone = zone)).isNull()
+        assertThat(assessReadiness(listOf(endedHoursAgo(5 * 24)), noDebt(), nowMillis = now, zone = zone)).isNull()
+        assertThat(assessReadiness(listOf(endedHoursAgo(13 * 24)), noDebt(), nowMillis = now, zone = zone)).isNull()
+    }
+
+    @Test
+    fun `diary night with null debt returns null instead of zero rest`() {
+        val today = LocalDate.now()
+        val diary = sessionOn(today, score = 70, durationMinutes = 420)
+            .copy(sessionType = SessionType.DIARY)
+        assertThat(assessReadiness(listOf(diary), debt = null, nowMillis = nowMillis())).isNull()
+    }
+
+    @Test
+    fun `shift nights are excluded from bedtime consistency stdev`() {
+        val today = LocalDate.now()
+        val shifts = listOf(9, 23, 14, 1).mapIndexed { i, h ->
+            sessionOn(today.minusDays(i.toLong()), hour = h, score = 80, durationMinutes = 450)
+                .copy(sessionType = SessionType.SHIFT)
+        }
+        val result = assessReadiness(shifts, noDebt(), nowMillis = nowMillis())!!
+        val consistency = result.contributors.first { it.label == "Consistency" }
+        assertThat(consistency.hasData).isFalse()
+        assertThat(consistency.detail).contains("shift")
+    }
+
+    @Test
+    fun `cross timezone bedtimes at same local hour score full consistency`() {
+        val ny = ZoneId.of("America/New_York")
+        val london = ZoneId.of("Europe/London")
+        val now = LocalDateTime.of(2026, 1, 10, 12, 0).atZone(london).toInstant().toEpochMilli()
+        val s1 = SleepSession(
+            startTimeMillis = LocalDateTime.of(2026, 1, 7, 23, 0).atZone(ny).toInstant().toEpochMilli(),
+            endTimeMillis = LocalDateTime.of(2026, 1, 8, 7, 0).atZone(ny).toInstant().toEpochMilli(),
+            sleepDurationMinutes = 480, sleepScore = 80, isCompleted = true, timezoneId = ny.id
+        )
+        val s2 = SleepSession(
+            startTimeMillis = LocalDateTime.of(2026, 1, 8, 23, 0).atZone(london).toInstant().toEpochMilli(),
+            endTimeMillis = LocalDateTime.of(2026, 1, 9, 7, 0).atZone(london).toInstant().toEpochMilli(),
+            sleepDurationMinutes = 480, sleepScore = 80, isCompleted = true, timezoneId = london.id
+        )
+        val s3 = SleepSession(
+            startTimeMillis = LocalDateTime.of(2026, 1, 9, 23, 0).atZone(london).toInstant().toEpochMilli(),
+            endTimeMillis = LocalDateTime.of(2026, 1, 10, 7, 0).atZone(london).toInstant().toEpochMilli(),
+            sleepDurationMinutes = 480, sleepScore = 80, isCompleted = true, timezoneId = london.id
+        )
+        val result = assessReadiness(listOf(s1, s2, s3), noDebt(), nowMillis = now, zone = london)!!
+        val consistency = result.contributors.first { it.label == "Consistency" }
+        assertThat(consistency.hasData).isTrue()
+        assertThat(consistency.score).isEqualTo(100)
+    }
+
+    @Test
+    fun `split nights on same wake day keep the longest session`() {
+        val zone = ZoneId.of("UTC")
+        val now = LocalDateTime.of(2026, 1, 10, 12, 0).atZone(zone).toInstant().toEpochMilli()
+        val main = SleepSession(
+            id = 1,
+            startTimeMillis = LocalDateTime.of(2026, 1, 9, 23, 0).atZone(zone).toInstant().toEpochMilli(),
+            endTimeMillis = LocalDateTime.of(2026, 1, 10, 5, 0).atZone(zone).toInstant().toEpochMilli(),
+            sleepDurationMinutes = 360, sleepScore = 82, isCompleted = true, timezoneId = "UTC"
+        )
+        val fragment = SleepSession(
+            id = 2,
+            startTimeMillis = LocalDateTime.of(2026, 1, 10, 6, 0).atZone(zone).toInstant().toEpochMilli(),
+            endTimeMillis = LocalDateTime.of(2026, 1, 10, 7, 0).atZone(zone).toInstant().toEpochMilli(),
+            sleepDurationMinutes = 60, sleepScore = 40, isCompleted = true, timezoneId = "UTC"
+        )
+        val result = assessReadiness(listOf(main, fragment), noDebt(), nowMillis = now, zone = zone)!!
+        assertThat(result.nightsUsed).isEqualTo(1)
+        assertThat(result.capReason).isNull()
+        assertThat(result.contributors.first { it.label == "Last night" }.score).isEqualTo(82)
+    }
+
+    @Test
+    fun `showScores false omits score text from last night detail`() {
+        val today = LocalDate.now()
+        val night = sessionOn(today, hour = 2, score = 84, durationMinutes = 450)
+        val en = assessReadiness(listOf(night), noDebt(), nowMillis = nowMillis(), showScores = false)!!
+        val ru = assessReadiness(
+            listOf(night), noDebt(), nowMillis = nowMillis(),
+            locale = Locale("ru"), showScores = false
+        )!!
+        assertThat(en.contributors.first { it.label == "Last night" }.detail).doesNotContain("Score")
+        assertThat(ru.contributors.first { it.label == "Прошлая ночь" }.detail).doesNotContain("Оценка")
+    }
+
+    @Test
+    fun `russian insufficient data trend does not say stable`() {
+        val today = LocalDate.now()
+        val night = sessionOn(today, hour = 2, score = 80, durationMinutes = 420)
+        val debt = noDebt().copy(totalDebtMinutes = 60, trend = DebtTrend.INSUFFICIENT_DATA)
+        val ru = assessReadiness(listOf(night), debt, nowMillis = nowMillis(), locale = Locale("ru"))!!
+        val debtDetail = ru.contributors.first { it.label == "Дефицит сна" }.detail
+        assertThat(debtDetail).contains("Недостаточно данных")
+        assertThat(debtDetail).doesNotContain("Без изменений")
     }
 }

@@ -325,6 +325,177 @@ class HonestNumbersTest {
     }
 
     @Test
+    fun sessionDisplayMetrics_honorsPhonePlacementAndTrackingMode() {
+        val start = 1_767_841_200_000L
+        val session = sessionDaysAgo(id = 42L, daysAgo = 1, efficiency = 90f, deep = 20f, light = 60f, rem = 20f)
+        // IQR = 0.0015f, p75 = 0.0030f: flat under MATTRESS (1.0x), valid under UNDER_PILLOW (0.55x).
+        val epochs = (0 until 20).map { i ->
+            SleepEpoch(
+                sessionId = 42L,
+                timestampMillis = start + i * 30_000L,
+                stage = SleepStage.LIGHT,
+                movementMagnitude = if (i % 2 == 0) 0.0015f else 0.0030f,
+                movementVariability = if (i % 2 == 0) 0.0010f else 0.0020f
+            )
+        }
+
+        val mattress = sessionDisplayMetrics(
+            session = session,
+            epochs = epochs,
+            mode = dev.vic41148.somn.core.domain.model.TrackingMode.ACCELEROMETER,
+            placement = dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS
+        )
+        assertThat(mattress.stagesNotEstimated).isTrue()
+        assertThat(mattress.efficiencyNotEstimated).isTrue()
+        assertThat(mattress.efficiencyText).isEqualTo("—")
+
+        val underPillow = sessionDisplayMetrics(
+            session = session,
+            epochs = epochs,
+            mode = dev.vic41148.somn.core.domain.model.TrackingMode.ACCELEROMETER,
+            placement = dev.vic41148.somn.core.domain.model.PhonePlacement.UNDER_PILLOW
+        )
+        assertThat(underPillow.stagesNotEstimated).isFalse()
+        assertThat(underPillow.efficiencyNotEstimated).isFalse()
+        assertThat(underPillow.efficiencyText).isEqualTo("90%")
+
+        val sonar = sessionDisplayMetrics(
+            session = session,
+            epochs = epochs,
+            mode = dev.vic41148.somn.core.domain.model.TrackingMode.SONAR,
+            placement = dev.vic41148.somn.core.domain.model.PhonePlacement.UNDER_PILLOW
+        )
+        assertThat(sonar.stagesNotEstimated).isTrue()
+        assertThat(sonar.efficiencyNotEstimated).isTrue()
+    }
+
+    @Test
+    fun dec28FlatNight_staysWithoutStagesAndDurationNeverExceedsTimeInBed() {
+        // 788 epochs spanning 394 minutes: flat resting floor with 8 brief spikes (> 3x rest).
+        val start = 1_766_913_420_000L
+        val end = start + 394 * 60_000L
+        val spikeIndices = setOf(100, 180, 260, 340, 420, 500, 580, 660)
+        val epochs = (0 until 788).map { i ->
+            val mag = if (i in spikeIndices) 0.0020f else 0.0005f + (i % 3) * 0.0001f
+            SleepEpoch(
+                sessionId = 28L,
+                timestampMillis = start + i * EPOCH_DURATION_MS,
+                stage = SleepStage.LIGHT,
+                movementMagnitude = mag,
+                movementVariability = if (i in spikeIndices) 0.0010f else 0.0001f
+            )
+        }
+
+        val finalized = AdaptiveStageClassifier().finalizeTrackedEpochs(epochs)
+        assertThat(finalized.lowMovementSignal).isTrue()
+        assertThat(finalized.epochs.none {
+            it.stage == SleepStage.DEEP || it.stage == SleepStage.LIGHT || it.stage == SleepStage.REM
+        }).isTrue()
+
+        val durationMin = timestampDerivedSleepDurationMinutes(finalized.epochs, start, end)
+        assertThat(durationMin).isAtMost(394)
+    }
+
+    @Test
+    fun session2UnestimatedOnset_showsDashAndExportsBlankOrNotEstimatedWhileManualAndDiaryKeepOnset() {
+        val start = 1_798_789_207_000L
+        val flat = SleepSession(
+            id = 2L,
+            startTimeMillis = start,
+            endTimeMillis = start + 439 * 60_000L,
+            sleepDurationMinutes = 436,
+            timeInBedMinutes = 439,
+            sleepEfficiency = 99.3f,
+            sleepOnsetMinutes = 0,
+            sleepScore = 62,
+            wakeEvents = 8,
+            isCompleted = true,
+            timezoneId = "UTC",
+            sessionType = SessionType.MAIN_SLEEP
+        )
+        val manual = flat.copy(id = 10L, sleepOnsetMinutes = 12, sleepScore = 80, sleepEfficiency = 90f)
+        val diary = flat.copy(
+            id = 11L,
+            sessionType = SessionType.DIARY,
+            sleepOnsetMinutes = 15,
+            sleepScore = 76,
+            sleepEfficiency = 85f
+        )
+        val flatEpochs = epochList(count = 887, stage = SleepStage.UNKNOWN, magnitude = 0.0005f, sessionId = 2L)
+
+        val flatMetrics = sessionDisplayMetrics(flat, flatEpochs)
+        assertThat(flatMetrics.onsetNotEstimated).isTrue()
+        assertThat(sessionDisplayMetrics(manual, emptyList()).onsetNotEstimated).isFalse()
+        assertThat(sessionDisplayMetrics(diary, emptyList()).onsetNotEstimated).isFalse()
+
+        val packet = ExportClinicianPacketUseCase().build(
+            sessions = listOf(flat, manual, diary),
+            epochsBySessionId = mapOf(2L to flatEpochs),
+            audioBySessionId = emptyMap(),
+            zone = zone
+        )
+        val sessionRows = packet.sessionsCsv.lines().filter { it.isNotBlank() }.drop(1)
+            .associateBy { it.substringBefore(",").toLong() }
+        // Column 11 is sleep_onset_minutes.
+        assertThat(sessionRows[2L]!!.split(",")[11]).isEmpty()
+        assertThat(sessionRows[10L]!!.split(",")[11]).isEqualTo("12")
+        assertThat(sessionRows[11L]!!.split(",")[11]).isEqualTo("15")
+
+        val json = JSONArray(ExportJsonUseCase()(listOf(flat, manual, diary), sessionIdsWithEpochs = setOf(2L)))
+        assertThat(json.getJSONObject(0).getString("sleepOnsetMinutes")).isEqualTo("Not estimated")
+        assertThat(json.getJSONObject(1).getInt("sleepOnsetMinutes")).isEqualTo(12)
+        assertThat(json.getJSONObject(2).getInt("sleepOnsetMinutes")).isEqualTo(15)
+    }
+
+    @Test
+    fun unestimatedTrackedNightWithZeroWakeEvents_neverShowsOrExportsScoreOf100() {
+        val start = 1_798_789_207_000L
+        val flatZeroWakes = SleepSession(
+            id = 99L,
+            startTimeMillis = start,
+            endTimeMillis = start + 480 * 60_000L,
+            sleepDurationMinutes = 480,
+            timeInBedMinutes = 480,
+            sleepEfficiency = 100f,
+            sleepOnsetMinutes = 0,
+            sleepScore = 100, // legacy inflated score if computed without stages
+            wakeEvents = 0,
+            isCompleted = true,
+            timezoneId = "UTC",
+            sessionType = SessionType.MAIN_SLEEP
+        )
+        val manualZeroWakes = flatZeroWakes.copy(id = 100L, sleepScore = 95, sleepOnsetMinutes = 10)
+        val flatEpochs = flatUnknownEpochs(sessionId = 99L)
+
+        assertThat(shouldComputeOvernightScore(flatZeroWakes, flatEpochs)).isFalse()
+        assertThat(shouldComputeOvernightScore(manualZeroWakes, emptyList())).isTrue()
+
+        val csvRows = ExportCsvUseCase()(listOf(flatZeroWakes, manualZeroWakes), sessionIdsWithEpochs = setOf(99L))
+            .lines().filter { it.isNotBlank() }.drop(1)
+        assertThat(csvRows[0].split(",")[10]).isEmpty()
+        assertThat(csvRows[1].split(",")[10]).isEqualTo("95")
+
+        val json = JSONArray(ExportJsonUseCase()(listOf(flatZeroWakes, manualZeroWakes), sessionIdsWithEpochs = setOf(99L)))
+        assertThat(json.getJSONObject(0).getString("sleepScore")).isEqualTo("Not estimated")
+        assertThat(json.getJSONObject(1).getInt("sleepScore")).isEqualTo(95)
+
+        val packet = ExportClinicianPacketUseCase().build(
+            sessions = listOf(flatZeroWakes, manualZeroWakes),
+            epochsBySessionId = mapOf(99L to flatEpochs),
+            audioBySessionId = emptyMap(),
+            zone = zone
+        )
+        val sRows = packet.sessionsCsv.lines().filter { it.isNotBlank() }.drop(1)
+            .associateBy { it.substringBefore(",").toLong() }
+        val qRows = packet.qualityCsv.lines().filter { it.isNotBlank() }.drop(1)
+            .associateBy { it.substringBefore(",").toLong() }
+        assertThat(sRows[99L]!!.split(",")[8]).isEmpty()
+        assertThat(qRows[99L]!!.split(",")[4]).isEmpty()
+        assertThat(sRows[100L]!!.split(",")[8]).isEqualTo("95")
+        assertThat(qRows[100L]!!.split(",")[4]).isEqualTo("95")
+    }
+
+    @Test
     fun manualSession_withoutStages_isNotPenalizedForZeroDeepSleep() {
         val start = 1_767_841_200_000L
         val end = start + 8 * 3_600_000L

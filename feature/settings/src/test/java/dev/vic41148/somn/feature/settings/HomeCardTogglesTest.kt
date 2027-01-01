@@ -118,6 +118,7 @@ class HomeCardTogglesTest {
     @Test
     fun `home card visibility preferences default to true and toggle independently`() {
         runBlocking {
+            assertThat(preferences.showHomeThisWeek.first()).isTrue()
             assertThat(preferences.showHomeWeeklyRhythm.first()).isTrue()
             assertThat(preferences.showHomeSleepDebt.first()).isTrue()
             assertThat(preferences.showHomeWindDown.first()).isTrue()
@@ -125,6 +126,7 @@ class HomeCardTogglesTest {
             assertThat(preferences.showHomeDiary.first()).isTrue()
         }
 
+        viewModel.updateShowHomeThisWeek(false)
         viewModel.updateShowHomeWeeklyRhythm(false)
         viewModel.updateShowHomeSleepDebt(false)
         viewModel.updateShowHomeWindDown(false)
@@ -132,7 +134,8 @@ class HomeCardTogglesTest {
         viewModel.updateShowHomeDiary(false)
         assertThat(
             pumpUntil(5_000) {
-                !viewModel.settings.value.showHomeWeeklyRhythm &&
+                !viewModel.settings.value.showHomeThisWeek &&
+                    !viewModel.settings.value.showHomeWeeklyRhythm &&
                     !viewModel.settings.value.showHomeSleepDebt &&
                     !viewModel.settings.value.showHomeWindDown &&
                     !viewModel.settings.value.showHomeSmartAlarm &&
@@ -141,6 +144,7 @@ class HomeCardTogglesTest {
         ).isTrue()
 
         runBlocking {
+            assertThat(preferences.showHomeThisWeek.first()).isFalse()
             assertThat(preferences.showHomeWeeklyRhythm.first()).isFalse()
             assertThat(preferences.showHomeSleepDebt.first()).isFalse()
             assertThat(preferences.showHomeWindDown.first()).isFalse()
@@ -152,6 +156,7 @@ class HomeCardTogglesTest {
         assertThat(pumpUntil(5_000) { viewModel.settings.value.showHomeSleepDebt }).isTrue()
 
         assertThat(viewModel.settings.value.showHomeSleepDebt).isTrue()
+        assertThat(viewModel.settings.value.showHomeThisWeek).isFalse()
         assertThat(viewModel.settings.value.showHomeWeeklyRhythm).isFalse()
         assertThat(viewModel.settings.value.showHomeWindDown).isFalse()
         assertThat(viewModel.settings.value.showHomeSmartAlarm).isFalse()
@@ -174,6 +179,26 @@ class HomeCardTogglesTest {
         assertThat(pumpUntil(5_000) { !viewModel.settings.value.allowSleepDetailScreenshots }).isTrue()
         runBlocking {
             assertThat(preferences.allowSleepDetailScreenshots.first()).isFalse()
+        }
+    }
+
+    @Test
+    fun `save audio clips preference defaults to false and toggles through settings`() {
+        runBlocking {
+            assertThat(preferences.saveAudioClips.first()).isFalse()
+        }
+        assertThat(viewModel.settings.value.saveAudioClips).isFalse()
+
+        viewModel.updateSaveAudioClips(true)
+        assertThat(pumpUntil(5_000) { viewModel.settings.value.saveAudioClips }).isTrue()
+        runBlocking {
+            assertThat(preferences.saveAudioClips.first()).isTrue()
+        }
+
+        viewModel.updateSaveAudioClips(false)
+        assertThat(pumpUntil(5_000) { !viewModel.settings.value.saveAudioClips }).isTrue()
+        runBlocking {
+            assertThat(preferences.saveAudioClips.first()).isFalse()
         }
     }
 

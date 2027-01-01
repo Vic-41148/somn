@@ -104,6 +104,7 @@ fun HistoryScreen(
     val rangedSessions by viewModel.rangedSessions.collectAsState()
     val summary by viewModel.summary.collectAsState()
     val rangeDays by viewModel.rangeDays.collectAsState()
+    val targetSleepMinutes by viewModel.targetSleepMinutes.collectAsState()
     /** 3.7: drift-aware consistency label on the raster chart. */
     val freeRunningSchedule by viewModel.freeRunningSchedule.collectAsState()
     val alertnessCheckIns by viewModel.alertnessCheckIns.collectAsState()
@@ -230,7 +231,8 @@ fun HistoryScreen(
                         rangeLabel = rangeLabel(rangeDays, context.resources) +
                             selectedTypeFilter?.let { " · " + stringResource(sessionTypeLabelRes(it)) }.orEmpty(),
                         onRingClick = onNavigateToTrends,
-                        showScores = showStreaksScores
+                        showScores = showStreaksScores,
+                        targetSleepMinutes = targetSleepMinutes
                     )
                 }
             }
@@ -300,15 +302,17 @@ fun HistoryScreen(
                     }
                 }
 
-                item {
-                    // Score tier colors, the same ramp each row's score digit renders,
-                    // spelled out once so the list reads as one system.
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        ScoreTier.entries.forEach { tier ->
-                            ColorLegendItem(color = scoreColor(tier.minScore), label = tier.localizedLabel())
+                if (showStreaksScores) {
+                    item {
+                        // Score tier colors, the same ramp each row's score digit renders,
+                        // spelled out once so the list reads as one system.
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            ScoreTier.entries.forEach { tier ->
+                                ColorLegendItem(color = scoreColor(tier.minScore), label = tier.localizedLabel())
+                            }
                         }
                     }
                 }
@@ -437,6 +441,7 @@ private fun SummaryCard(
     rangeLabel: String,
     onRingClick: () -> Unit,
     showScores: Boolean = true,
+    targetSleepMinutes: Int = 480,
     modifier: Modifier = Modifier
 ) {
     SleepCard(title = rangeLabel, modifier = modifier) {
@@ -449,9 +454,13 @@ private fun SummaryCard(
             if (showScores) {
             StatRing(
                 label = stringResource(R.string.score),
-                value = "${summary.avgScore}",
-                fraction = summary.avgScore / 100f,
-                color = scoreColor(summary.avgScore),
+                value = if (summary.hasScoredSessions) "${summary.avgScore}" else "—",
+                fraction = if (summary.hasScoredSessions) summary.avgScore / 100f else 0f,
+                color = if (summary.hasScoredSessions) {
+                    scoreColor(summary.avgScore)
+                } else {
+                    MaterialTheme.colorScheme.tertiary
+                },
                 size = 72.dp,
                 strokeWidth = 8.dp,
                 onClick = onRingClick
@@ -460,7 +469,8 @@ private fun SummaryCard(
             StatRing(
                 label = stringResource(R.string.sleep),
                 value = formatDurationShort(summary.avgDurationMinutes),
-                fraction = (summary.avgDurationMinutes / 480f).coerceIn(0f, 1f),
+                fraction = (summary.avgDurationMinutes /
+                    targetSleepMinutes.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f),
                 color = MaterialTheme.colorScheme.primary,
                 size = 72.dp,
                 strokeWidth = 8.dp,
@@ -485,9 +495,16 @@ private fun SummaryCard(
             SummaryMiniStat(value = "${summary.nights}", label = nightsWordLabel(summary.nights))
             if (showScores) {
                 SummaryMiniStat(value = "${summary.streakNights}", label = stringResource(R.string.night_streak))
-                SummaryMiniStat(value = "${summary.bestScore}", label = stringResource(R.string.best_score))
                 SummaryMiniStat(
-                    value = (if (summary.scoreDelta >= 0) "+" else "") + "${summary.scoreDelta}",
+                    value = if (summary.hasScoredSessions) "${summary.bestScore}" else "—",
+                    label = stringResource(R.string.best_score)
+                )
+                SummaryMiniStat(
+                    value = if (summary.hasScoredSessions) {
+                        (if (summary.scoreDelta >= 0) "+" else "") + "${summary.scoreDelta}"
+                    } else {
+                        "—"
+                    },
                     label = stringResource(R.string.trend)
                 )
             }
@@ -582,11 +599,13 @@ private fun SessionRow(
 
             Column(horizontalAlignment = Alignment.End) {
                 if (showScores) {
+                    val hasOvernightScore = session.sessionType.isOvernightScored() && session.sleepScore > 0
                     Text(
-                        text = "${session.sleepScore}",
+                        text = if (hasOvernightScore) "${session.sleepScore}" else "—",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
-                        color = scoreColor(session.sleepScore)
+                        color = if (hasOvernightScore) scoreColor(session.sleepScore)
+                        else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 if (session.moodRating > 0) {

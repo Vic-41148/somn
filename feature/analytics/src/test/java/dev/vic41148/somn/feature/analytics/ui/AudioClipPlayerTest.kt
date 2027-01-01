@@ -214,4 +214,87 @@ class AudioClipPlayerTest {
         assertThat(player.state).isNotInstanceOf(ClipPlayback.Active::class.java)
         assertThat(clipTemp.exists()).isFalse()
     }
+
+    @Test
+    fun completionKeepsClipDockedPausedForReplayUntilStopped() {
+        val clipTemp = File(tempDir, "play_complete.wav").also { writeWav(it) }
+        org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(
+            org.robolectric.shadows.util.DataSource.toDataSource(clipTemp.absolutePath),
+            org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(500, 0)
+        )
+        val player = AudioClipPlayer(scope) { clipTemp }
+        val event = AudioEvent(
+            id = 11L, sessionId = 1L, timestampMillis = 100L, durationSeconds = 1,
+            type = AudioEventType.SNORE, intensityDecibels = 50, clipPath = "clip11"
+        )
+        player.queue = listOf(event)
+        player.play(event)
+
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            if (player.state is ClipPlayback.Active) break
+            java.util.concurrent.locks.LockSupport.parkNanos(20_000_000L)
+        }
+        assertThat(player.state).isInstanceOf(ClipPlayback.Active::class.java)
+
+        val mediaPlayer = player.javaClass.getDeclaredField("mediaPlayer").apply { isAccessible = true }
+            .get(player) as android.media.MediaPlayer
+        val shadowPlayer = Shadows.shadowOf(mediaPlayer)
+        shadowPlayer.onCompletionListener?.onCompletion(mediaPlayer)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        val afterComplete = player.state as ClipPlayback.Active
+        assertThat(afterComplete.eventId).isEqualTo(11L)
+        assertThat(afterComplete.paused).isTrue()
+        assertThat(afterComplete.positionMs).isEqualTo(0)
+        assertThat(clipTemp.exists()).isTrue()
+
+        player.stop()
+        assertThat(player.state).isEqualTo(ClipPlayback.Idle)
+        assertThat(clipTemp.exists()).isFalse()
+        player.release()
+    }
+
+    @Test
+    fun seekToPreventsRefreshSnapBackUntilSeekCompletesAndClampsPosition() {
+        val clip = File(tempDir, "play_seek.wav").also { writeWav(it) }
+        org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(
+            org.robolectric.shadows.util.DataSource.toDataSource(clip.absolutePath),
+            org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(1000, 0)
+        )
+        val player = AudioClipPlayer(scope) { clip }
+        val event = AudioEvent(
+            id = 12L, sessionId = 1L, timestampMillis = 100L, durationSeconds = 1,
+            type = AudioEventType.COUGH, intensityDecibels = 55, clipPath = "clip12"
+        )
+        player.queue = listOf(event)
+        player.play(event)
+
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            if (player.state is ClipPlayback.Active) break
+            java.util.concurrent.locks.LockSupport.parkNanos(20_000_000L)
+        }
+        val mediaPlayer = player.javaClass.getDeclaredField("mediaPlayer").apply { isAccessible = true }
+            .get(player) as android.media.MediaPlayer
+        val shadowPlayer = Shadows.shadowOf(mediaPlayer)
+        // Simulate stale pre-seek currentPosition before the async seek finishes.
+        val seekListenerField = player.javaClass.getDeclaredField("seeking").apply { isAccessible = true }
+        player.seekTo(750)
+        assertThat((player.state as ClipPlayback.Active).positionMs).isEqualTo(750)
+        // Force seeking=true in case Robolectric shadow completes seekTo synchronously.
+        seekListenerField.setBoolean(player, true)
+        shadowPlayer.setCurrentPosition(100)
+        player.refresh()
+        assertThat((player.state as ClipPlayback.Active).positionMs).isEqualTo(750)
+
+        // Once seek completes, refresh resumes and clamps overshoot to durationMs.
+        seekListenerField.setBoolean(player, false)
+        shadowPlayer.setCurrentPosition(1500)
+        player.refresh()
+        assertThat((player.state as ClipPlayback.Active).positionMs).isEqualTo(1000)
+        player.release()
+    }
 }

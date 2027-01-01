@@ -123,6 +123,7 @@ open class SomnPreferencesRepository @Inject constructor(
         /** R1: Morning Ready verdict + Today outlook cards on Home, on by default. */
         val SHOW_READINESS_CARD = booleanPreferencesKey("show_readiness_card")
         /** Toggleable Home cards (#210), all enabled by default. */
+        val SHOW_HOME_THIS_WEEK = booleanPreferencesKey("show_home_this_week")
         val SHOW_HOME_WEEKLY_RHYTHM = booleanPreferencesKey("show_home_weekly_rhythm")
         val SHOW_HOME_SLEEP_DEBT = booleanPreferencesKey("show_home_sleep_debt")
         val SHOW_HOME_WIND_DOWN = booleanPreferencesKey("show_home_wind_down")
@@ -193,6 +194,8 @@ open class SomnPreferencesRepository @Inject constructor(
         val PHONE_PLACEMENT = stringPreferencesKey("phone_placement")
         /** 3.5 (#41): user mic sensitivity offset in dB (-12..+12, UI slider -6..+6). */
         val MIC_SENSITIVITY_OFFSET_DB = floatPreferencesKey("mic_sensitivity_offset_db")
+        /** Master opt-in for any WAV clip saving (default off; all event types metadata only). */
+        val SAVE_AUDIO_CLIPS = booleanPreferencesKey("save_audio_clips")
         /** 4.3 (S5): opt-in WAV clip saving for TALK/ANOMALY events (default off; metadata only). */
         val RECORD_TALK_ANOMALY_CLIPS = booleanPreferencesKey("record_talk_anomaly_clips")
         /** 4.14 (#211 Phase 2): optional 1-5 subjective alertness check-ins (`ts:rating;...`). */
@@ -412,6 +415,14 @@ open class SomnPreferencesRepository @Inject constructor(
         context.dataStore.edit { it[PreferencesKeys.SHOW_READINESS_CARD] = enabled }
     }
 
+    /** Home "This Week" rings card visibility, on by default. */
+    val showHomeThisWeek: Flow<Boolean> =
+        observeBoolPreference(PreferencesKeys.SHOW_HOME_THIS_WEEK)
+
+    suspend fun updateShowHomeThisWeek(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.SHOW_HOME_THIS_WEEK] = enabled }
+    }
+
     /** Home Weekly Rhythm card visibility, on by default (#210). */
     val showHomeWeeklyRhythm: Flow<Boolean> =
         observeBoolPreference(PreferencesKeys.SHOW_HOME_WEEKLY_RHYTHM)
@@ -492,6 +503,15 @@ open class SomnPreferencesRepository @Inject constructor(
     suspend fun updateMicSensitivityOffsetDb(offsetDb: Float) {
         val clamped = offsetDb.coerceIn(-12f, 12f)
         context.dataStore.edit { it[PreferencesKeys.MIC_SENSITIVITY_OFFSET_DB] = clamped }
+    }
+
+    /** Master opt-in for saving WAV clips of any event type (default false: metadata only). */
+    val saveAudioClips: Flow<Boolean> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { it[PreferencesKeys.SAVE_AUDIO_CLIPS] ?: false }
+
+    suspend fun updateSaveAudioClips(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.SAVE_AUDIO_CLIPS] = enabled }
     }
 
     /** 4.3 (S5): save WAV clips for TALK/ANOMALY events (default false: metadata only). */
