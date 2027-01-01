@@ -42,12 +42,12 @@ import java.time.LocalDate
 import javax.inject.Inject
 
 import dev.vic41148.somn.core.data.repository.BackupRepository
-import dev.vic41148.somn.core.data.backup.MAX_CSV_IMPORT_BYTES
+import dev.vic41148.somn.core.data.backup.BoundedInputStream
+import dev.vic41148.somn.core.data.backup.MAX_STREAMING_CSV_IMPORT_BYTES
 import dev.vic41148.somn.core.data.backup.NasClient
 import dev.vic41148.somn.core.data.backup.NasSyncWorker
 import dev.vic41148.somn.core.data.backup.NasTestResult
 import dev.vic41148.somn.core.data.backup.PortableCrypto
-import dev.vic41148.somn.core.data.backup.readBoundedText
 import dev.vic41148.somn.core.domain.model.NasConfig
 import dev.vic41148.somn.core.domain.model.NasProtocol
 import androidx.work.OneTimeWorkRequestBuilder
@@ -1360,11 +1360,11 @@ class SettingsViewModel @Inject constructor(
             _importStatus.value = "Importing..."
             try {
                 val summary = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    val csv = context.contentResolver.openInputStream(uri)
-                        ?.readBoundedText(MAX_CSV_IMPORT_BYTES, Charsets.UTF_8)
-                        ?: return@withContext "Import failed: couldn't read the selected file."
-
-                    val result = importSleepAsAndroid(csv)
+                    val result = context.contentResolver.openInputStream(uri)?.use { stream ->
+                        BoundedInputStream(stream, MAX_STREAMING_CSV_IMPORT_BYTES)
+                            .bufferedReader(Charsets.UTF_8)
+                            .use { reader -> importSleepAsAndroid(reader) }
+                    } ?: return@withContext "Import failed: couldn't read the selected file."
                     _importWarnings.value = result.warnings.map { warning ->
                         warning.localizedImportWarning(context)
                     }
