@@ -177,7 +177,7 @@ class SleepTrackingAlarmCoordinationTest {
         while (System.currentTimeMillis() < deadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             if (database.sleepSessionDao().getById(sessionId)?.isCompleted == true) break
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
 
         val completed = database.sleepSessionDao().getById(sessionId)!!
@@ -234,7 +234,7 @@ class SleepTrackingAlarmCoordinationTest {
         while (System.currentTimeMillis() < armDeadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             if (service.watchedNextAlarmTimeMillis != null) break
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
         assertThat(service.watchedNextAlarmTimeMillis).isNotNull()
 
@@ -244,7 +244,7 @@ class SleepTrackingAlarmCoordinationTest {
         while (System.currentTimeMillis() < clearDeadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             if (service.watchedNextAlarmTimeMillis == null) break
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
         assertThat(service.watchedNextAlarmTimeMillis).isNull()
 
@@ -258,7 +258,7 @@ class SleepTrackingAlarmCoordinationTest {
         while (System.currentTimeMillis() < finalizeDeadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             if (database.sleepSessionDao().getById(sessionId)?.isCompleted == true) break
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
         assertThat(database.sleepSessionDao().getById(sessionId)?.isCompleted).isTrue()
     }

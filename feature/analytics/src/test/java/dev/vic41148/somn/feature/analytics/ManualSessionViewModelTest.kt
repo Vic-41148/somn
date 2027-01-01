@@ -83,10 +83,10 @@ class ManualSessionViewModelTest {
         val end = start + 8 * 3_600_000L
 
         viewModel.save(start, end)
-        val deadline = System.currentTimeMillis() + 3_000L
-        while (!viewModel.saved.value && System.currentTimeMillis() < deadline) {
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3)
+        while (!viewModel.saved.value && System.nanoTime() < deadline) {
             testDispatcher.scheduler.advanceUntilIdle()
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -102,10 +102,10 @@ class ManualSessionViewModelTest {
         val end = start + 2 * 3_600_000L
 
         viewModel.save(start, end, sessionType = SessionType.NAP)
-        val deadline = System.currentTimeMillis() + 3_000L
-        while (!viewModel.saved.value && System.currentTimeMillis() < deadline) {
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3)
+        while (!viewModel.saved.value && System.nanoTime() < deadline) {
             testDispatcher.scheduler.advanceUntilIdle()
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
         testDispatcher.scheduler.advanceUntilIdle()
 

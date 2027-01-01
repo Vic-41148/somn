@@ -25,7 +25,7 @@ import javax.inject.Singleton
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "somn_prefs")
 
 @Singleton
-class SomnPreferencesRepository @Inject constructor(
+open class SomnPreferencesRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val encryptionUtils: dev.vic41148.somn.core.data.backup.EncryptionUtils
 ) {
@@ -768,7 +768,7 @@ class SomnPreferencesRepository @Inject constructor(
         .map { !it[PreferencesKeys.BACKUP_PASSPHRASE_ENCRYPTED].isNullOrBlank() }
 
     /** Encrypts [passphrase] via [EncryptionUtils] (Keystore-backed) before persisting. */
-    suspend fun updateBackupPassphrase(passphrase: String) {
+    open suspend fun updateBackupPassphrase(passphrase: String) {
         val encrypted = encryptionUtils.encryptBytes(passphrase.toByteArray(Charsets.UTF_8))
         context.dataStore.edit {
             it[PreferencesKeys.BACKUP_PASSPHRASE_ENCRYPTED] = android.util.Base64.encodeToString(

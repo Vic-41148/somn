@@ -283,7 +283,13 @@ class SleepTrackingService : Service() {
             _droppedBumpAudioEvents.value = 0
         }
 
-        internal fun resetStaticStateForTest() {
+        @androidx.annotation.VisibleForTesting
+        fun setTrackingStateForTest(state: TrackingState) {
+            _trackingState.value = state
+        }
+
+        @androidx.annotation.VisibleForTesting
+        fun resetStaticStateForTest() {
             _trackingState.value = TrackingState.IDLE
             _currentSessionId.value = null
             _finalEpoch.value = null

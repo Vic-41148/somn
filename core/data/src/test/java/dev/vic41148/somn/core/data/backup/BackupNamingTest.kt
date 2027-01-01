@@ -20,8 +20,21 @@ class BackupNamingTest {
         return if (encrypted) "$base.enc" else base
     }
 
+    private var originalTimeZone: java.util.TimeZone? = null
+
+    @org.junit.Before
+    fun pinUtc() {
+        originalTimeZone = java.util.TimeZone.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+    }
+
+    @org.junit.After
+    fun restoreTimeZone() {
+        originalTimeZone?.let { java.util.TimeZone.setDefault(it) }
+    }
+
     private fun instantAt(dateTime: LocalDateTime): Instant =
-        dateTime.atZone(ZoneId.systemDefault()).toInstant()
+        dateTime.atZone(java.time.ZoneOffset.UTC).toInstant()
 
     @Test
     fun localNameRoundTripsThroughTheParser() {

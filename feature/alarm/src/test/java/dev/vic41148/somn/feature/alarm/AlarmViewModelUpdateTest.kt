@@ -78,11 +78,11 @@ class AlarmViewModelUpdateTest {
             Alarm(id = storedId, hour = 0, minute = 25, label = "new", isEnabled = false)
         )
 
-        val deadline = System.currentTimeMillis() + 5_000
-        while (System.currentTimeMillis() < deadline) {
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
+        while (System.nanoTime() < deadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             if (scheduler.scheduled.isNotEmpty()) break
-            Thread.sleep(25)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
 
         runBlocking {

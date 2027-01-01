@@ -53,13 +53,13 @@ fun summarizeSessions(
     /** This month's already-forgiven gap dates, read from DataStore by the caller. */
     spentDates: Set<LocalDate> = emptySet(),
     /** Session IDs that have at least one recorded epoch row (distinguishes flat tracked vs manual/diary). */
-    sessionIdsWithEpochs: Set<Long> = emptySet()
+    sessionIdsWithEpochs: Set<Long> = emptySet(),
+    zone: ZoneId = ZoneId.systemDefault()
 ): ReportSummary? {
     val completed = sessions.filter {
         it.isCompleted && (excludeSinceMillis == null || it.startTimeMillis < excludeSinceMillis)
     }
     if (completed.isEmpty()) return null
-    val zone = ZoneId.systemDefault()
     fun dayOf(millis: Long) = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
     val frozenDays = if (excludeSinceMillis == null) emptySet()
     else generateSequence(dayOf(excludeSinceMillis)) { it.plusDays(1) }

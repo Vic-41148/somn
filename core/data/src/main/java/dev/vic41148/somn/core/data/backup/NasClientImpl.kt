@@ -28,9 +28,18 @@ import javax.net.ssl.SSLSocketFactory
 
 /** WebDAV NasClient implementation, the only transport [NasProtocol] currently offers. */
 @Singleton
-class NasClientImpl @Inject constructor(
-    private val preferencesRepository: SomnPreferencesRepository
+class NasClientImpl private constructor(
+    private val passwordProvider: suspend () -> String?
 ) : NasClient {
+
+    @Inject
+    constructor(preferencesRepository: SomnPreferencesRepository) : this(
+        passwordProvider = { preferencesRepository.getNasPassword() }
+    )
+
+    internal constructor(password: String? = null) : this(
+        passwordProvider = { password }
+    )
 
     companion object {
         private const val TAG = "NasClientImpl"
@@ -256,13 +265,9 @@ class NasClientImpl @Inject constructor(
 
     private suspend fun basicAuthHeader(config: NasConfig): String? {
         if (config.username.isBlank()) return null
-        val password = preferencesRepository.getNasPassword() ?: ""
+        val password = passwordProvider() ?: ""
         val credentialsBytes = "${config.username}:$password".toByteArray(Charsets.UTF_8)
-        val encoded = try {
-            android.util.Base64.encodeToString(credentialsBytes, android.util.Base64.NO_WRAP)
-        } catch (_: Throwable) {
-            java.util.Base64.getEncoder().encodeToString(credentialsBytes)
-        }
+        val encoded = java.util.Base64.getEncoder().encodeToString(credentialsBytes)
         return "Basic $encoded"
     }
 

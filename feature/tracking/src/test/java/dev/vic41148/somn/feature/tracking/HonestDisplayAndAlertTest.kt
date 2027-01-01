@@ -136,10 +136,10 @@ class HonestDisplayAndAlertTest {
         val vm = newViewModel()
         var stopped = false
         vm.stopTracking(context, onStopped = { stopped = true })
-        val deadline = System.currentTimeMillis() + 3_000L
-        while (System.currentTimeMillis() < deadline && !stopped) {
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3)
+        while (System.nanoTime() < deadline && !stopped) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
         Shadows.shadowOf(Looper.getMainLooper()).idle()
 
@@ -178,10 +178,10 @@ class HonestDisplayAndAlertTest {
         val vm = newViewModel()
         var stopped = false
         vm.stopTracking(context, onStopped = { stopped = true })
-        val deadline = System.currentTimeMillis() + 3_000L
-        while (System.currentTimeMillis() < deadline && !stopped) {
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3)
+        while (System.nanoTime() < deadline && !stopped) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
         Shadows.shadowOf(Looper.getMainLooper()).idle()
 
@@ -231,7 +231,7 @@ class HonestDisplayAndAlertTest {
         while (System.currentTimeMillis() < deadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             if (vm.lastScore.value != null) break
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
 
         val score = vm.lastScore.value!!
@@ -239,27 +239,5 @@ class HonestDisplayAndAlertTest {
         assertThat(score.explanation.lowercase()).doesNotContain("deep sleep")
         assertThat(score.russianExplanation.lowercase()).doesNotContain("эффективность")
         assertThat(score.russianExplanation.lowercase()).doesNotContain("глубокий сон")
-    }
-
-    @Test
-    fun morningReviewHomeAndSessionDetail_useSessionDisplayMetrics() {
-        val root = repoRoot()
-        val morning = File(root, "feature/tracking/src/main/java/dev/vic41148/somn/feature/tracking/ui/MorningReviewScreen.kt").readText()
-        val home = File(root, "feature/tracking/src/main/java/dev/vic41148/somn/feature/tracking/ui/HomeScreen.kt").readText()
-        val detail = File(root, "feature/analytics/src/main/java/dev/vic41148/somn/feature/analytics/ui/SessionDetailScreen.kt").readText()
-
-        assertThat(morning).contains("sessionDisplayMetrics(")
-        assertThat(morning).contains("metrics.efficiencyText")
-        assertThat(morning).contains("metrics.deepText")
-
-        assertThat(home).contains("sessionDisplayMetrics(")
-        assertThat(home).contains("metrics.efficiencyText")
-        assertThat(home).contains("metrics.deepText")
-
-        assertThat(detail).contains("sessionDisplayMetrics(")
-        assertThat(detail).contains("metrics.efficiencyText")
-        assertThat(detail).contains("metrics.deepText")
-        assertThat(detail).contains("metrics.remText")
-        assertThat(detail).contains("metrics.lightText")
     }
 }

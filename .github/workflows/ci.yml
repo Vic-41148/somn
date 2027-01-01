@@ -100,6 +100,9 @@ jobs:
       - name: Run unit tests
         run: ./gradlew testStandaloneDebugUnitTest testDebugUnitTest -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace
 
+      - name: Verify core coverage floors (Kover)
+        run: ./gradlew :core:domain:koverVerifyDebug :core:audio:koverVerifyStandaloneDebug :core:data:koverVerifyStandaloneDebug -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace
+
       # A transitive constraint (androidx.emoji2 -> foundation 1.9.0) once forced the app runtime
       # to a newer compose foundation than modules compiled against; FlowRow's changed signature
       # made the habits forms crash with NoSuchMethodError on-device. This task fails if any

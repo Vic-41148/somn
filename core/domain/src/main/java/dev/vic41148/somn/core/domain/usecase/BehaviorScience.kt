@@ -143,9 +143,9 @@ fun frequencyShift(label: String, recentDays: Int, pastDays: Int): ShiftFlag? {
 fun detectShifts(
     sessions: List<SleepSession>,
     habitLogs: List<HabitLog>,
-    nowMillis: Long = System.currentTimeMillis()
+    nowMillis: Long = System.currentTimeMillis(),
+    zone: ZoneId = ZoneId.systemDefault()
 ): List<ShiftFlag> {
-    val zone = ZoneId.systemDefault()
     val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
     val recentStart = today.minusDays(30)
     val pastStart = today.minusDays(60)

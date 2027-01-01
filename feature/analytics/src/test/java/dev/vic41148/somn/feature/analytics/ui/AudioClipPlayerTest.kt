@@ -47,7 +47,7 @@ class AudioClipPlayerTest {
     private fun drain() {
         repeat(6) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(25)
+            java.util.concurrent.locks.LockSupport.parkNanos(5_000_000L)
         }
         Shadows.shadowOf(Looper.getMainLooper()).idle()
     }
@@ -140,16 +140,16 @@ class AudioClipPlayerTest {
         player.queue = listOf(event)
         player.play(event)
 
-        val deadline = System.currentTimeMillis() + 5_000
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
         var active = false
-        while (System.currentTimeMillis() < deadline) {
+        while (System.nanoTime() < deadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             val current = player.state
             if (current is ClipPlayback.Active && current.eventId == 7L) {
                 active = true
                 break
             }
-            Thread.sleep(25)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
         assertThat(player.state).isInstanceOf(ClipPlayback.Active::class.java)
         val activeState = player.state as ClipPlayback.Active

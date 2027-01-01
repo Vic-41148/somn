@@ -27,13 +27,29 @@ class StoreZeroNetworkGuardTest {
     }
 
     @Test
-    fun storeSettingsOmitsNetworkSections() {
+    fun storeFlavorWiresOfflineNetworkChannelAndOmitsNetworkEntryPoints() {
+        val root = repoRoot()
+        val networkModule = File(
+            root,
+            "core/data/src/store/java/dev/vic41148/somn/core/data/di/NetworkChannelModule.kt"
+        ).readText()
+        assertTrue(networkModule.contains("fun provideNasClient(): NasClient = NoOpNasClient()"))
+        assertFalse(networkModule.contains("NasClientImpl"))
+
+        val networkPolicy = File(
+            root,
+            "core/data/src/store/java/dev/vic41148/somn/core/data/backup/ChannelNetworkPolicy.kt"
+        ).readText()
+        assertTrue(networkPolicy.contains("const val NETWORK_ENABLED: Boolean = false"))
+
         val storeSettings = File(
-            repoRoot(),
+            root,
             "feature/settings/src/store/java/dev/vic41148/somn/feature/settings/ui/SettingsScreen.kt"
         ).readText()
-        assertFalse(storeSettings.contains("NAS Sync (Self-Hosted)"))
-        assertFalse(storeSettings.contains("ML Audio Classification (YAMNet)"))
+        assertFalse(storeSettings.contains("NasSettingsDialog"))
+        assertFalse(storeSettings.contains("checkForUpdate"))
+        assertFalse(storeSettings.contains("performNasSync"))
+        assertFalse(storeSettings.contains("downloadYamnetModel"))
     }
 
     @Test
