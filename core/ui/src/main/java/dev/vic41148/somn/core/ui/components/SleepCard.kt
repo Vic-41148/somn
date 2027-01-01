@@ -88,15 +88,10 @@ fun SleepCard(
 fun MetricChip(
     label: String,
     value: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
 ) {
-    Card(
-        modifier = modifier.heightIn(min = 68.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer
-        ),
-        shape = MaterialTheme.shapes.small
-    ) {
+    val content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
         // fillMaxSize is the actual centering fix: without it this Column wraps its
         // content and sits start-aligned in the card, so CenterHorizontally below only
         // centers text inside a left-hugging box, the "off-center pills" bug.
@@ -125,6 +120,26 @@ fun MetricChip(
                 textAlign = TextAlign.Center
             )
         }
+    }
+    if (onClick != null) {
+        Card(
+            onClick = onClick,
+            modifier = modifier.heightIn(min = 68.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer
+            ),
+            shape = MaterialTheme.shapes.small,
+            content = content
+        )
+    } else {
+        Card(
+            modifier = modifier.heightIn(min = 68.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer
+            ),
+            shape = MaterialTheme.shapes.small,
+            content = content
+        )
     }
 }
 

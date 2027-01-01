@@ -20,6 +20,7 @@ import dev.vic41148.somn.core.domain.usecase.ExportCsvUseCase
 import dev.vic41148.somn.core.domain.usecase.ExportJsonUseCase
 import dev.vic41148.somn.core.domain.usecase.FilterDuplicateSessionsUseCase
 import dev.vic41148.somn.core.domain.usecase.ImportSleepAsAndroidUseCase
+import dev.vic41148.somn.core.domain.usecase.scoreIncludesEfficiencyAndStages
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -1361,7 +1362,7 @@ class SettingsViewModel @Inject constructor(
                             sleepScore = calculateScore.scoreForSession(
                                 session = session,
                                 profile = profile,
-                                efficiencyAndStagesEstimated = true,
+                                efficiencyAndStagesEstimated = scoreIncludesEfficiencyAndStages(session, emptyList()),
                                 cyclePhase = cyclePhase
                             )
                         )

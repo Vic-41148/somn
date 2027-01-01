@@ -53,6 +53,9 @@
     <string name="tracking_home_tomorrow">Tomorrow</string>
     <string name="tracking_home_last_night">Last Night</string>
     <string name="tracking_home_sleep_duration">sleep duration</string>
+    <string name="tracking_home_went_to_bed">Went to bed</string>
+    <string name="tracking_home_woke_up">Woke up</string>
+    <string name="tracking_home_sounds">Sounds</string>
     <string name="tracking_home_wakes">Wakes</string>
     <string name="tracking_home_empty_hint">Tap the moon to start tracking your first night of sleep.</string>
     <string name="tracking_home_this_week">This Week</string>

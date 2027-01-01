@@ -323,4 +323,56 @@ class HonestNumbersTest {
         assertThat(clinRowRu).contains("—")
         assertThat(clinRowRu).doesNotContain("100%")
     }
+
+    @Test
+    fun manualSession_withoutStages_isNotPenalizedForZeroDeepSleep() {
+        val start = 1_767_841_200_000L
+        val end = start + 8 * 3_600_000L
+        val manual = ManualSessionUseCase().createManualSession(start, end, timezoneId = "UTC")!!
+
+        val included = scoreIncludesEfficiencyAndStages(manual, emptyList())
+        assertThat(included).isFalse()
+
+        val score = CalculateSleepScoreUseCase()(
+            session = manual,
+            efficiencyAndStagesEstimated = included,
+            averageBedtimeVarianceMinutes = 30f
+        )
+        assertThat(score.totalScore).isEqualTo(93)
+        assertThat(score.totalScore).isAtLeast(90)
+        assertThat(score.explanation.lowercase()).doesNotContain("deep")
+        assertThat(score.explanation.lowercase()).doesNotContain("efficiency")
+        assertThat(score.russianExplanation.lowercase()).doesNotContain("глубокий")
+        assertThat(score.russianExplanation.lowercase()).doesNotContain("эффективност")
+    }
+
+    @Test
+    fun manualSession_withProfile_skipsDeepSleepPenaltyAndAgeBonus() {
+        val start = 1_767_841_200_000L
+        val end = start + 8 * 3_600_000L
+        val manual = ManualSessionUseCase().createManualSession(start, end, timezoneId = "UTC")!!
+        val profile = dev.vic41148.somn.core.domain.model.UserProfile(
+            dateOfBirth = LocalDate.now().minusYears(60),
+            targetSleepHours = 8.0f
+        )
+
+        val adjustment = CalculateSleepScoreUseCase().calculateWithProfile(
+            session = manual,
+            profile = profile,
+            efficiencyAndStagesEstimated = scoreIncludesEfficiencyAndStages(manual, emptyList()),
+            averageBedtimeVarianceMinutes = 30f
+        )
+        assertThat(adjustment.rawScore).isAtLeast(90)
+        assertThat(adjustment.adjustmentReasons.map { it.factor })
+            .doesNotContain("Age-calibrated deep sleep")
+    }
+
+    @Test
+    fun importedSession_withStages_keepsFiveFactorScoring_whileStageLessDropsStages() {
+        val withStages = sessionDaysAgo(id = 10L, daysAgo = 1, efficiency = 90f, deep = 22f, light = 58f, rem = 20f)
+        val stageLess = sessionDaysAgo(id = 11L, daysAgo = 1, efficiency = 90f, deep = 0f, light = 0f, rem = 0f)
+
+        assertThat(scoreIncludesEfficiencyAndStages(withStages, emptyList())).isTrue()
+        assertThat(scoreIncludesEfficiencyAndStages(stageLess, emptyList())).isFalse()
+    }
 }
