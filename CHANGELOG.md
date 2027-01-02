@@ -7,6 +7,8 @@ the tag — keep section headers unique and tag-containing (for example
 
 ## Unreleased
 
+- **Redesigned Audio Timeline swimlanes with whole-hour clock ticks and inline inspector.** Session Detail's Audio Timeline now separates active event types into calm density-binned swimlanes (power-dampened global scale with a sparse-night floor, capped at 4 default lanes with an expandable `"Other"` group), raises bar contrast on light and dark themes (`AudioEventSnoreLight`), keeps metadata-only bars at full clarity while adding subtle bottom dots only when recordings exist, aligns interior whole-hour gridlines and labels to the session timezone and 12/24h format, and adds a lightweight inline bin inspector (`‹ i/N ›` stepper, loudness/duration readout, Play button only for clip-bearing events) so browsing never interrupts active playback.
+
 - **Audio clip player hardening.** Changing playback speed while paused no longer implicitly starts `MediaPlayer` audio; playback now requests transient audio focus (pausing cleanly on focus loss and when leaving the screen or locking the phone); the timeline highlight and 50-row recordings page follow Play/Next/Previous; the Previous button disables cleanly at track 1 / `0:00`; and clip rows and the now-playing deck use localized event labels.
 
 - **Per-alarm custom sound picker with default fallback (#236).** Alarm Edit now lets you choose a custom ringtone per alarm (stored in the existing Room v16 `Alarm.soundUri` field with no schema migration), persisted across snoozes, Direct Boot re-arms, and smart-wake fires; if a custom sound URI is missing or unplayable (including during Direct Boot), playback falls back cleanly to the default alarm/notification tone and vibration.

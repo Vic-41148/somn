@@ -587,31 +587,28 @@ fun SessionDetailScreen(
                         exit = SomnMotion.collapseTop()
                     ) {
                         Column {
+                            val playbackState = clipPlayer.state
                             AudioTimeline(
                                 events = visibleEvents,
-                        sessionStartTime = session.startTimeMillis,
-                        sessionDurationMillis = (session.endTimeMillis - session.startTimeMillis).coerceAtLeast(1000),
-                        startLabel = timeFormat.format(Date(session.startTimeMillis)),
-                        endLabel = timeFormat.format(Date(session.endTimeMillis)),
-                        selectedEventId = effectiveSelectedAudioEventId,
-                        onEventSelected = { event ->
-                            selectedAudioEventId = event.id
-                            if (event.clipPath != null) {
-                                clipPlayer.play(event)
-                            } else {
-                                clipPlayer.stop()
-                            }
-                        }
-                    )
-                    val selected = visibleEvents.find { it.id == effectiveSelectedAudioEventId }
-                    if (selected != null && selected.clipPath == null) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = stringResource(R.string.no_recording_kept),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                                sessionStartTime = session.startTimeMillis,
+                                sessionDurationMillis = (session.endTimeMillis - session.startTimeMillis).coerceAtLeast(1000),
+                                startLabel = timeFormat.format(Date(session.startTimeMillis)),
+                                endLabel = timeFormat.format(Date(session.endTimeMillis)),
+                                selectedEventId = effectiveSelectedAudioEventId,
+                                onEventSelected = { event ->
+                                    // Inspect without interrupting playback or popping the deck unexpectedly.
+                                    selectedAudioEventId = event.id
+                                },
+                                formatTime = { millis -> timeFormat.format(Date(millis)) },
+                                zone = sessionZone,
+                                use24h = use24h,
+                                playingEventId = clipPlayer.activeEventId,
+                                isPlaying = playbackState is ClipPlayback.Active && !playbackState.paused,
+                                onPlayClip = { event ->
+                                    selectedAudioEventId = event.id
+                                    clipPlayer.toggle(event)
+                                }
+                            )
                         }
                     }
                 }
