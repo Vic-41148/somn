@@ -297,4 +297,129 @@ class AudioClipPlayerTest {
         assertThat((player.state as ClipPlayback.Active).positionMs).isEqualTo(1000)
         player.release()
     }
+
+    @Test
+    fun cycleSpeedWhilePausedDoesNotStartPlayback() {
+        val clip = File(tempDir, "play_speed_paused.wav").also { writeWav(it) }
+        org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(
+            org.robolectric.shadows.util.DataSource.toDataSource(clip.absolutePath),
+            org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(1000, 0)
+        )
+        val player = AudioClipPlayer(scope) { clip }
+        val event = AudioEvent(
+            id = 13L, sessionId = 1L, timestampMillis = 100L, durationSeconds = 1,
+            type = AudioEventType.TALK, intensityDecibels = 55, clipPath = "clip13"
+        )
+        player.queue = listOf(event)
+        player.play(event)
+
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            if (player.state is ClipPlayback.Active) break
+            java.util.concurrent.locks.LockSupport.parkNanos(20_000_000L)
+        }
+        val mediaPlayer = player.javaClass.getDeclaredField("mediaPlayer").apply { isAccessible = true }
+            .get(player) as android.media.MediaPlayer
+
+        player.pause()
+        assertThat((player.state as ClipPlayback.Active).paused).isTrue()
+        assertThat(mediaPlayer.isPlaying).isFalse()
+
+        player.cycleSpeed()
+        val afterSpeed = player.state as ClipPlayback.Active
+        assertThat(afterSpeed.speed).isEqualTo(1.25f)
+        assertThat(afterSpeed.paused).isTrue()
+        assertThat(mediaPlayer.isPlaying).isFalse()
+
+        player.toggle(event)
+        val resumed = player.state as ClipPlayback.Active
+        assertThat(resumed.paused).isFalse()
+        assertThat(resumed.speed).isEqualTo(1.25f)
+        player.release()
+    }
+
+    @Test
+    fun pauseIsSafeNoOpWhenIdleAndPausesActivePlayback() {
+        val clip = File(tempDir, "play_pause.wav").also { writeWav(it) }
+        org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(
+            org.robolectric.shadows.util.DataSource.toDataSource(clip.absolutePath),
+            org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(1000, 0)
+        )
+        val player = AudioClipPlayer(scope) { clip }
+        player.pause()
+        assertThat(player.state).isEqualTo(ClipPlayback.Idle)
+
+        val event = AudioEvent(
+            id = 14L, sessionId = 1L, timestampMillis = 100L, durationSeconds = 1,
+            type = AudioEventType.SNORE, intensityDecibels = 50, clipPath = "clip14"
+        )
+        player.queue = listOf(event)
+        player.play(event)
+
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            if (player.state is ClipPlayback.Active) break
+            java.util.concurrent.locks.LockSupport.parkNanos(20_000_000L)
+        }
+        val mediaPlayer = player.javaClass.getDeclaredField("mediaPlayer").apply { isAccessible = true }
+            .get(player) as android.media.MediaPlayer
+        Shadows.shadowOf(mediaPlayer).setCurrentPosition(420)
+
+        player.pause()
+        val paused = player.state as ClipPlayback.Active
+        assertThat(paused.paused).isTrue()
+        assertThat(paused.positionMs).isEqualTo(420)
+        assertThat(mediaPlayer.isPlaying).isFalse()
+
+        // Repeating pause while already paused keeps position intact.
+        player.pause()
+        assertThat((player.state as ClipPlayback.Active).positionMs).isEqualTo(420)
+        player.release()
+    }
+
+    @Test
+    fun audioFocusRequestedOnPlayAndAbandonedOnPauseAndStop() {
+        val clip = File(tempDir, "play_focus.wav").also { writeWav(it) }
+        org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(
+            org.robolectric.shadows.util.DataSource.toDataSource(clip.absolutePath),
+            org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(1000, 0)
+        )
+        val audioManager = context.getSystemService(android.media.AudioManager::class.java)!!
+        val shadowAm = Shadows.shadowOf(audioManager)
+        val player = AudioClipPlayer(scope, audioManager) { clip }
+        val event = AudioEvent(
+            id = 15L, sessionId = 1L, timestampMillis = 100L, durationSeconds = 1,
+            type = AudioEventType.COUGH, intensityDecibels = 55, clipPath = "clip15"
+        )
+        player.queue = listOf(event)
+        player.play(event)
+
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            if (player.state is ClipPlayback.Active) break
+            java.util.concurrent.locks.LockSupport.parkNanos(20_000_000L)
+        }
+        assertThat(shadowAm.lastAudioFocusRequest).isNotNull()
+        assertThat(shadowAm.lastAbandonedAudioFocusRequest).isNull()
+
+        player.pause()
+        assertThat(shadowAm.lastAbandonedAudioFocusRequest).isNotNull()
+
+        player.stop()
+        assertThat(player.state).isEqualTo(ClipPlayback.Idle)
+        player.release()
+    }
+
+    @Test
+    fun nowPlayingSwipeDownDismissThresholds() {
+        val threshold = 200f
+        assertThat(shouldDismissNowPlayingDrag(offsetPx = 0f, velocityPxPerSec = 0f, thresholdPx = threshold)).isFalse()
+        assertThat(shouldDismissNowPlayingDrag(offsetPx = 120f, velocityPxPerSec = 300f, thresholdPx = threshold)).isFalse()
+        assertThat(shouldDismissNowPlayingDrag(offsetPx = 200f, velocityPxPerSec = 0f, thresholdPx = threshold)).isTrue()
+        assertThat(shouldDismissNowPlayingDrag(offsetPx = 40f, velocityPxPerSec = 900f, thresholdPx = threshold)).isTrue()
+        assertThat(shouldDismissNowPlayingDrag(offsetPx = 0f, velocityPxPerSec = 1200f, thresholdPx = threshold)).isFalse()
+    }
 }

@@ -126,5 +126,6 @@ val CyclePremenstrual = Color(0xFFE69F00)
 // Audio event type colors (AudioTimeline), IBM fortified palette, shifted away from the score
 // ramp: the old amber/orange/red here were indistinguishable from ScoreFair/ScorePoor.
 val AudioEventTalk = Color(0xFF785EF0)
-val AudioEventSnore = Color(0xFFFFB000)
+val AudioEventSnore = Color(0xFFFFB000)       // 9.0:1 on dark surfaceContainerLow (#1E1E22)
+val AudioEventSnoreLight = Color(0xFFB57200)  // 3.7:1 on light surfaceContainerLow (#F7F7FB)
 val AudioEventCough = Color(0xFFDC267F)

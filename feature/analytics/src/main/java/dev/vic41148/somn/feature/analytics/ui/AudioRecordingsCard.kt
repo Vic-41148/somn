@@ -1,9 +1,14 @@
 package dev.vic41148.somn.feature.analytics.ui
 
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.util.Log
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,7 +16,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import dev.vic41148.somn.core.ui.theme.SomnMotion
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.Bedtime
@@ -59,13 +67,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.vic41148.somn.core.domain.model.AudioEvent
 import dev.vic41148.somn.core.domain.model.AudioEventType
 import dev.vic41148.somn.core.ui.components.SleepCard
-import dev.vic41148.somn.core.ui.components.label
+import dev.vic41148.somn.core.ui.components.localizedLabel
 import dev.vic41148.somn.feature.analytics.R
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -105,6 +118,14 @@ internal enum class ClipCompletionAction { STOP, ADVANCE }
 internal fun clipCompletionAction(autoAdvance: Boolean, hasNext: Boolean): ClipCompletionAction =
     if (autoAdvance && hasNext) ClipCompletionAction.ADVANCE else ClipCompletionAction.STOP
 
+/** Returns true when a downward drag on the docked now-playing deck should close it. */
+internal fun shouldDismissNowPlayingDrag(
+    offsetPx: Float,
+    velocityPxPerSec: Float,
+    thresholdPx: Float,
+    velocityThresholdPxPerSec: Float = 800f
+): Boolean = offsetPx >= thresholdPx || (offsetPx > 0f && velocityPxPerSec >= velocityThresholdPxPerSec)
+
 /** Playback state for one clip at a time. Only one clip ever plays. */
 sealed interface ClipPlayback {
     data object Idle : ClipPlayback
@@ -126,6 +147,7 @@ sealed interface ClipPlayback {
  */
 class AudioClipPlayer(
     private val scope: CoroutineScope,
+    private val audioManager: AudioManager? = null,
     private val resolveFile: suspend (String) -> File
 ) {
     var state by mutableStateOf<ClipPlayback>(ClipPlayback.Idle)
@@ -144,27 +166,47 @@ class AudioClipPlayer(
     var speed: Float = 1f
         private set
 
+    /** Currently active/loading/failed event ID, or null when idle. */
+    val activeEventId: Long?
+        get() = when (val s = state) {
+            is ClipPlayback.Active -> s.eventId
+            is ClipPlayback.Loading -> s.eventId
+            is ClipPlayback.Failed -> s.eventId
+            ClipPlayback.Idle -> null
+        }
+
     val currentIndex: Int
         get() {
-            val id = when (val s = state) {
-                is ClipPlayback.Active -> s.eventId
-                is ClipPlayback.Loading -> s.eventId
-                is ClipPlayback.Failed -> s.eventId
-                else -> return -1
-            }
+            val id = activeEventId ?: return -1
             return queue.indexOfFirst { it.id == id }
         }
 
+    private val playbackAudioAttributes: AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        when (focusChange) {
+            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> pause()
+        }
+    }
+
+    private val audioFocusRequest: AudioFocusRequest =
+        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(playbackAudioAttributes)
+            .setOnAudioFocusChangeListener(audioFocusListener)
+            .build()
+
     private val mediaPlayer = MediaPlayer().apply {
-        setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build()
-        )
+        setAudioAttributes(playbackAudioAttributes)
     }
     private var tempFile: File? = null
     private var loadJob: Job? = null
+    @Volatile
+    private var hasAudioFocus = false
     @Volatile
     private var released = false
     @Volatile
@@ -232,6 +274,7 @@ class AudioClipPlayer(
                     } else {
                         // Keep the docked player visible and ready to replay instead of
                         // collapsing to Idle (which snapped the page layout upward on 1s clips).
+                        abandonAudioFocus()
                         state = current.copy(paused = true, positionMs = 0)
                     }
                 }
@@ -242,6 +285,7 @@ class AudioClipPlayer(
                             (current is ClipPlayback.Active && current.eventId == event.id)
                         if (isCurrent) {
                             Log.e(TAG, "Clip playback failed: what=$what extra=$extra")
+                            abandonAudioFocus()
                             clearTemp()
                             state = ClipPlayback.Failed(event.id, "Could not play this recording.")
                         }
@@ -258,6 +302,7 @@ class AudioClipPlayer(
                         return@setOnPreparedListener
                     }
                     seeking = false
+                    requestAudioFocus()
                     applySpeed()
                     it.start()
                     state = ClipPlayback.Active(
@@ -294,19 +339,28 @@ class AudioClipPlayer(
                     if (current.positionMs == 0) {
                         runCatching { mediaPlayer.seekTo(0) }
                     }
+                    requestAudioFocus()
                     applySpeed()
                     mediaPlayer.start()
                     state = current.copy(paused = false)
                 } else {
-                    mediaPlayer.pause()
-                    val pos = runCatching { mediaPlayer.currentPosition }
-                        .getOrDefault(current.positionMs)
-                        .coerceIn(0, current.durationMs)
-                    state = current.copy(paused = true, positionMs = pos)
+                    pause()
                 }
             }
             else -> play(event)
         }
+    }
+
+    /** Pauses active playback safely (safe no-op when idle, loading, or already paused). */
+    fun pause() {
+        val current = state as? ClipPlayback.Active ?: return
+        if (current.paused) return
+        runCatching { mediaPlayer.pause() }
+        val pos = runCatching { mediaPlayer.currentPosition }
+            .getOrDefault(current.positionMs)
+            .coerceIn(0, current.durationMs)
+        abandonAudioFocus()
+        state = current.copy(paused = true, positionMs = pos)
     }
 
     fun stop() {
@@ -351,8 +405,13 @@ class AudioClipPlayer(
 
     fun cycleSpeed() {
         speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.size]
-        applySpeed()
-        (state as? ClipPlayback.Active)?.let { state = it.copy(speed = speed) }
+        val current = state as? ClipPlayback.Active
+        // On Android MediaPlayer, setting playbackParams speed while paused implicitly
+        // starts playback; defer applySpeed() until resume in toggle()/onPrepared().
+        if (current != null && !current.paused) {
+            applySpeed()
+        }
+        current?.let { state = it.copy(speed = speed) }
     }
 
     /** Polls progress while playing. Called from a LaunchedEffect loop. */
@@ -373,8 +432,25 @@ class AudioClipPlayer(
         released = true
         loadJob?.cancel()
         loadJob = null
+        abandonAudioFocus()
         runCatching { mediaPlayer.release() }
         clearTemp()
+    }
+
+    private fun requestAudioFocus() {
+        val manager = audioManager ?: return
+        runCatching {
+            val result = manager.requestAudioFocus(audioFocusRequest)
+            if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                hasAudioFocus = true
+            }
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        if (!hasAudioFocus) return
+        hasAudioFocus = false
+        runCatching { audioManager?.abandonAudioFocusRequest(audioFocusRequest) }
     }
 
     private fun applySpeed() {
@@ -385,6 +461,7 @@ class AudioClipPlayer(
 
     private fun stopInternal() {
         seeking = false
+        abandonAudioFocus()
         runCatching {
             if (mediaPlayer.isPlaying) mediaPlayer.stop()
         }
@@ -399,8 +476,10 @@ class AudioClipPlayer(
 
 @Composable
 fun rememberAudioClipPlayer(resolveFile: suspend (String) -> File): AudioClipPlayer {
+    val context = LocalContext.current
+    val audioManager = remember(context) { context.getSystemService(AudioManager::class.java) }
     val scope = rememberCoroutineScope()
-    val player = remember { AudioClipPlayer(scope, resolveFile) }
+    val player = remember(audioManager) { AudioClipPlayer(scope, audioManager, resolveFile) }
     DisposableEffect(player) { onDispose { player.release() } }
     return player
 }
@@ -453,7 +532,7 @@ private fun NowPlayingCard(
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "${event.type.label()} at ${formatTime(event.timestampMillis)}",
+                    text = "${event.type.localizedLabel()} · ${formatTime(event.timestampMillis)}",
                     style = MaterialTheme.typography.titleMedium
                 )
                 Text(
@@ -530,7 +609,10 @@ private fun NowPlayingCard(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = { player.previous() }) {
+                    IconButton(
+                        onClick = { player.previous() },
+                        enabled = index > 0 || playback.positionMs > 3000
+                    ) {
                         Icon(Icons.Default.SkipPrevious, contentDescription = stringResource(R.string.previous_clip))
                     }
                     FilledTonalIconButton(
@@ -600,19 +682,71 @@ fun AudioNowPlayingDeck(
         modifier = modifier
     ) {
         lastEvent?.let { event ->
+            var dragOffsetY by remember { mutableFloatStateOf(0f) }
+            var isDragging by remember { mutableStateOf(false) }
+            val animatedOffsetY by animateFloatAsState(
+                targetValue = dragOffsetY,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                label = "nowPlayingDragY"
+            )
+            val dismissThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
+            LaunchedEffect(activeEvent?.id) {
+                dragOffsetY = 0f
+                isDragging = false
+            }
+            val visualOffsetY = if (isDragging) dragOffsetY else animatedOffsetY
             Surface(
                 tonalElevation = 3.dp,
                 shadowElevation = 8.dp,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { translationY = visualOffsetY }
+                    .pointerInput(player, dismissThresholdPx) {
+                        val tracker = VelocityTracker()
+                        detectVerticalDragGestures(
+                            onDragStart = {
+                                isDragging = true
+                                tracker.resetTracking()
+                            },
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                tracker.addPosition(change.uptimeMillis, change.position)
+                                dragOffsetY = (dragOffsetY + dragAmount).coerceAtLeast(0f)
+                            },
+                            onDragEnd = {
+                                val vy = tracker.calculateVelocity().y
+                                isDragging = false
+                                if (shouldDismissNowPlayingDrag(dragOffsetY, vy, dismissThresholdPx)) {
+                                    dragOffsetY = 0f
+                                    player.stop()
+                                } else {
+                                    dragOffsetY = 0f
+                                }
+                            },
+                            onDragCancel = {
+                                isDragging = false
+                                dragOffsetY = 0f
+                            }
+                        )
+                    }
             ) {
-                NowPlayingCard(
-                    player = player,
-                    event = event,
-                    formatTime = formatTime,
-                    modifier = Modifier
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 8.dp)
+                            .size(width = 36.dp, height = 4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f))
+                    )
+                    NowPlayingCard(
+                        player = player,
+                        event = event,
+                        formatTime = formatTime,
+                        modifier = Modifier
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
             }
         }
     }
@@ -685,11 +819,12 @@ fun AudioRecordingsCard(
                 visibleEvents.forEachIndexed { index, event ->
                     val activeId = (playback as? ClipPlayback.Active)?.eventId
                     val isCurrent = event.id == nowPlayingId
+                    val localizedType = event.type.localizedLabel()
                     Column {
                         ListItem(
                             headlineContent = {
                                 Text(
-                                    text = "${event.type.label()} at ${formatTime(event.timestampMillis)}",
+                                    text = "$localizedType · ${formatTime(event.timestampMillis)}",
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                             },
@@ -712,7 +847,7 @@ fun AudioRecordingsCard(
                                     IconButton(onClick = { onShareClick(event) }) {
                                         Icon(
                                             Icons.Default.Share,
-                                            contentDescription = stringResource(R.string.export_clip, event.type.label().lowercase())
+                                            contentDescription = stringResource(R.string.export_clip, localizedType.lowercase())
                                         )
                                     }
                                     IconButton(onClick = { player.toggle(event) }) {
@@ -720,7 +855,7 @@ fun AudioRecordingsCard(
                                             if (activeId == event.id &&
                                                 (playback as? ClipPlayback.Active)?.paused == false
                                             ) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                            contentDescription = stringResource(R.string.play_clip, event.type.label().lowercase())
+                                            contentDescription = stringResource(R.string.play_clip, localizedType.lowercase())
                                         )
                                     }
                                 }

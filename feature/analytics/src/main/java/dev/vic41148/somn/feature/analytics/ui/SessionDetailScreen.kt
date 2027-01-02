@@ -259,6 +259,17 @@ fun SessionDetailScreen(
     val clipPlayer = rememberAudioClipPlayer { path ->
         withContext(Dispatchers.IO) { viewModel.playableClip(path) }
     }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner, clipPlayer) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+                clipPlayer.pause()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val effectiveSelectedAudioEventId = clipPlayer.activeEventId ?: selectedAudioEventId
     // F-2 retroactive: sessions stored before the fix (restored backups) can
     // carry epoch-count durations that exceed time in bed; display the
     // timestamp-derived duration whenever epochs are available.
@@ -576,27 +587,28 @@ fun SessionDetailScreen(
                         exit = SomnMotion.collapseTop()
                     ) {
                         Column {
+                            val playbackState = clipPlayer.state
                             AudioTimeline(
                                 events = visibleEvents,
-                        sessionStartTime = session.startTimeMillis,
-                        sessionDurationMillis = (session.endTimeMillis - session.startTimeMillis).coerceAtLeast(1000),
-                        startLabel = timeFormat.format(Date(session.startTimeMillis)),
-                        endLabel = timeFormat.format(Date(session.endTimeMillis)),
-                        selectedEventId = selectedAudioEventId,
-                        onEventSelected = { event ->
-                            selectedAudioEventId = event.id
-                            event.clipPath?.let { clipPlayer.play(event) }
-                        }
-                    )
-                    val selected = visibleEvents.find { it.id == selectedAudioEventId }
-                    if (selected != null && selected.clipPath == null) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = stringResource(R.string.no_recording_kept),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                                sessionStartTime = session.startTimeMillis,
+                                sessionDurationMillis = (session.endTimeMillis - session.startTimeMillis).coerceAtLeast(1000),
+                                startLabel = timeFormat.format(Date(session.startTimeMillis)),
+                                endLabel = timeFormat.format(Date(session.endTimeMillis)),
+                                selectedEventId = effectiveSelectedAudioEventId,
+                                onEventSelected = { event ->
+                                    // Inspect without interrupting playback or popping the deck unexpectedly.
+                                    selectedAudioEventId = event.id
+                                },
+                                formatTime = { millis -> timeFormat.format(Date(millis)) },
+                                zone = sessionZone,
+                                use24h = use24h,
+                                playingEventId = clipPlayer.activeEventId,
+                                isPlaying = playbackState is ClipPlayback.Active && !playbackState.paused,
+                                onPlayClip = { event ->
+                                    selectedAudioEventId = event.id
+                                    clipPlayer.toggle(event)
+                                }
+                            )
                         }
                     }
                 }
@@ -638,7 +650,7 @@ fun SessionDetailScreen(
                     events = clipEvents,
                     player = clipPlayer,
                     formatTime = { millis -> timeFormat.format(Date(millis)) },
-                    selectedEventId = selectedAudioEventId,
+                    selectedEventId = effectiveSelectedAudioEventId,
                     onShareClick = { event ->
                         pendingClipExport = event
                         clipExportLauncher.launch(

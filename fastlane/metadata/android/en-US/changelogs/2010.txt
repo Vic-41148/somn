@@ -1,0 +1,4 @@
+- Redesigned Audio Timeline swimlanes with whole-hour ticks, clip dots, and inline inspector
+- Audio clip player hardening (audio focus, background pause, swipe-down dismiss) and opt-in sound clips (off by default) with YAMNet speech veto + 50% window overlap
+- Per-alarm custom sound picker (#236) and 64 MB streaming Sleep as Android CSV import (#237)
+- Redesigned Home Last Night card (#210), honest scoring for unestimated/manual nights, Shift/Nap/Diary parity, and bulk clip ZIP export
