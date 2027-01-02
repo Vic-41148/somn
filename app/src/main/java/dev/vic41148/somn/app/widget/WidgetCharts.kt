@@ -14,7 +14,18 @@ import android.graphics.RectF
  */
 object WidgetCharts {
 
-    data class WeekBar(val fraction: Float, val score: Int?)
+    /**
+     * @param hasSession a primary session exists for this day (distinct from
+     * [score], so neutral/unscored days still count as logged).
+     * @param neutralColor wear the neutral color instead of the score color
+     * (kill-switch, DIARY, non-overnight or unscored sessions).
+     */
+    data class WeekBar(
+        val fraction: Float,
+        val score: Int?,
+        val hasSession: Boolean = false,
+        val neutralColor: Boolean = false
+    )
 
     fun drawWeekBars(context: Context, bars: List<WeekBar>, night: Boolean, neutral: Boolean): Bitmap {
         val density = context.resources.displayMetrics.density
@@ -28,12 +39,12 @@ object WidgetCharts {
         bars.take(7).forEachIndexed { index, bar ->
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = when {
-                    bar.score == null -> if (night) 0xFF52525B.toInt() else 0xFFD4D4D8.toInt()
-                    neutral -> if (night) 0xFF93C5FD.toInt() else 0xFF2563EB.toInt()
-                    else -> WidgetRings.scoreArcColor(bar.score)
+                    !bar.hasSession -> if (night) 0xFF52525B.toInt() else 0xFFD4D4D8.toInt()
+                    neutral || bar.neutralColor -> if (night) 0xFF93C5FD.toInt() else 0xFF2563EB.toInt()
+                    else -> WidgetRings.scoreArcColor(bar.score ?: 0)
                 }
             }
-            val height = if (bar.score == null) 5 * density
+            val height = if (!bar.hasSession) 5 * density
             else (12 + 44 * bar.fraction.coerceIn(0f, 1f)) * density
             val left = slot * index + (slot - barWidth) / 2f
             val rect = RectF(left, heightPx - height, left + barWidth, heightPx.toFloat())

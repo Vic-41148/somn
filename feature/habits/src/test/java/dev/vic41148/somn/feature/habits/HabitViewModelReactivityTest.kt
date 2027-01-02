@@ -54,6 +54,7 @@ class HabitViewModelReactivityTest {
             externalVitalsDao = database.externalVitalsDao()
         )
         viewModel = HabitViewModel(
+            appContext = context,
             habitLogRepository = HabitLogRepository(database.habitLogDao()),
             sleepRepository = sleepRepository,
             userProfileRepository = UserProfileRepository(database.userProfileDao()),
@@ -74,7 +75,7 @@ class HabitViewModelReactivityTest {
     private fun drainAsync() {
         repeat(6) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(30)
+            java.util.concurrent.locks.LockSupport.parkNanos(5_000_000L)
         }
         Shadows.shadowOf(Looper.getMainLooper()).idle()
     }
@@ -138,5 +139,49 @@ class HabitViewModelReactivityTest {
 
         viewModel.clearToast()
         assertThat(viewModel.toastFeedback.value).isNull()
+    }
+
+    @Test
+    fun tagImpacts_excludesDiarySyntheticScores() = runBlocking {
+        val now = System.currentTimeMillis()
+        val zone = ZoneId.systemDefault().id
+        val tagId = database.tagDao().insert(TagEntity(name = "Reading", category = "Habits", icon = "book"))
+        val tagRepo = TagRepository(database.tagDao())
+
+        // 5 tagged DIARY nights + 5 untagged MAIN_SLEEP nights -> must NOT produce a tag impact.
+        for (day in 1..5) {
+            val end = now - TimeUnit.DAYS.toMillis(day.toLong())
+            val id = database.sleepSessionDao().insert(
+                SleepSessionEntity(
+                    startTimeMillis = end - TimeUnit.HOURS.toMillis(7),
+                    endTimeMillis = end,
+                    timezoneId = zone,
+                    timeInBedMinutes = 420,
+                    sleepDurationMinutes = 420,
+                    sleepScore = 40,
+                    sessionType = dev.vic41148.somn.core.domain.model.SessionType.DIARY.name,
+                    isCompleted = true
+                )
+            )
+            tagRepo.addTagToSession(id, tagId)
+        }
+        for (day in 6..10) {
+            val end = now - TimeUnit.DAYS.toMillis(day.toLong())
+            database.sleepSessionDao().insert(
+                SleepSessionEntity(
+                    startTimeMillis = end - TimeUnit.HOURS.toMillis(7),
+                    endTimeMillis = end,
+                    timezoneId = zone,
+                    timeInBedMinutes = 420,
+                    sleepDurationMinutes = 420,
+                    sleepScore = 88,
+                    sessionType = dev.vic41148.somn.core.domain.model.SessionType.MAIN_SLEEP.name,
+                    isCompleted = true
+                )
+            )
+        }
+        drainAsync()
+
+        assertThat(viewModel.tagImpacts.value.map { it.tagName }).doesNotContain("Reading")
     }
 }

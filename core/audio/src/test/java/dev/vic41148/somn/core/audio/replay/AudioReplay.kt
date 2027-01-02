@@ -16,7 +16,9 @@ data class AudioReplayResult(
  * buffers timestamped from zero, padded to a whole second, followed by four
  * silence buffers so an event still open at the fixture end passes the
  * classifier's quiet hangover and is emitted. Pure JVM - production classes
- * only, no Android types touched.
+ * only, no Android types touched. Callers may pass a classifier wired with a
+ * mocked YAMNet detailed classifier to exercise the speech-veto path; the
+ * default remains the heuristic fallback that golden.json fixtures lock.
  */
 object AudioReplay {
 
@@ -37,7 +39,10 @@ object AudioReplay {
                         type = event.type.name,
                         startMs = event.timestampMillis,
                         durationSec = event.durationSeconds,
-                        intensityDecibels = event.intensityDecibels
+                        intensityDecibels = event.intensityDecibels,
+                        hasSpeechVeto = event.hasSpeechVeto,
+                        yamnetInferenceFailed = event.yamnetInferenceFailed,
+                        maxSpeechFamilyProbability = event.maxSpeechFamilyProbability
                     )
                 }
             breathingRateEstimator.estimateBrpm(buffer)?.let { lastBrpm = it }

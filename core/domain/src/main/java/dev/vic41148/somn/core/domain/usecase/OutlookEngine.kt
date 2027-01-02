@@ -7,6 +7,11 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+/** Shared morning-vs-evening cutoff used by both Home and MorningBriefingWidget. */
+fun isMorningBriefingHour(hour: Int): Boolean = hour in 4..16
+
+private const val MAX_INERTIA_AGE_MILLIS = 24L * 60 * 60 * 1000L
+
 /**
  * Daily Outlook sentence engine, WHOOP-Daily-Outlook voice, zero LLM. One short
  * template-built paragraph, different morning vs evening, from numbers already in the
@@ -61,6 +66,8 @@ fun buildOutlook(
                 DebtTrend.IMPROVING -> "снижается"
                 DebtTrend.STABLE -> "стабилен"
                 DebtTrend.WORSENING -> "растёт"
+                // Existing RU phrase for insufficient data (seasonal_insufficient).
+                DebtTrend.INSUFFICIENT_DATA -> "недостаточно данных"
             }
             "дефицит сна $duration ($trend)"
         }
@@ -103,7 +110,13 @@ fun buildOutlook(
             else -> parts.add(if (russian) "Завершите день спокойно." else "Close out the day well.")
         }
         if (recoveryMinutesHint != null && recoveryMinutesHint > 0) {
-            parts.add(if (russian) "Дополнительные $recoveryMinutesHint минут сна помогут придерживаться плана восстановления." else "About $recoveryMinutesHint extra minutes would keep the debt plan on track.")
+            parts.add(
+                if (russian) {
+                    "Поспите на ${russianMinutesAccusative(recoveryMinutesHint)} дольше, чтобы придерживаться плана восстановления."
+                } else {
+                    "About $recoveryMinutesHint extra minutes would keep the debt plan on track."
+                }
+            )
         } else {
             parts.add(if (russian) "Постоянное время отхода ко сну важнее идеального." else "A consistent bedtime matters more than a perfect one.")
         }
@@ -116,15 +129,28 @@ fun buildOutlook(
  * null (D13): their duration-only sub-score says nothing about inertia. Poor
  * nights groggier for longer; a good night still gets an honest half hour.
  */
-fun inertiaWindowMinutes(lastSession: dev.vic41148.somn.core.domain.model.SleepSession?): Int? {
+fun inertiaWindowMinutes(
+    lastSession: dev.vic41148.somn.core.domain.model.SleepSession?,
+    nowMillis: Long? = null
+): Int? {
     val session = lastSession ?: return null
     if (!session.isCompleted) return null
     if (session.sessionType == dev.vic41148.somn.core.domain.model.SessionType.DIARY) return null
+    if (nowMillis != null) {
+        val wakeMillis = if (session.endTimeMillis > 0L) session.endTimeMillis else session.startTimeMillis
+        if (nowMillis - wakeMillis > MAX_INERTIA_AGE_MILLIS) return null
+    }
     return when {
         session.sleepScore < 50 -> 60
         session.sleepScore < 70 -> 45
         else -> 30
     }
+}
+
+private fun russianMinutesAccusative(n: Int): String = when {
+    n % 10 == 1 && n % 100 != 11 -> "$n минуту"
+    n % 10 in 2..4 && n % 100 !in 12..14 -> "$n минуты"
+    else -> "$n минут"
 }
 
 private fun grogginessSentence(minutes: Int?, russian: Boolean): String? {

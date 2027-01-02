@@ -132,4 +132,10 @@ class BackupStatusTransitionsTest {
         assertEquals(3, status.consecutiveFailures)
         assertTrue(alertAtThird)
     }
+
+    @Test
+    fun defaultNotifierAndTrackingPredicateNoOp() {
+        BackupFailureNotifier.NONE.onRepeatedBackupFailures(3)
+        assertFalse(TrackingActivePredicate.NEVER.isActive())
+    }
 }

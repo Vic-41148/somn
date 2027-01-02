@@ -47,6 +47,7 @@
         android:layout_marginTop="2dp">
 
     <FrameLayout
+        android:id="@+id/widget_weekly_ring_container"
         android:layout_width="84dp"
         android:layout_height="84dp">
 

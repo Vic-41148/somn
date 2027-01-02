@@ -57,6 +57,10 @@ import dev.vic41148.somn.core.ui.theme.StageDeep
 import dev.vic41148.somn.core.ui.theme.StageLight
 import dev.vic41148.somn.core.ui.theme.StageRem
 import dev.vic41148.somn.core.domain.model.AudioEventType
+import dev.vic41148.somn.core.domain.usecase.AdaptiveStageClassifier
+import dev.vic41148.somn.core.domain.usecase.cappedDurationMinutes
+import dev.vic41148.somn.core.domain.usecase.sessionDisplayMetrics
+import dev.vic41148.somn.core.domain.usecase.timestampDerivedSleepDurationMinutes
 import dev.vic41148.somn.feature.tracking.SleepTrackingViewModel
 
 @Composable
@@ -70,6 +74,8 @@ fun MorningReviewScreen(
     val showScores by viewModel.showStreaksScores.collectAsState()
     val epochs by viewModel.epochs.collectAsState()
     val audioEvents by viewModel.audioEvents.collectAsState()
+    val trackingMode by viewModel.trackingMode.collectAsState()
+    val phonePlacement by viewModel.phonePlacement.collectAsState()
     val lowBreathRateSummary by viewModel.lowBreathRateSummary.collectAsState()
     val lowMovementSignalSessionId by viewModel.lowMovementSignalSessionId.collectAsState()
 
@@ -83,6 +89,24 @@ fun MorningReviewScreen(
     }
 
     val session = sessionFlow ?: return
+    val displayMinutes = remember(session, epochs) {
+        if (epochs.isNotEmpty()) {
+            timestampDerivedSleepDurationMinutes(epochs, session.startTimeMillis, session.endTimeMillis)
+        } else {
+            session.cappedDurationMinutes()
+        }
+    }
+    val metrics = remember(session, epochs, trackingMode, phonePlacement) {
+        sessionDisplayMetrics(
+            session = session,
+            epochs = epochs,
+            mode = trackingMode,
+            placement = phonePlacement
+        )
+    }
+    val displayEpochs = remember(epochs, metrics.stagesNotEstimated) {
+        if (metrics.stagesNotEstimated) AdaptiveStageClassifier.asStagesNotEstimated(epochs) else epochs
+    }
     LaunchedEffect(session.id) {
         if (selectedMood == 0 && session.moodRating > 0) {
             selectedMood = session.moodRating
@@ -172,51 +196,63 @@ fun MorningReviewScreen(
             Spacer(modifier = Modifier.height(16.dp))
         }
 
-        // Sleep Score (hidden when streaks/scores kill-switch is off, F-49)
+        // Sleep Score (hidden when streaks/scores kill-switch is off, F-49, unscored naps/commutes, or unestimated tracked nights)
         if (showScores) {
-            SleepScoreRing(
-                score = session.sleepScore,
-                size = 140.dp,
-                strokeWidth = 10.dp
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Score explanation
-            lastScore?.let { score ->
-                Text(
-                    text = score.explanationFor(LocalConfiguration.current.locales[0]),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
+            if (session.sessionType.isOvernightScored() && session.sleepScore > 0 && !metrics.efficiencyNotEstimated) {
+                SleepScoreRing(
+                    score = session.sleepScore,
+                    size = 140.dp,
+                    strokeWidth = 10.dp
                 )
-            }
 
-            Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Score explanation
+                lastScore?.let { score ->
+                    Text(
+                        text = score.explanationFor(LocalConfiguration.current.locales[0]),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(24.dp))
+            }
         }
 
         // Hypnogram
         if (epochs.isNotEmpty()) {
             SleepCard(title = stringResource(R.string.sleep_stages)) {
-                val hypnogramStages = remember(epochs) { epochs.map { it.stage } }
+                val hypnogramStages = remember(displayEpochs) { displayEpochs.map { it.stage } }
                 HypnogramWithTable(
                     stages = hypnogramStages,
                     modifier = Modifier.fillMaxWidth(),
-                    height = 100.dp
+                    height = 100.dp,
+                    audioEvents = audioEvents,
+                    startTimeMillis = session.startTimeMillis,
+                    epochTimestampsMillis = remember(displayEpochs) { displayEpochs.map { it.timestampMillis } },
+                    sessionEndMillis = session.endTimeMillis,
+                    showStageLabels = !metrics.stagesNotEstimated
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    ColorLegendItem(color = StageAwake, label = stringResource(R.string.stage_awake))
-                    ColorLegendItem(color = StageRem, label = stringResource(R.string.stage_rem))
-                    ColorLegendItem(color = StageLight, label = stringResource(R.string.stage_light))
-                    ColorLegendItem(color = StageDeep, label = stringResource(R.string.stage_deep))
+                if (!metrics.stagesNotEstimated) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        ColorLegendItem(color = StageAwake, label = stringResource(R.string.stage_awake))
+                        ColorLegendItem(color = StageRem, label = stringResource(R.string.stage_rem))
+                        ColorLegendItem(color = StageLight, label = stringResource(R.string.stage_light))
+                        ColorLegendItem(color = StageDeep, label = stringResource(R.string.stage_deep))
+                    }
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = stringResource(R.string.estimated_from_phone_movement),
+                    text = stringResource(
+                        if (metrics.stagesNotEstimated) R.string.stages_not_estimated_note
+                        else R.string.estimated_from_phone_movement
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -263,27 +299,27 @@ fun MorningReviewScreen(
         // Key metrics
         SleepCard(title = stringResource(R.string.sleep_stats)) {
             PillRow {
-                val hours = session.sleepDurationMinutes / 60
-                val mins = session.sleepDurationMinutes % 60
+                val hours = displayMinutes / 60
+                val mins = displayMinutes % 60
                 MetricChip(label = stringResource(R.string.duration), value = stringResource(R.string.tracking_home_duration_hr, hours, mins), modifier = Modifier.weight(1f).fillMaxHeight())
-                MetricChip(label = stringResource(R.string.efficiency), value = "${session.sleepEfficiency.toInt()}%", modifier = Modifier.weight(1f).fillMaxHeight())
+                MetricChip(label = stringResource(R.string.efficiency), value = metrics.efficiencyText, modifier = Modifier.weight(1f).fillMaxHeight())
             }
             Spacer(modifier = Modifier.height(8.dp))
             PillRow {
-                MetricChip(label = stringResource(R.string.deep_sleep), value = "${session.deepSleepPercent.toInt()}%", modifier = Modifier.weight(1f).fillMaxHeight())
+                MetricChip(label = stringResource(R.string.deep_sleep), value = metrics.deepText, modifier = Modifier.weight(1f).fillMaxHeight())
                 MetricChip(label = stringResource(R.string.wake_events), value = "${session.wakeEvents}", modifier = Modifier.weight(1f).fillMaxHeight())
             }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Audio Events
-        if (audioEvents.isNotEmpty()) {
+        // Audio Events (hidden when only ambient/excluded events exist so it never displays 0 / 0 / 0).
+        val snoreCount = audioEvents.count { it.type == AudioEventType.SNORE && !it.excludedFromStats }
+        val coughCount = audioEvents.count { it.type == AudioEventType.COUGH && !it.excludedFromStats }
+        val talkCount = audioEvents.count { it.type == AudioEventType.TALK && !it.excludedFromStats }
+        if (snoreCount + coughCount + talkCount > 0) {
             SleepCard(title = stringResource(R.string.audio_events)) {
                 PillRow {
-                    val snoreCount = audioEvents.count { it.type == AudioEventType.SNORE && !it.excludedFromStats }
-                    val coughCount = audioEvents.count { it.type == AudioEventType.COUGH && !it.excludedFromStats }
-                    val talkCount = audioEvents.count { it.type == AudioEventType.TALK }
                     MetricChip(label = stringResource(R.string.snoring), value = "$snoreCount", modifier = Modifier.weight(1f).fillMaxHeight())
                     MetricChip(label = stringResource(R.string.coughs), value = "$coughCount", modifier = Modifier.weight(1f).fillMaxHeight())
                     MetricChip(label = stringResource(R.string.talking), value = "$talkCount", modifier = Modifier.weight(1f).fillMaxHeight())
@@ -293,8 +329,11 @@ fun MorningReviewScreen(
         }
 
         // Mic off means the night was silent in the data by definition, not by reality (F9).
-        // Gated on no audio events so we don't mislabel an older session that did record audio.
-        if (!micGranted && audioEvents.isEmpty()) {
+        // Gated on no audio events so we don't mislabel an older session that did record audio,
+        // and never shown for diary nights, which by design have no microphone at all.
+        if (!micGranted && audioEvents.isEmpty() &&
+            session.sessionType != dev.vic41148.somn.core.domain.model.SessionType.DIARY
+        ) {
             SleepCard(title = stringResource(R.string.microphone_off)) {
                 Text(
                     text = stringResource(R.string.microphone_off_review_body),

@@ -8,6 +8,7 @@ import com.google.common.truth.Truth.assertThat
 import dev.vic41148.somn.core.data.audio.AudioClipStore
 import dev.vic41148.somn.core.data.backup.EncryptionUtils
 import dev.vic41148.somn.core.data.database.SleepDatabase
+import dev.vic41148.somn.core.data.database.entity.SleepEpochEntity
 import dev.vic41148.somn.core.data.database.entity.SleepSessionEntity
 import dev.vic41148.somn.core.data.model.YamnetModelRepository
 import dev.vic41148.somn.core.data.repository.AlarmRepository
@@ -18,6 +19,7 @@ import dev.vic41148.somn.core.data.repository.SleepRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.data.repository.UserProfileRepository
 import dev.vic41148.somn.core.domain.model.SessionType
+import dev.vic41148.somn.core.domain.model.SleepStage
 import dev.vic41148.somn.core.domain.model.TrackingMode
 import dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase
 import dev.vic41148.somn.core.domain.usecase.ClassifySleepStageUseCase
@@ -132,19 +134,23 @@ class SleepTrackingDuplicateStartTest {
         vm.startTracking(context, TrackingMode.ACCELEROMETER, SessionType.MAIN_SLEEP)
         vm.startTracking(context, TrackingMode.ACCELEROMETER, SessionType.MAIN_SLEEP)
 
-        val deadline = System.currentTimeMillis() + 2_000L
-        while (System.currentTimeMillis() < deadline) {
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2)
+        while (System.nanoTime() < deadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             if (database.sleepSessionDao().getActiveSession() != null) break
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
         Shadows.shadowOf(Looper.getMainLooper()).idle()
 
         val allSessions = database.sleepSessionDao().getRecentSessions(10)
         val active = database.sleepSessionDao().getActiveSession()
         assertThat(active).isNotNull()
-        // Wait briefly to confirm no second insert raced through
-        Thread.sleep(50)
+        // Pump main looper briefly to confirm no second insert raced through
+        val settleDeadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(50)
+        while (System.nanoTime() < settleDeadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
+        }
         Shadows.shadowOf(Looper.getMainLooper()).idle()
         val count = database.query("SELECT COUNT(*) FROM sleep_sessions WHERE isCompleted = 0", null).use { c ->
             c.moveToFirst()
@@ -197,6 +203,26 @@ class SleepTrackingDuplicateStartTest {
         )
         Shadows.shadowOf(Looper.getMainLooper()).idle()
 
+        // Two sleep epochs on the newest session: sub-2-epoch stops are now
+        // discarded as accidental taps instead of finalizing.
+        val epochBase = now - 3600_000L
+        database.sleepEpochDao().insert(
+            SleepEpochEntity(
+                sessionId = newestId,
+                timestampMillis = epochBase,
+                stage = SleepStage.LIGHT.name,
+                movementMagnitude = 0.05f
+            )
+        )
+        database.sleepEpochDao().insert(
+            SleepEpochEntity(
+                sessionId = newestId,
+                timestampMillis = epochBase + 30_000L,
+                stage = SleepStage.LIGHT.name,
+                movementMagnitude = 0.05f
+            )
+        )
+
         service.onStartCommand(
             Intent(context, SleepTrackingService::class.java).apply {
                 action = SleepTrackingService.ACTION_STOP
@@ -206,14 +232,59 @@ class SleepTrackingDuplicateStartTest {
             3
         )
 
-        val deadline = System.currentTimeMillis() + 3_000L
-        while (System.currentTimeMillis() < deadline) {
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3)
+        while (System.nanoTime() < deadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             if (database.sleepSessionDao().getById(newestId)?.isCompleted == true) break
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
 
         assertThat(database.sleepSessionDao().getById(newestId)?.isCompleted).isTrue()
         assertThat(database.sleepSessionDao().getById(olderOrphanId)?.isCompleted).isFalse()
+    }
+
+    @Test
+    fun `coerceTrackableSessionType maps DIARY to MAIN_SLEEP, COMMUTE to NAP, and preserves sleepKinds`() {
+        assertThat(coerceTrackableSessionType(SessionType.DIARY)).isEqualTo(SessionType.MAIN_SLEEP)
+        assertThat(coerceTrackableSessionType(SessionType.COMMUTE)).isEqualTo(SessionType.NAP)
+        for (type in SessionType.sleepKinds) {
+            assertThat(coerceTrackableSessionType(type)).isEqualTo(type)
+        }
+    }
+
+    @Test
+    fun `startTracking coerces COMMUTE to NAP before persisting`() = runBlocking {
+        val vm = newViewModel()
+        vm.startTracking(context, TrackingMode.ACCELEROMETER, SessionType.COMMUTE)
+
+        val deadline = System.currentTimeMillis() + 2_000L
+        while (System.currentTimeMillis() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            if (database.sleepSessionDao().getActiveSession() != null) break
+            Thread.sleep(20)
+        }
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        val active = database.sleepSessionDao().getActiveSession()
+        assertThat(active).isNotNull()
+        assertThat(active!!.sessionType).isEqualTo(SessionType.NAP.name)
+    }
+
+    @Test
+    fun `startTracking coerces DIARY to MAIN_SLEEP before persisting`() = runBlocking {
+        val vm = newViewModel()
+        vm.startTracking(context, TrackingMode.ACCELEROMETER, SessionType.DIARY)
+
+        val deadline = System.currentTimeMillis() + 2_000L
+        while (System.currentTimeMillis() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            if (database.sleepSessionDao().getActiveSession() != null) break
+            Thread.sleep(20)
+        }
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        val active = database.sleepSessionDao().getActiveSession()
+        assertThat(active).isNotNull()
+        assertThat(active!!.sessionType).isEqualTo(SessionType.MAIN_SLEEP.name)
     }
 }

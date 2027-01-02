@@ -102,9 +102,13 @@ class SleepRasterProjectionTest {
             LocalDateTime.of(2026, 1, 6, 14, 0), LocalDateTime.of(2026, 1, 6, 15, 0),
             type = SessionType.NAP, id = 3L
         )
+        val commute = session(
+            LocalDateTime.of(2026, 1, 6, 17, 0), LocalDateTime.of(2026, 1, 6, 17, 45),
+            type = SessionType.COMMUTE, id = 4L
+        )
 
         val rows = rasterRows(
-            sessions = listOf(natural, alarm, nap),
+            sessions = listOf(natural, alarm, nap, commute),
             zone = utc,
             spanHours = 24,
             rowCount = 3,
@@ -116,6 +120,7 @@ class SleepRasterProjectionTest {
         assertEquals(RasterKind.NATURAL, kindsById[1L])
         assertEquals(RasterKind.ALARM, kindsById[2L])
         assertEquals(RasterKind.NAP, kindsById[3L])
+        assertEquals(RasterKind.NAP, kindsById[4L])
     }
 
     @Test
@@ -141,6 +146,88 @@ class SleepRasterProjectionTest {
 
         assertEquals(0f, mar29.startMinute, 0.01f)
         assertEquals(360f, mar29.endMinute, 0.01f)
+    }
+
+    // E1 DST regression: both transition kinds in both zones must project by
+    // elapsed minutes with positive widths and no dropped session.
+
+    @Test
+    fun dstSpringForwardNightInNewYorkMeasuresAbsoluteMinutes() {
+        val newYork = ZoneId.of("America/New_York")
+        // Mar 8 row: midnight EST -> 07:00 EDT is 6 absolute hours (23h day).
+        val night = session(
+            LocalDateTime.of(2026, 3, 7, 23, 0),
+            LocalDateTime.of(2026, 3, 8, 7, 0),
+            zone = newYork
+        )
+
+        val rows = rasterRows(
+            sessions = listOf(night),
+            zone = newYork,
+            spanHours = 24,
+            rowCount = 2,
+            anchorDate = LocalDate.of(2026, 3, 8)
+        )
+        val mar8 = rows.first { it.date == LocalDate.of(2026, 3, 8) }.segments.single()
+
+        assertEquals(0f, mar8.startMinute, 0.01f)
+        assertEquals(360f, mar8.endMinute, 0.01f)
+        assertTrue(mar8.endMinute > mar8.startMinute)
+        assertEquals(1, distinctRecordedSessionCount(rows))
+    }
+
+    @Test
+    fun dstFallBackNightInNewYorkMeasuresAbsoluteMinutes() {
+        val newYork = ZoneId.of("America/New_York")
+        // Nov 1 row: midnight EDT -> 07:00 EST is 8 absolute hours (25h day).
+        val night = session(
+            LocalDateTime.of(2026, 10, 31, 23, 0),
+            LocalDateTime.of(2026, 11, 1, 7, 0),
+            zone = newYork
+        )
+
+        val rows = rasterRows(
+            sessions = listOf(night),
+            zone = newYork,
+            spanHours = 24,
+            rowCount = 2,
+            anchorDate = LocalDate.of(2026, 11, 1)
+        )
+        val nov1 = rows.first { it.date == LocalDate.of(2026, 11, 1) }.segments.single()
+
+        assertEquals(0f, nov1.startMinute, 0.01f)
+        assertEquals(480f, nov1.endMinute, 0.01f)
+        assertTrue(nov1.endMinute > nov1.startMinute)
+        assertEquals(1, distinctRecordedSessionCount(rows))
+    }
+
+    @Test
+    fun dstFallBackNightInBerlinMeasuresAbsoluteMinutesIn48hRows() {
+        val berlin = ZoneId.of("Europe/Berlin")
+        // 23:00 CEST -> 07:00 CET is 9 absolute hours; in the Oct 24 row the
+        // night runs to minute 23:00 + 9h = 1920 of the 48h window.
+        val night = session(
+            LocalDateTime.of(2026, 10, 24, 23, 0),
+            LocalDateTime.of(2026, 10, 25, 7, 0),
+            zone = berlin
+        )
+
+        val rows = rasterRows(
+            sessions = listOf(night),
+            zone = berlin,
+            spanHours = 48,
+            rowCount = 2,
+            anchorDate = LocalDate.of(2026, 10, 25)
+        )
+        val oct24 = rows.first { it.date == LocalDate.of(2026, 10, 24) }.segments.single()
+        val oct25 = rows.first { it.date == LocalDate.of(2026, 10, 25) }.segments.single()
+
+        assertEquals(23 * 60f, oct24.startMinute, 0.01f)
+        assertEquals(32 * 60f, oct24.endMinute, 0.01f)
+        assertEquals(0f, oct25.startMinute, 0.01f)
+        assertEquals(480f, oct25.endMinute, 0.01f)
+        assertTrue(rows.flatMap { it.segments }.all { it.endMinute > it.startMinute })
+        assertEquals(1, distinctRecordedSessionCount(rows))
     }
 
     @Test
@@ -193,5 +280,51 @@ class SleepRasterProjectionTest {
         // 07:00 wake + 15.5h = 22:30 (1350 min); +16.5h = 23:30 (1410 min).
         assertEquals(1350f, bedtime.startMinute, 1f)
         assertEquals(1410f, bedtime.endMinute, 1f)
+    }
+
+    @Test
+    fun summaryCountsDistinctRecordedSessionsNotSegmentsOrPredictions() {
+        // F-5: 1 recorded session (double-plotted across 48h rows) + 2 predicted
+        // overlays must summarize as 1 session, not "4 sleep blocks".
+        val night = session(
+            LocalDateTime.of(2026, 1, 9, 23, 0),
+            LocalDateTime.of(2026, 1, 10, 7, 0)
+        )
+        val sessions = listOf(night)
+        val rows = rasterRows(sessions, utc, spanHours = 48, rowCount = 14, anchorDate = LocalDate.of(2026, 1, 10))
+        val prediction = dev.vic41148.somn.core.domain.usecase.TwoProcessAlertnessUseCase()
+            .predict(sessions, freeRunning = false, zone = utc)!!
+        val overlay = rasterPredictionSegments(prediction, rows.last().date, utc, spanHours = 48)
+        val withPredictions = rows.dropLast(1) + rows.last().copy(segments = rows.last().segments + overlay)
+
+        assertEquals(1, distinctRecordedSessionCount(withPredictions))
+        assertEquals(2, overlay.size)
+    }
+
+    @Test
+    fun tableDeduplicatesRecordedSessionsAndSeparatesPredictions() {
+        val night = session(
+            LocalDateTime.of(2026, 1, 9, 23, 0),
+            LocalDateTime.of(2026, 1, 10, 7, 0)
+        )
+        val sessions = listOf(night)
+        val rows = rasterRows(sessions, utc, spanHours = 48, rowCount = 14, anchorDate = LocalDate.of(2026, 1, 10))
+        val prediction = dev.vic41148.somn.core.domain.usecase.TwoProcessAlertnessUseCase()
+            .predict(sessions, freeRunning = false, zone = utc)!!
+        val overlay = rasterPredictionSegments(prediction, rows.last().date, utc, spanHours = 48)
+        val withPredictions = rows.dropLast(1) + rows.last().copy(segments = rows.last().segments + overlay)
+
+        val recorded = rasterTableRecordedSessions(withPredictions, sessions)
+        val predicted = rasterTablePredictedSegments(withPredictions)
+
+        assertEquals(listOf(night.id), recorded.map { it.id })
+        assertEquals(2, predicted.size)
+        assertTrue(predicted.all { it.second.kind == RasterKind.PREDICTED_SLEEP || it.second.kind == RasterKind.PREDICTED_SIESTA })
+    }
+
+    @Test
+    fun axisLabelsMatch24hAnd48hSpans() {
+        assertEquals(listOf("00", "06", "12", "18", "00"), rasterAxisLabels(24))
+        assertEquals(listOf("00", "12", "00", "12", "00"), rasterAxisLabels(48))
     }
 }

@@ -35,6 +35,15 @@ interface SleepEpochDao {
     @Query("SELECT COUNT(*) FROM sleep_epochs WHERE sessionId = :sessionId AND stage = :stage")
     suspend fun countByStage(sessionId: Long, stage: String): Int
 
+    @Query("SELECT DISTINCT sessionId FROM sleep_epochs")
+    fun observeSessionIdsWithEpochs(): Flow<List<Long>>
+
+    @Query("SELECT DISTINCT sessionId FROM sleep_epochs")
+    suspend fun getSessionIdsWithEpochs(): List<Long>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM sleep_epochs WHERE sessionId = :sessionId)")
+    suspend fun hasEpochs(sessionId: Long): Boolean
+
     @Query("DELETE FROM sleep_epochs WHERE sessionId = :sessionId")
     suspend fun deleteBySession(sessionId: Long)
 

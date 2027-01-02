@@ -104,12 +104,14 @@ fun SleepDebtDetailScreen(
         }
 
         val sleepDebt = debt!!
+        val hasAnyData = sleepDebt.dailyBreakdown.any { it.hasData }
 
         // ---- Summary card ----
         DebtSummaryCard(
             debtMinutes = sleepDebt.totalDebtMinutes,
             level = sleepDebt.level,
-            trend = sleepDebt.trend
+            trend = sleepDebt.trend,
+            hasAnyData = hasAnyData
         )
 
         Spacer(modifier = Modifier.height(20.dp))
@@ -194,13 +196,15 @@ fun SleepDebtDetailScreen(
 private fun DebtSummaryCard(
     debtMinutes: Int,
     level: DebtLevel,
-    trend: DebtTrend
+    trend: DebtTrend,
+    hasAnyData: Boolean
 ) {
-    val levelColor = when (level) {
-        DebtLevel.NONE -> MaterialTheme.colorScheme.primary
-        DebtLevel.MILD -> DebtMild
-        DebtLevel.MODERATE -> DebtModerate
-        DebtLevel.SEVERE -> MaterialTheme.colorScheme.error
+    val levelColor = when {
+        !hasAnyData -> MaterialTheme.colorScheme.onSurfaceVariant
+        level == DebtLevel.NONE -> MaterialTheme.colorScheme.primary
+        level == DebtLevel.MILD -> DebtMild
+        level == DebtLevel.MODERATE -> DebtModerate
+        else -> MaterialTheme.colorScheme.error
     }
 
     Card(
@@ -220,15 +224,23 @@ private fun DebtSummaryCard(
             val debtH = debtMinutes / 60
             val debtM = debtMinutes % 60
             Text(
-                text = if (debtMinutes == 0) stringResource(R.string.habit_sleep_debt_detail_no_debt)
-                else "${if (debtH > 0) "${debtH}h " else ""}${debtM}m",
+                text = when {
+                    !hasAnyData -> "–"
+                    debtMinutes == 0 -> stringResource(R.string.habit_sleep_debt_detail_no_debt)
+                    debtH > 0 -> stringResource(R.string.habit_sleep_debt_detail_duration_hr, debtH, debtM)
+                    else -> stringResource(R.string.habit_sleep_debt_detail_duration_min, debtM)
+                },
                 style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.Bold,
                 color = levelColor
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = if (debtMinutes == 0) stringResource(R.string.habit_sleep_debt_detail_caught_up) else stringResource(R.string.habit_sleep_debt_detail_accumulated),
+                text = when {
+                    !hasAnyData -> stringResource(R.string.habit_sleep_debt_detail_no_nights)
+                    debtMinutes == 0 -> stringResource(R.string.habit_sleep_debt_detail_caught_up)
+                    else -> stringResource(R.string.habit_sleep_debt_detail_accumulated)
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -237,19 +249,21 @@ private fun DebtSummaryCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Level badge
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(levelColor.copy(alpha = 0.2f))
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        text = stringResource(debtLevelLabelRes(level)),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = levelColor,
-                        fontWeight = FontWeight.Bold
-                    )
+                if (hasAnyData) {
+                    // Level badge
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(levelColor.copy(alpha = 0.2f))
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(debtLevelLabelRes(level)),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = levelColor,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
                 // Trend
                 Text(
@@ -273,13 +287,16 @@ private fun debtTrendLabelRes(trend: DebtTrend): Int = when (trend) {
     DebtTrend.IMPROVING -> R.string.debt_trend_improving
     DebtTrend.STABLE -> R.string.debt_trend_stable
     DebtTrend.WORSENING -> R.string.debt_trend_worsening
+    DebtTrend.INSUFFICIENT_DATA -> R.string.debt_trend_insufficient
 }
 
 // ---- 14-day bar chart ----
 
 @Composable
 private fun DebtBarChart(days: List<DailyDebt>) {
-    val dayFormatter = DateTimeFormatter.ofPattern("d/M")
+    // Day-of-month only: "d/M" wraps mid-date ("14/" + "12") in the ~19dp
+    // per-bar column. Bars are sequential, month rollover stays readable.
+    val dayFormatter = DateTimeFormatter.ofPattern("d")
     val maxHeight = 80.dp
     val surplusColor = MaterialTheme.colorScheme.primary
     val deficitColor = MaterialTheme.colorScheme.error
@@ -340,7 +357,9 @@ private fun DebtBarChart(days: List<DailyDebt>) {
                         text = day.date.format(dayFormatter),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }

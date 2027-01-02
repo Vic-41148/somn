@@ -28,6 +28,7 @@ class AlarmReceiver : BroadcastReceiver() {
         const val EXTRA_GRADUAL_SECONDS = "gradual_seconds"
         const val EXTRA_CAPTCHA_TYPE = "captcha_type"
         const val EXTRA_WAKE_WINDOW_MINUTES = "wake_window_minutes"
+        const val EXTRA_SOUND_URI = "sound_uri"
         const val EXTRA_IS_SNOOZE = "is_snooze"
         const val EXTRA_START_FROM_FALLBACK = "start_from_fallback"
         const val EXTRA_OPEN_ALARMS = "open_alarms"
@@ -65,6 +66,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 putExtra(EXTRA_GRADUAL_SECONDS, source.getIntExtra(EXTRA_GRADUAL_SECONDS, 60))
                 putExtra(EXTRA_CAPTCHA_TYPE, source.getStringExtra(EXTRA_CAPTCHA_TYPE))
                 putExtra(EXTRA_WAKE_WINDOW_MINUTES, source.getIntExtra(EXTRA_WAKE_WINDOW_MINUTES, NO_WAKE_WINDOW))
+                putExtra(EXTRA_SOUND_URI, source.getStringExtra(EXTRA_SOUND_URI))
                 putExtra(EXTRA_IS_SNOOZE, source.getBooleanExtra(EXTRA_IS_SNOOZE, false))
                 putExtra(EXTRA_SCHEDULED_TRIGGER_MILLIS, source.getLongExtra(EXTRA_SCHEDULED_TRIGGER_MILLIS, -1L))
                 putExtra(EXTRA_FIRED_BY_SMART_WAKE, source.getBooleanExtra(EXTRA_FIRED_BY_SMART_WAKE, false))
@@ -108,7 +110,8 @@ class AlarmReceiver : BroadcastReceiver() {
             vibration: Boolean,
             gradualSeconds: Int,
             captchaType: String,
-            wakeWindowMinutes: Int
+            wakeWindowMinutes: Int,
+            soundUri: String = ""
         ) {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
@@ -119,6 +122,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 putExtra(EXTRA_GRADUAL_SECONDS, gradualSeconds)
                 putExtra(EXTRA_CAPTCHA_TYPE, captchaType)
                 putExtra(EXTRA_WAKE_WINDOW_MINUTES, wakeWindowMinutes)
+                putExtra(EXTRA_SOUND_URI, soundUri)
                 putExtra(EXTRA_SCHEDULED_TRIGGER_MILLIS, timeInMillis)
             }
 
@@ -144,7 +148,8 @@ class AlarmReceiver : BroadcastReceiver() {
             vibration: Boolean,
             gradualSeconds: Int,
             captchaType: String,
-            wakeWindowMinutes: Int
+            wakeWindowMinutes: Int,
+            soundUri: String = ""
         ) {
             dev.vic41148.somn.feature.alarm.service.PendingSnoozeStore.save(
                 context,
@@ -155,7 +160,8 @@ class AlarmReceiver : BroadcastReceiver() {
                     vibration = vibration,
                     gradualSeconds = gradualSeconds,
                     captchaType = captchaType,
-                    wakeWindowMinutes = wakeWindowMinutes
+                    wakeWindowMinutes = wakeWindowMinutes,
+                    soundUri = soundUri
                 )
             )
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -166,6 +172,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 putExtra(EXTRA_GRADUAL_SECONDS, gradualSeconds)
                 putExtra(EXTRA_CAPTCHA_TYPE, captchaType)
                 putExtra(EXTRA_WAKE_WINDOW_MINUTES, wakeWindowMinutes)
+                putExtra(EXTRA_SOUND_URI, soundUri)
                 putExtra(EXTRA_IS_SNOOZE, true)
             }
             val pendingIntent = PendingIntent.getBroadcast(
@@ -211,7 +218,8 @@ class AlarmReceiver : BroadcastReceiver() {
                         vibration = snooze.vibration,
                         gradualSeconds = snooze.gradualSeconds,
                         captchaType = snooze.captchaType,
-                        wakeWindowMinutes = snooze.wakeWindowMinutes
+                        wakeWindowMinutes = snooze.wakeWindowMinutes,
+                        soundUri = snooze.soundUri
                     )
                 }
         }
@@ -281,6 +289,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 putExtra(EXTRA_GRADUAL_SECONDS, source.getIntExtra(EXTRA_GRADUAL_SECONDS, 60))
                 putExtra(EXTRA_CAPTCHA_TYPE, source.getStringExtra(EXTRA_CAPTCHA_TYPE))
                 putExtra(EXTRA_WAKE_WINDOW_MINUTES, source.getIntExtra(EXTRA_WAKE_WINDOW_MINUTES, NO_WAKE_WINDOW))
+                putExtra(EXTRA_SOUND_URI, source.getStringExtra(EXTRA_SOUND_URI))
                 putExtra(EXTRA_IS_SNOOZE, source.getBooleanExtra(EXTRA_IS_SNOOZE, false))
                 putExtra(EXTRA_SCHEDULED_TRIGGER_MILLIS, source.getLongExtra(EXTRA_SCHEDULED_TRIGGER_MILLIS, -1L))
                 putExtra(EXTRA_FIRED_BY_SMART_WAKE, source.getBooleanExtra(EXTRA_FIRED_BY_SMART_WAKE, false))

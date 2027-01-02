@@ -101,10 +101,17 @@ class SleepDayTest {
     }
 
     @Test
-    fun `non main sleep types alone leave the day empty`() {
+    fun `nap and commute alone leave the day empty`() {
         val commute = session(1, at(12, 1, 8, 0), at(12, 1, 9, 0), type = SessionType.COMMUTE)
-        val shift = session(2, at(12, 1, 10, 0), at(12, 1, 12, 0), type = SessionType.SHIFT)
-        assertThat(mainSleepByWakeDay(listOf(commute, shift), utc)).isEmpty()
+        val nap = session(2, at(12, 1, 10, 0), at(12, 1, 12, 0), type = SessionType.NAP)
+        assertThat(mainSleepByWakeDay(listOf(commute, nap), utc)).isEmpty()
+    }
+
+    @Test
+    fun `shift work fills mainSleepByWakeDay as a primary sleep`() {
+        val shift = session(7, at(12, 1, 8, 0), at(12, 1, 15, 0), type = SessionType.SHIFT)
+        val byDay = mainSleepByWakeDay(listOf(shift), utc)
+        assertThat(byDay[LocalDate.of(2026, 12, 1)]?.id).isEqualTo(7L)
     }
 
     @Test
@@ -152,5 +159,96 @@ class SleepDayTest {
         // 2026-10-25: clocks go back 03:00 -> 02:00, the night is 25h long on the wall clock.
         val s = session(1, at(10, 24, 23, 30, berlin), at(10, 25, 7, 0, berlin))
         assertThat(s.wakeDay(berlin)).isEqualTo(LocalDate.of(2026, 10, 25))
+    }
+
+    // E1 DST regression: wake-day bucketing across both transition kinds in
+    // both zones must land on the local wake date, with the session kept
+    // (not dropped or split) by the wake-day projection.
+
+    @Test
+    fun `new york spring forward night keeps its wake day`() {
+        val newYork = ZoneId.of("America/New_York")
+        // 2026-03-08: clocks jump 02:00 EST -> 03:00 EDT (23h day).
+        val s = session(1, at(3, 7, 23, 30, newYork), at(3, 8, 7, 0, newYork))
+        assertThat(s.wakeDay(newYork)).isEqualTo(LocalDate.of(2026, 3, 8))
+        assertThat(mainSleepByWakeDay(listOf(s), newYork)[LocalDate.of(2026, 3, 8)]?.id)
+            .isEqualTo(1L)
+    }
+
+    @Test
+    fun `new york fall back night keeps its wake day`() {
+        val newYork = ZoneId.of("America/New_York")
+        // 2026-11-01: clocks repeat 01:00-02:00 EST after EDT (25h day).
+        val s = session(1, at(10, 31, 23, 30, newYork), at(11, 1, 7, 0, newYork))
+        assertThat(s.wakeDay(newYork)).isEqualTo(LocalDate.of(2026, 11, 1))
+        assertThat(mainSleepByWakeDay(listOf(s), newYork)[LocalDate.of(2026, 11, 1)]?.id)
+            .isEqualTo(1L)
+    }
+
+    @Test
+    fun `berlin spring forward night keeps its wake day`() {
+        val berlin = ZoneId.of("Europe/Berlin")
+        // 2026-03-29: clocks jump 02:00 CET -> 03:00 CEST (23h day).
+        val s = session(1, at(3, 28, 23, 30, berlin), at(3, 29, 7, 0, berlin))
+        assertThat(s.wakeDay(berlin)).isEqualTo(LocalDate.of(2026, 3, 29))
+        assertThat(mainSleepByWakeDay(listOf(s), berlin)[LocalDate.of(2026, 3, 29)]?.id)
+            .isEqualTo(1L)
+    }
+
+    @Test
+    fun `berlin fall back week buckets each night on its own wake day`() {
+        val berlin = ZoneId.of("Europe/Berlin")
+        val before = session(2, at(10, 23, 23, 30, berlin), at(10, 24, 7, 0, berlin))
+        val transition = session(1, at(10, 24, 23, 30, berlin), at(10, 25, 7, 0, berlin))
+        val after = session(3, at(10, 25, 23, 30, berlin), at(10, 26, 7, 0, berlin))
+        val byDay = mainSleepByWakeDay(listOf(before, transition, after), berlin)
+        assertThat(byDay.keys).containsExactly(
+            LocalDate.of(2026, 10, 24),
+            LocalDate.of(2026, 10, 25),
+            LocalDate.of(2026, 10, 26)
+        )
+        assertThat(byDay[LocalDate.of(2026, 10, 25)]?.id).isEqualTo(1L)
+    }
+
+    @Test
+    fun `rest mode nights are excluded from wake day map and weekly rhythm`() {
+        val healthy = session(1, at(11, 30, 23, 0), at(12, 1, 7, 0))
+        val sick = session(2, at(12, 1, 23, 0), at(12, 2, 7, 0))
+        val sessions = listOf(healthy, sick)
+
+        val byDay = mainSleepByWakeDay(sessions, utc, excludeSinceMillis = sick.startTimeMillis)
+        assertThat(byDay.keys).containsExactly(LocalDate.of(2026, 12, 1))
+
+        val rows = weeklyRhythm(
+            sessions, utc,
+            today = LocalDate.of(2026, 12, 2),
+            excludeSinceMillis = sick.startTimeMillis
+        )
+        assertThat(rows.last().second).isNull()
+        assertThat(rows[rows.lastIndex - 1].second?.id).isEqualTo(1L)
+    }
+
+    @Test
+    fun `weekly rhythm crosses the year boundary by wake day`() {
+        fun wakingOn(day: LocalDate, id: Long): SleepSession {
+            val start = day.minusDays(1).atTime(23, 30).atZone(utc).toInstant().toEpochMilli()
+            val end = day.atTime(7, 0).atZone(utc).toInstant().toEpochMilli()
+            return session(id, start, end)
+        }
+        val firstWake = LocalDate.of(2026, 12, 28)
+        val sessions = (0L..6L).map { wakingOn(firstWake.plusDays(it), it + 1) }
+
+        val rows = weeklyRhythm(sessions, utc, today = LocalDate.of(2027, 1, 3))
+
+        assertThat(rows.map { it.first }).containsExactly(
+            LocalDate.of(2026, 12, 28),
+            LocalDate.of(2026, 12, 29),
+            LocalDate.of(2026, 12, 30),
+            LocalDate.of(2026, 12, 31),
+            LocalDate.of(2027, 1, 1),
+            LocalDate.of(2027, 1, 2),
+            LocalDate.of(2027, 1, 3)
+        ).inOrder()
+        assertThat(rows.count { it.second != null }).isEqualTo(7)
     }
 }

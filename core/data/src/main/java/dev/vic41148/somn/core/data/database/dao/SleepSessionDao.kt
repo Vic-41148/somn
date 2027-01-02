@@ -47,7 +47,8 @@ interface SleepSessionDao {
     suspend fun getAllCompletedSessions(): List<SleepSessionEntity>
 
     @Query(
-        "SELECT * FROM sleep_sessions WHERE isCompleted = 1 AND sessionType IN ('MAIN_SLEEP', 'DIARY') " +
+        "SELECT * FROM sleep_sessions WHERE isCompleted = 1 AND sleepDurationMinutes > 0 " +
+            "AND sessionType IN ('MAIN_SLEEP', 'DIARY', 'SHIFT') " +
             "ORDER BY startTimeMillis DESC LIMIT :limit"
     )
     suspend fun getRecentMainSleepSessions(limit: Int): List<SleepSessionEntity>
@@ -60,13 +61,15 @@ interface SleepSessionDao {
     suspend fun getSessionsOlderThan(cutoffMillis: Long): List<SleepSessionEntity>
 
     @Query(
-        "SELECT * FROM sleep_sessions WHERE isCompleted = 1 AND sessionType IN ('MAIN_SLEEP', 'DIARY') " +
+        "SELECT * FROM sleep_sessions WHERE isCompleted = 1 AND sleepDurationMinutes > 0 " +
+            "AND sessionType IN ('MAIN_SLEEP', 'DIARY', 'SHIFT') " +
             "AND startTimeMillis >= :fromMillis ORDER BY startTimeMillis DESC"
     )
     suspend fun getMainSleepSessionsSince(fromMillis: Long): List<SleepSessionEntity>
 
     @Query(
-        "SELECT * FROM sleep_sessions WHERE isCompleted = 1 AND sessionType IN ('MAIN_SLEEP', 'DIARY') " +
+        "SELECT * FROM sleep_sessions WHERE isCompleted = 1 AND sleepDurationMinutes > 0 " +
+            "AND sessionType IN ('MAIN_SLEEP', 'DIARY', 'SHIFT') " +
             "ORDER BY startTimeMillis DESC"
     )
     fun observeMainSleepSessions(): Flow<List<SleepSessionEntity>>
@@ -80,19 +83,21 @@ interface SleepSessionDao {
     @Query("SELECT COUNT(*) FROM sleep_sessions WHERE isCompleted = 1")
     suspend fun getTotalCompletedCount(): Int
 
-    /** HEALTH-04 / #114: completed sessions pending Health Connect export (excludes SKIPPED_OVERLAP and <10 min). */
+    /** HEALTH-04 / #114: completed tracked sessions pending Health Connect export (excludes SKIPPED_OVERLAP, <10 min, and 0-epoch entries). */
     @Query(
         "SELECT COUNT(*) FROM sleep_sessions WHERE isCompleted = 1 " +
             "AND (endTimeMillis - startTimeMillis) >= 600000 " +
-            "AND (hcSyncState IN ('PENDING', 'FAILED') OR (healthConnectRecordId IS NULL AND hcSyncState IS NULL))"
+            "AND (hcSyncState IN ('PENDING', 'FAILED') OR (healthConnectRecordId IS NULL AND hcSyncState IS NULL)) " +
+            "AND EXISTS (SELECT 1 FROM sleep_epochs e WHERE e.sessionId = sleep_sessions.id)"
     )
     fun observeUnsyncedToHealthConnectCount(): Flow<Int>
 
-    /** PR 2 / #114 sync queue: completed sessions awaiting initial export or edited re-upsert. */
+    /** PR 2 / #114 sync queue: completed tracked sessions awaiting initial export or edited re-upsert (excludes 0-epoch entries). */
     @Query(
         "SELECT * FROM sleep_sessions WHERE isCompleted = 1 " +
             "AND endTimeMillis >= :endedAfterMillis " +
             "AND (hcSyncState IN ('PENDING', 'FAILED') OR (healthConnectRecordId IS NULL AND hcSyncState IS NULL)) " +
+            "AND EXISTS (SELECT 1 FROM sleep_epochs e WHERE e.sessionId = sleep_sessions.id) " +
             "ORDER BY endTimeMillis ASC"
     )
     suspend fun getUnsyncedCompletedSessions(endedAfterMillis: Long): List<SleepSessionEntity>
@@ -128,4 +133,7 @@ interface SleepSessionDao {
 
     @Query("UPDATE sleep_sessions SET moodRating = :mood WHERE id = :sessionId")
     suspend fun updateMood(sessionId: Long, mood: Int)
+
+    @Query("UPDATE sleep_sessions SET moodRating = :mood, sleepScore = :score WHERE id = :sessionId")
+    suspend fun updateMoodAndScore(sessionId: Long, mood: Int, score: Int)
 }

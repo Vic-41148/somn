@@ -3,9 +3,7 @@ package dev.vic41148.somn.core.audio
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.concurrent.CancellationException
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
@@ -77,76 +75,89 @@ class YamnetAudioClassifierTest {
     }
 
     @Test
-    fun `toYamnetWindows slices multi-second buffer into 15600-sample windows`() {
-        val twoPointFiveSec = ShortArray(40_000) { 1000 }
+    fun `toYamnetWindows slices multi-second buffer into 50 percent overlapping 15600-sample windows`() {
+        val twoPointFiveSec = ShortArray(40_000) { i -> i.toShort() }
         val windows = YamnetAudioClassifier.toYamnetWindows(twoPointFiveSec)
-        assertEquals(3, windows.size) // 15600 + 15600 + 8800 (zero-padded)
+        // Offsets: 0, 7800, 15600, 23400, 31200 (8800 samples + zero-pad) -> 5 windows.
+        assertEquals(5, windows.size)
         windows.forEach { assertEquals(YamnetAudioClassifier.WINDOW_SAMPLE_COUNT, it.size) }
-        assertEquals(0f, windows[2][8800], 0.0001f)
+        assertEquals(7800f / 32768f, windows[1][0], 0.0001f)
+        assertEquals(windows[0][7800], windows[1][0], 0.0001f)
+        assertEquals(0f, windows[4][8800], 0.0001f)
     }
 
     @Test
     fun `toYamnetWindows caps buffers longer than MAX_SECONDS`() {
         val fortySec = ShortArray(40 * AudioCollector.SAMPLE_RATE) { 500 }
         val windows = YamnetAudioClassifier.toYamnetWindows(fortySec)
-        // 30s * 16000 = 480000; ceil(480000 / 15600) = 31
-        assertEquals(31, windows.size)
+        // 30s * 16000 = 480000; 7800-sample hop until offset + 15600 >= 480000 -> 61 windows.
+        assertEquals(61, windows.size)
     }
 
     @Test
     fun `YamnetActor executes all work on a single thread and calls onClose`() {
         val threadIds = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
         val closed = AtomicBoolean(false)
+        val closedLatch = CountDownLatch(1)
         val actor = YamnetActor(
             work = {
                 threadIds.add(Thread.currentThread().id)
                 it.size
             },
-            onClose = { closed.set(true) }
+            onClose = {
+                closed.set(true)
+                closedLatch.countDown()
+            }
         )
         val futures = (0 until 5).map { actor.submit(FloatArray(4)) }
         futures.forEach { assertEquals(4, it.get(5, TimeUnit.SECONDS)) }
         actor.close()
-        Thread.sleep(100)
+        assertTrue(closedLatch.await(5, TimeUnit.SECONDS))
         assertEquals(1, threadIds.size)
         assertTrue(closed.get())
     }
 
     @Test
-    fun `YamnetActor drops oldest queued window when capacity is exceeded`() {
-        val gate = CountDownLatch(1)
-        val started = CountDownLatch(1)
-        val singleExec = Executors.newSingleThreadExecutor()
-        val actor = YamnetActor(
-            capacity = 2,
-            executor = singleExec,
-            work = { arr ->
-                if (arr[0] == 0f) {
-                    started.countDown()
-                    gate.await(5, TimeUnit.SECONDS)
-                }
-                arr[0]
-            }
-        )
+    fun `YamnetActor scores all 61 overlapping windows of a 30 second event sequentially with zero drops`() {
+        // Regression: the old 8-slot drop-oldest queue silently skipped most windows
+        // of a 30s event, so a speech veto could miss whole seconds.
+        val executed = java.util.Collections.synchronizedList(mutableListOf<Float>())
+        val actor = YamnetActor<Float>(work = { arr ->
+            executed += arr[0]
+            arr[0]
+        })
         try {
-            val f0 = actor.submit(floatArrayOf(0f))
-            assertTrue(started.await(5, TimeUnit.SECONDS))
-            val f1 = actor.submit(floatArrayOf(1f))
-            val f2 = actor.submit(floatArrayOf(2f))
-            val f3 = actor.submit(floatArrayOf(3f))
+            val windows = (0 until 61).map { floatArrayOf(it.toFloat()) }
+            val results = actor.submitBatch(windows).get(5, TimeUnit.SECONDS)
 
-            assertEquals(1, actor.droppedCount)
-            assertTrue(f1.isCancelled)
-            val thrown = runCatching { f1.get(1, TimeUnit.SECONDS) }.exceptionOrNull()
-            assertTrue(thrown is CancellationException)
-
-            gate.countDown()
-            assertEquals(0f, f0.get(5, TimeUnit.SECONDS), 0.0001f)
-            assertEquals(2f, f2.get(5, TimeUnit.SECONDS), 0.0001f)
-            assertEquals(3f, f3.get(5, TimeUnit.SECONDS), 0.0001f)
+            assertEquals(61, results.size)
+            assertTrue(results.all { it.isSuccess })
+            assertEquals((0 until 61).map { it.toFloat() }, executed.toList())
+            assertEquals(0, actor.droppedCount)
         } finally {
-            gate.countDown()
+            actor.close()
+        }
+    }
+
+    @Test
+    fun `YamnetActor batch failure on one window does not drop the remaining windows`() {
+        val actor = YamnetActor<Float>(work = { arr ->
+            if (arr[0] == 13f) throw IllegalStateException("window failed")
+            arr[0]
+        })
+        try {
+            val windows = (0 until 31).map { floatArrayOf(it.toFloat()) }
+            val results = actor.submitBatch(windows).get(5, TimeUnit.SECONDS)
+
+            assertEquals(31, results.size)
+            assertTrue(results[13].isFailure)
+            assertTrue(results.allSuccessfulExcept(13))
+            assertEquals(0, actor.droppedCount)
+        } finally {
             actor.close()
         }
     }
 }
+
+private fun List<Result<Float>>.allSuccessfulExcept(failedIndex: Int): Boolean =
+    indices.all { index -> index == failedIndex || this[index].isSuccess }

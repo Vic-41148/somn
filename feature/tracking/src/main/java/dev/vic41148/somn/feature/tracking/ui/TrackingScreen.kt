@@ -48,6 +48,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun TrackingScreen(
     onTrackingStopped: (sessionId: Long) -> Unit,
+    onTrackingDiscarded: () -> Unit = {},
     viewModel: SleepTrackingViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -102,7 +103,9 @@ fun TrackingScreen(
         if (hasSeenTracking && !handledStop && !isUserStopping && trackingState == TrackingState.IDLE) {
             val id = lastActiveSessionId ?: return@LaunchedEffect
             handledStop = true
-            onTrackingStopped(id)
+            // A discarded accidental-tap session was deleted at stop: there is
+            // no Morning Review to show, leave back to Home instead.
+            if (viewModel.hasSession(id)) onTrackingStopped(id) else onTrackingDiscarded()
         }
     }
 
@@ -222,7 +225,9 @@ fun TrackingScreen(
                 HypnogramWithTable(
                     stages = liveStages,
                     modifier = Modifier.fillMaxWidth(),
-                    height = 80.dp
+                    height = 80.dp,
+                    startTimeMillis = epochs.takeLast(60).firstOrNull()?.timestampMillis,
+                    epochTimestampsMillis = remember(epochs) { epochs.takeLast(60).map { it.timestampMillis } }
                 )
             }
         }
@@ -235,13 +240,22 @@ fun TrackingScreen(
                 if (handledStop || isUserStopping) return@FilledTonalButton
                 val fallbackId = activeSession?.id ?: lastActiveSessionId
                 isUserStopping = true
-                viewModel.stopTracking(context) { completedId ->
-                    val targetId = completedId ?: fallbackId
-                    if (!handledStop && targetId != null) {
-                        handledStop = true
-                        onTrackingStopped(targetId)
+                viewModel.stopTracking(
+                    context = context,
+                    onStopped = { completedId ->
+                        val targetId = completedId ?: fallbackId
+                        if (!handledStop && targetId != null) {
+                            handledStop = true
+                            onTrackingStopped(targetId)
+                        }
+                    },
+                    onDiscarded = {
+                        if (!handledStop) {
+                            handledStop = true
+                            onTrackingDiscarded()
+                        }
                     }
-                }
+                )
             },
             enabled = !isUserStopping,
             modifier = Modifier

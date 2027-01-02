@@ -42,7 +42,10 @@ data class DailyDebt(
 enum class DebtTrend(val displayName: String, val glyph: String) {
     IMPROVING("Improving", "↑"),
     STABLE("Stable", "→"),
-    WORSENING("Worsening", "↓")
+    WORSENING("Worsening", "↓"),
+
+    /** F-7: fewer than 2 nights on either side of the comparison - no trend claim. */
+    INSUFFICIENT_DATA("Not enough data", "?")
 }
 
 /**

@@ -24,23 +24,28 @@ object NfcAlarmDispatch {
         _activeTask.value = task
     }
 
-    fun isNfcTagIntent(intent: Intent?): Boolean {
-        val action = intent?.action ?: return false
+    internal fun isNfcTagAction(action: String?): Boolean {
+        if (action == null) return false
         return action == NfcAdapter.ACTION_NDEF_DISCOVERED ||
             action == NfcAdapter.ACTION_TAG_DISCOVERED ||
             action == NfcAdapter.ACTION_TECH_DISCOVERED
+    }
+
+    fun isNfcTagIntent(intent: Intent?): Boolean = isNfcTagAction(intent?.action)
+
+    internal fun handleAction(action: String?, fallbackTask: NFCCaptchaTask? = null): Boolean {
+        if (!isNfcTagAction(action)) return false
+        val target = _activeTask.value ?: fallbackTask ?: return false
+        target.onTagDiscovered()
+        return true
     }
 
     /**
      * Delivers an NFC discovery intent to the currently active [NFCCaptchaTask] (or
      * [fallbackTask] if provided). Returns true when an NFC intent was consumed.
      */
-    fun handleIntent(intent: Intent?, fallbackTask: NFCCaptchaTask? = null): Boolean {
-        if (!isNfcTagIntent(intent)) return false
-        val target = _activeTask.value ?: fallbackTask ?: return false
-        target.onTagDiscovered()
-        return true
-    }
+    fun handleIntent(intent: Intent?, fallbackTask: NFCCaptchaTask? = null): Boolean =
+        handleAction(intent?.action, fallbackTask)
 
     fun enableForegroundDispatch(activity: Activity): Boolean {
         val adapter = NfcAdapter.getDefaultAdapter(activity) ?: return false

@@ -42,14 +42,16 @@ object WidgetRings {
         }
         canvas.drawArc(inset, inset, inset + arcSize, inset + arcSize, 0f, 360f, false, track)
 
-        val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = strokePx
-            strokeCap = Paint.Cap.ROUND
-            color = scoreArcColor(score)
+        if (score > 0) {
+            val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = strokePx
+                strokeCap = Paint.Cap.ROUND
+                color = scoreArcColor(score)
+            }
+            val sweep = (score.coerceIn(0, 100) / 100f * 360f).coerceAtLeast(0.5f)
+            canvas.drawArc(inset, inset, inset + arcSize, inset + arcSize, -90f, sweep, false, arc)
         }
-        val sweep = (score.coerceIn(0, 100) / 100f * 360f).coerceAtLeast(0.5f)
-        canvas.drawArc(inset, inset, inset + arcSize, inset + arcSize, -90f, sweep, false, arc)
         return bitmap
     }
 }

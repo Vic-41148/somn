@@ -2,6 +2,8 @@
     <string name="history">История</string>
     <string name="clear">Очистить</string>
     <string name="delete">Удалить</string>
+    <string name="delete_session_title">Удалить этот сеанс?</string>
+    <string name="delete_session_message">Ночь, её фазы и записи будут удалены навсегда. Это действие нельзя отменить.</string>
     <string name="export">Экспорт</string>
     <string name="add_manual_entry">Добавить запись вручную</string>
     <string name="selected_sessions">Выбрано %1$d</string>
@@ -166,6 +168,9 @@
     <string name="analytics_nights_one">%1$d ночь</string>
     <string name="analytics_nights_few">%1$d ночи</string>
     <string name="analytics_nights_other">%1$d ночей</string>
+    <string name="analytics_night_word_one">Ночь</string>
+    <string name="analytics_night_word_few">Ночи</string>
+    <string name="analytics_night_word_other">Ночей</string>
     <string name="session_type_main">Основной сон</string>
     <string name="session_type_nap">Дневной сон</string>
     <string name="session_type_commute">Сон в дороге</string>

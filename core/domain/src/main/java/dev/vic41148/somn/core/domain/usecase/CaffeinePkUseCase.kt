@@ -149,7 +149,8 @@ class CaffeinePkUseCase(private val profile: CaffeineProfile) {
     fun typicalBedtimeMillis(
         sessions: List<SleepSession>,
         date: LocalDate,
-        zone: ZoneId = ZoneId.systemDefault()
+        zone: ZoneId = ZoneId.systemDefault(),
+        referenceMillis: Long? = null
     ): Long {
         val offsetsFromNoon = sessions
             .filter { it.isCompleted && it.countsAsPrimaryNight() }
@@ -166,6 +167,16 @@ class CaffeinePkUseCase(private val profile: CaffeineProfile) {
             offsetsFromNoon[offsetsFromNoon.size / 2]
         }
         val minuteOfDay = (medianOffset + 12 * 60) % 1440
+        if (referenceMillis != null) {
+            val onDate = date.atTime(minuteOfDay / 60, minuteOfDay % 60)
+                .atZone(zone).toInstant().toEpochMilli()
+            return if (onDate > referenceMillis) {
+                onDate
+            } else {
+                date.plusDays(1).atTime(minuteOfDay / 60, minuteOfDay % 60)
+                    .atZone(zone).toInstant().toEpochMilli()
+            }
+        }
         val bedtimeDate = if (minuteOfDay < 12 * 60) date.plusDays(1) else date
         return bedtimeDate.atTime(minuteOfDay / 60, minuteOfDay % 60)
             .atZone(zone).toInstant().toEpochMilli()

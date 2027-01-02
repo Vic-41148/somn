@@ -100,7 +100,7 @@ fun DataExportBackupScreen(
                 title = { Text("Data Export & Backup") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = settingsText("Back"))
                     }
                 }
             )
@@ -422,6 +422,18 @@ fun DataExportBackupScreen(
                     colors = ButtonDefaults.outlinedButtonColors()
                 ) {
                     Text("Restore From Backup File")
+                }
+
+                // P2-19: the last restore failure stays on screen (the snackbar alone
+                // vanished before users could read why the restore was rejected).
+                val lastRestoreError by viewModel.lastRestoreError.collectAsState()
+                if (!lastRestoreError.isNullOrBlank()) {
+                    Text(
+                        text = lastRestoreError!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
                 }
 
                 pendingRestoreUriString?.let { uriStr ->

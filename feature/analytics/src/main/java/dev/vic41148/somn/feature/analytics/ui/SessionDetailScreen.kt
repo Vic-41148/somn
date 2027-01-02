@@ -8,14 +8,9 @@ import android.text.format.DateFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import dev.vic41148.somn.core.ui.theme.SomnMotion
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,7 +21,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -38,12 +35,14 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -68,7 +67,13 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import dev.vic41148.somn.core.domain.model.AudioEvent
 import dev.vic41148.somn.core.domain.model.AudioEventType
+import dev.vic41148.somn.core.domain.model.SessionType
+import dev.vic41148.somn.core.domain.model.SleepScore
+import dev.vic41148.somn.core.domain.model.notableSoundsCount
+import dev.vic41148.somn.core.domain.usecase.AdaptiveStageClassifier
 import dev.vic41148.somn.core.domain.usecase.EditSessionTimeError
+import dev.vic41148.somn.core.domain.usecase.sessionDisplayMetrics
+import dev.vic41148.somn.core.ui.components.AdaptiveSegmentedSelector
 import dev.vic41148.somn.core.ui.components.AudioTimeline
 import dev.vic41148.somn.core.ui.components.ExpandablePickerCard
 import dev.vic41148.somn.core.ui.components.HypnogramWithTable
@@ -91,6 +96,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private sealed interface SessionDetailLoadState {
+    data object Loading : SessionDetailLoadState
+    data object Missing : SessionDetailLoadState
+    data class Found(val session: dev.vic41148.somn.core.domain.model.SleepSession) : SessionDetailLoadState
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SessionDetailScreen(
@@ -98,11 +109,58 @@ fun SessionDetailScreen(
     onBack: () -> Unit,
     viewModel: AnalyticsViewModel = hiltViewModel()
 ) {
-    val sessions by viewModel.sessions.collectAsState()
+    val loadState by produceState<SessionDetailLoadState>(
+        initialValue = SessionDetailLoadState.Loading,
+        key1 = sessionId
+    ) {
+        viewModel.observeSession(sessionId).collect { loaded ->
+            value = if (loaded != null) {
+                SessionDetailLoadState.Found(loaded)
+            } else {
+                SessionDetailLoadState.Missing
+            }
+        }
+    }
     androidx.compose.runtime.LaunchedEffect(sessionId) {
         viewModel.ensureDefaultTags()
     }
-    val session = sessions.find { it.id == sessionId } ?: return
+    val session = when (val state = loadState) {
+        is SessionDetailLoadState.Found -> state.session
+        SessionDetailLoadState.Loading, SessionDetailLoadState.Missing -> {
+            val allowSleepDetailScreenshots by viewModel.allowSleepDetailScreenshots.collectAsState()
+            dev.vic41148.somn.core.ui.components.SecureScreen(enabled = !allowSleepDetailScreenshots)
+            Scaffold(
+                topBar = {
+                    TopAppBar(
+                        title = { Text("") },
+                        navigationIcon = {
+                            IconButton(onClick = onBack) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
+                            }
+                        }
+                    )
+                }
+            ) { padding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (state is SessionDetailLoadState.Loading) {
+                        CircularProgressIndicator()
+                    } else {
+                        Text(
+                            text = stringResource(R.string.session_not_found),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            return
+        }
+    }
     
     val audioEvents by viewModel.observeAudioEvents(sessionId).collectAsState(initial = emptyList())
     val epochs by viewModel.observeEpochs(sessionId).collectAsState(initial = emptyList())
@@ -127,8 +185,17 @@ fun SessionDetailScreen(
     }
 
     val timeFormatPref by viewModel.timeFormatPreference.collectAsState()
+    val trackingMode by viewModel.trackingMode.collectAsState()
+    val phonePlacement by viewModel.phonePlacement.collectAsState()
     val showScores by viewModel.showStreaksScores.collectAsState()
     val allowSleepDetailScreenshots by viewModel.allowSleepDetailScreenshots.collectAsState()
+    val scoreDetails by produceState<SleepScore?>(
+        initialValue = null,
+        key1 = session,
+        key2 = epochs
+    ) {
+        value = viewModel.scoreDetailsForSession(session, epochs)
+    }
     val locale = LocalConfiguration.current.locales[0]
     val use24h = resolve24h(timeFormatPref, locale, DateFormat.is24HourFormat(LocalContext.current))
     val sessionZone = remember(session.timezoneId) {
@@ -151,6 +218,7 @@ fun SessionDetailScreen(
     dev.vic41148.somn.core.ui.components.SecureScreen(enabled = !allowSleepDetailScreenshots)
 
     var showEditTimesDialog by rememberSaveable { mutableStateOf(false) }
+    var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
     var selectedAudioEventId by remember { mutableStateOf<Long?>(null) }
     var eventFilter by remember { mutableStateOf<AudioEventType?>(null) }
     var timelineExpanded by remember { mutableStateOf(false) }
@@ -165,14 +233,88 @@ fun SessionDetailScreen(
     val epochsCsvLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/csv")
     ) { uri ->
-        if (uri != null) viewModel.exportEpochsCsvTo(context, epochs, sessionZone, uri)
+        // Placement/mode are the current preference values, the same source the
+        // display metrics above use; sessions do not persist their own values.
+        if (uri != null) {
+            viewModel.exportEpochsCsvTo(
+                context, epochs, sessionZone, uri,
+                placement = phonePlacement, mode = trackingMode
+            )
+        }
     }
     val visibleEvents = remember(audioEvents, eventFilter) {
         if (eventFilter == null) audioEvents
         else audioEvents.filter { it.type == eventFilter }
     }
+    val clipEvents = remember(visibleEvents) {
+        visibleEvents.filter { it.clipPath != null }
+    }
+    val clipsZipLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportAllClipsZipTo(context, clipEvents, uri)
+        }
+    }
     val clipPlayer = rememberAudioClipPlayer { path ->
         withContext(Dispatchers.IO) { viewModel.playableClip(path) }
+    }
+    // F-2 retroactive: sessions stored before the fix (restored backups) can
+    // carry epoch-count durations that exceed time in bed; display the
+    // timestamp-derived duration whenever epochs are available.
+    val displaySleepMinutes = remember(epochs, session) {
+        if (epochs.isNotEmpty()) {
+            dev.vic41148.somn.core.domain.usecase.timestampDerivedSleepDurationMinutes(
+                epochs, session.startTimeMillis, session.endTimeMillis
+            )
+        } else {
+            session.sleepDurationMinutes
+        }
+    }
+    val displayEfficiencyPercent = if (session.timeInBedMinutes > 0) {
+        (displaySleepMinutes * 100 / session.timeInBedMinutes).coerceIn(0, 100)
+    } else {
+        session.sleepEfficiency.toInt()
+    }
+    // F-1/F-12/v0.2.8: flat-signal (or all-UNKNOWN) nights show stages and efficiency as not estimated,
+    // retroactively for stored pre-F-1 sessions whose epochs are all one flat stage.
+    val metrics = remember(session, epochs, displayEfficiencyPercent, trackingMode, phonePlacement) {
+        sessionDisplayMetrics(
+            session = session,
+            epochs = epochs,
+            efficiencyPercentOverride = displayEfficiencyPercent,
+            mode = trackingMode,
+            placement = phonePlacement
+        )
+    }
+    val stagesNotEstimated = metrics.stagesNotEstimated
+    val displayEpochs = remember(epochs, stagesNotEstimated) {
+        if (stagesNotEstimated) AdaptiveStageClassifier.asStagesNotEstimated(epochs) else epochs
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text(stringResource(R.string.delete_session_title)) },
+            text = { Text(stringResource(R.string.delete_session_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDeleteConfirm = false
+                    viewModel.deleteSession(session)
+                    onBack()
+                }) {
+                    Text(
+                        stringResource(R.string.delete),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
     }
 
     Scaffold(
@@ -185,14 +327,20 @@ fun SessionDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = {
-                        viewModel.deleteSession(session)
-                        onBack()
-                    }) {
+                    IconButton(onClick = { showDeleteConfirm = true }) {
                         Icon(Icons.Default.Delete, stringResource(R.string.delete), tint = MaterialTheme.colorScheme.error)
                     }
                 }
             )
+        },
+        bottomBar = {
+            if (clipEvents.isNotEmpty()) {
+                AudioNowPlayingDeck(
+                    events = clipEvents,
+                    player = clipPlayer,
+                    formatTime = { millis -> timeFormat.format(Date(millis)) }
+                )
+            }
         }
     ) { padding ->
         Column(
@@ -205,9 +353,34 @@ fun SessionDetailScreen(
         ) {
             // Score
             if (showScores) {
-                SleepScoreRing(score = session.sleepScore, size = 120.dp, strokeWidth = 10.dp)
-                Spacer(modifier = Modifier.height(8.dp))
+                if (session.sessionType.isOvernightScored() && session.sleepScore > 0 && !metrics.efficiencyNotEstimated) {
+                    SleepScoreRing(score = session.sleepScore, size = 120.dp, strokeWidth = 10.dp)
+                    scoreDetails?.let { details ->
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = details.explanationFor(locale),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
             }
+
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer
+            ) {
+                Text(
+                    text = stringResource(sessionTypeLabelRes(session.sessionType)),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
 
             val timeRangeLabel = "${timeFormat.format(Date(session.startTimeMillis))} → ${timeFormat.format(Date(session.endTimeMillis))}"
             Text(
@@ -239,44 +412,78 @@ fun SessionDetailScreen(
 
             // Metrics, uniform 3-column grid so every stat reads at the same weight.
             SleepCard(title = stringResource(R.string.sleep_metrics)) {
-                val hours = session.sleepDurationMinutes / 60
-                val mins = session.sleepDurationMinutes % 60
+                val hours = displaySleepMinutes / 60
+                val mins = displaySleepMinutes % 60
                 PillRow {
                     MetricChip(label = stringResource(R.string.duration), value = stringResource(R.string.duration_hm, hours, mins), modifier = Modifier.weight(1f).fillMaxHeight())
                     MetricChip(label = stringResource(R.string.in_bed), value = stringResource(R.string.duration_hm, session.timeInBedMinutes / 60, session.timeInBedMinutes % 60), modifier = Modifier.weight(1f).fillMaxHeight())
-                    MetricChip(label = stringResource(R.string.efficiency), value = "${session.sleepEfficiency.toInt()}%", modifier = Modifier.weight(1f).fillMaxHeight())
+                    MetricChip(label = stringResource(R.string.efficiency), value = metrics.efficiencyText, modifier = Modifier.weight(1f).fillMaxHeight())
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 PillRow {
-                    MetricChip(label = stringResource(R.string.onset), value = stringResource(R.string.onset_minutes, session.sleepOnsetMinutes), modifier = Modifier.weight(1f).fillMaxHeight())
-                    MetricChip(label = stringResource(R.string.deep), value = "${session.deepSleepPercent.toInt()}%", modifier = Modifier.weight(1f).fillMaxHeight())
-                    MetricChip(label = stringResource(R.string.rem), value = "${session.remSleepPercent.toInt()}%", modifier = Modifier.weight(1f).fillMaxHeight())
+                    MetricChip(
+                        label = stringResource(R.string.onset),
+                        value = if (metrics.onsetNotEstimated) "—" else stringResource(R.string.onset_minutes, session.sleepOnsetMinutes),
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
+                    MetricChip(label = stringResource(R.string.deep), value = metrics.deepText, modifier = Modifier.weight(1f).fillMaxHeight())
+                    MetricChip(label = stringResource(R.string.rem), value = metrics.remText, modifier = Modifier.weight(1f).fillMaxHeight())
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 PillRow {
-                    MetricChip(label = stringResource(R.string.light), value = "${session.lightSleepPercent.toInt()}%", modifier = Modifier.weight(1f).fillMaxHeight())
+                    MetricChip(label = stringResource(R.string.light), value = metrics.lightText, modifier = Modifier.weight(1f).fillMaxHeight())
                     MetricChip(label = stringResource(R.string.wakes), value = "${session.wakeEvents}", modifier = Modifier.weight(1f).fillMaxHeight())
-                    MetricChip(label = stringResource(R.string.sounds), value = "${audioEvents.size}", modifier = Modifier.weight(1f).fillMaxHeight())
+                    MetricChip(label = stringResource(R.string.sounds), value = "${audioEvents.notableSoundsCount()}", modifier = Modifier.weight(1f).fillMaxHeight())
                 }
             }
 
             if (epochs.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(16.dp))
                 SleepCard(title = stringResource(R.string.sleep_stages)) {
-                    val stages = remember(epochs) { epochs.map { it.stage } }
+                    val stages = remember(displayEpochs) { displayEpochs.map { it.stage } }
                     HypnogramWithTable(
                         stages = stages,
                         modifier = Modifier.fillMaxWidth(),
                         height = 100.dp,
                         audioEvents = audioEvents,
-                        startTimeMillis = epochs.firstOrNull()?.timestampMillis
+                        startTimeMillis = session.startTimeMillis,
+                        epochTimestampsMillis = remember(displayEpochs) { displayEpochs.map { it.timestampMillis } },
+                        sessionEndMillis = session.endTimeMillis,
+                        showStageLabels = !stagesNotEstimated
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = stringResource(R.string.estimated_from_phone_movement),
+                        text = stringResource(
+                            if (stagesNotEstimated) R.string.stages_not_estimated_note
+                            else R.string.estimated_from_phone_movement
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+
+                // F-12: signal-quality state is visible instead of silently absent.
+                if (stagesNotEstimated || session.avgBreathingRateBrpm == null) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    SleepCard(title = stringResource(R.string.signal_quality_title)) {
+                        Column {
+                            if (stagesNotEstimated) {
+                                Text(
+                                    text = stringResource(R.string.stages_not_estimated_note),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            if (session.avgBreathingRateBrpm == null) {
+                                if (stagesNotEstimated) Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = stringResource(R.string.signal_quality_breathing_not_measured),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -345,6 +552,12 @@ fun SessionDetailScreen(
             if (visibleEvents.isNotEmpty()) {
                 SleepCard(
                     title = stringResource(R.string.audio_timeline),
+                    modifier = if (!timelineExpanded) {
+                        Modifier.clickable { timelineExpanded = true }
+                    } else {
+                        Modifier
+                    },
+                    onHeaderClick = { timelineExpanded = !timelineExpanded },
                     action = {
                         IconButton(onClick = { timelineExpanded = !timelineExpanded }) {
                             Icon(
@@ -359,18 +572,8 @@ fun SessionDetailScreen(
                 ) {
                     AnimatedVisibility(
                         visible = timelineExpanded,
-                        enter = expandVertically(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        ) + fadeIn(animationSpec = tween(durationMillis = 150)),
-                        exit = shrinkVertically(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        ) + fadeOut(animationSpec = tween(durationMillis = 100))
+                        enter = SomnMotion.expandTop(),
+                        exit = SomnMotion.collapseTop()
                     ) {
                         Column {
                             AudioTimeline(
@@ -406,17 +609,30 @@ fun SessionDetailScreen(
                     PillRow {
                         val snoreCount = audioEvents.count { it.type == AudioEventType.SNORE && !it.excludedFromStats }
                         val coughCount = audioEvents.count { it.type == AudioEventType.COUGH && !it.excludedFromStats }
-                        val talkCount = audioEvents.count { it.type == AudioEventType.TALK }
+                        val talkCount = audioEvents.count { it.type == AudioEventType.TALK && !it.excludedFromStats }
                         MetricChip(label = stringResource(R.string.snoring), value = "$snoreCount", modifier = Modifier.weight(1f).fillMaxHeight())
                         MetricChip(label = stringResource(R.string.coughs), value = "$coughCount", modifier = Modifier.weight(1f).fillMaxHeight())
                         MetricChip(label = stringResource(R.string.talking), value = "$talkCount", modifier = Modifier.weight(1f).fillMaxHeight())
+                    }
+                    // F-13: Movement/Ambient/Other counted like the timeline
+                    // legend (all events), so tiles and legend agree on totals.
+                    Spacer(modifier = Modifier.height(8.dp))
+                    PillRow {
+                        val movementCount = audioEvents.count { it.type == AudioEventType.MOVEMENT }
+                        val ambientCount = audioEvents.count { it.type == AudioEventType.AMBIENT }
+                        val otherCount = audioEvents.count {
+                            it.type == AudioEventType.SNEEZE || it.type == AudioEventType.BREATHING ||
+                                it.type == AudioEventType.DEVICE_NOISE || it.type == AudioEventType.ANOMALY
+                        }
+                        MetricChip(label = stringResource(R.string.audio_events_movement), value = "$movementCount", modifier = Modifier.weight(1f).fillMaxHeight())
+                        MetricChip(label = stringResource(R.string.audio_events_ambient), value = "$ambientCount", modifier = Modifier.weight(1f).fillMaxHeight())
+                        MetricChip(label = stringResource(R.string.audio_events_other), value = "$otherCount", modifier = Modifier.weight(1f).fillMaxHeight())
                     }
                 }
                 Spacer(modifier = Modifier.height(16.dp))
             }
 
             // Recordings: every event that kept a clip, with one shared player.
-            val clipEvents = visibleEvents.filter { it.clipPath != null }
             if (clipEvents.isNotEmpty()) {
                 AudioRecordingsCard(
                     events = clipEvents,
@@ -428,6 +644,9 @@ fun SessionDetailScreen(
                         clipExportLauncher.launch(
                             "somn_${event.type.name.lowercase()}_${event.id}.wav"
                         )
+                    },
+                    onExportAllClick = {
+                        clipsZipLauncher.launch("somn_clips_${session.id}.zip")
                     }
                 )
                 Spacer(modifier = Modifier.height(16.dp))
@@ -505,12 +724,13 @@ fun SessionDetailScreen(
         EditSessionTimesDialog(
             initialStartMillis = session.startTimeMillis,
             initialEndMillis = session.endTimeMillis,
+            initialSessionType = session.sessionType,
             timezoneId = session.timezoneId,
             use24h = use24h,
             validateWindow = viewModel::validateEditWindow,
             onDismiss = { showEditTimesDialog = false },
-            onSave = { newStart, newEnd ->
-                viewModel.editSessionTimes(session.id, newStart, newEnd)
+            onSave = { newStart, newEnd, newType ->
+                viewModel.editSessionTimes(session.id, newStart, newEnd, newType)
             }
         )
     }
@@ -520,11 +740,12 @@ fun SessionDetailScreen(
 private fun EditSessionTimesDialog(
     initialStartMillis: Long,
     initialEndMillis: Long,
+    initialSessionType: SessionType,
     timezoneId: String,
     use24h: Boolean,
     validateWindow: (Long, Long) -> EditSessionTimeError?,
     onDismiss: () -> Unit,
-    onSave: suspend (Long, Long) -> EditSessionTimeError?
+    onSave: suspend (Long, Long, SessionType) -> EditSessionTimeError?
 ) {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
@@ -541,6 +762,8 @@ private fun EditSessionTimesDialog(
 
     var startMillis by rememberSaveable { mutableLongStateOf(initialStartMillis) }
     var endMillis by rememberSaveable { mutableLongStateOf(initialEndMillis) }
+    var selectedTypeName by rememberSaveable { mutableStateOf(initialSessionType.name) }
+    val selectedType = SessionType.entries.firstOrNull { it.name == selectedTypeName } ?: initialSessionType
     var saveError by remember { mutableStateOf<EditSessionTimeError?>(null) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -623,6 +846,24 @@ private fun EditSessionTimesDialog(
                     Text(Instant.ofEpochMilli(endMillis).atZone(sessionZone).format(formatter))
                 }
 
+                if (initialSessionType != SessionType.DIARY) {
+                    val sessionTypeLabels = SessionType.sleepKinds.associateWith {
+                        stringResource(sessionTypeLabelRes(it))
+                    }
+                    Text(
+                        text = stringResource(R.string.session_type_label),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    AdaptiveSegmentedSelector(
+                        options = SessionType.sleepKinds,
+                        selectedOption = selectedType,
+                        labelFor = { sessionTypeLabels.getValue(it) },
+                        onSelect = { selectedTypeName = it.name },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
                 if (errorText != null) {
                     Text(
                         text = errorText,
@@ -638,7 +879,12 @@ private fun EditSessionTimesDialog(
                 onClick = {
                     saving = true
                     scope.launch {
-                        val err = onSave(startMillis, endMillis)
+                        val effectiveType = if (initialSessionType == SessionType.DIARY) {
+                            SessionType.DIARY
+                        } else {
+                            selectedType
+                        }
+                        val err = onSave(startMillis, endMillis, effectiveType)
                         saving = false
                         if (err == null) onDismiss() else saveError = err
                     }
@@ -669,6 +915,12 @@ private fun SessionTagsCard(sessionId: Long, viewModel: AnalyticsViewModel) {
     var tagsExpanded by remember { mutableStateOf(false) }
     SleepCard(
         title = stringResource(R.string.tags),
+        modifier = if (!tagsExpanded) {
+            Modifier.clickable { tagsExpanded = true }
+        } else {
+            Modifier
+        },
+        onHeaderClick = { tagsExpanded = !tagsExpanded },
         action = {
             IconButton(onClick = { tagsExpanded = !tagsExpanded }) {
                 Icon(
@@ -682,18 +934,8 @@ private fun SessionTagsCard(sessionId: Long, viewModel: AnalyticsViewModel) {
     ) {
         AnimatedVisibility(
             visible = tagsExpanded,
-            enter = expandVertically(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            ) + fadeIn(animationSpec = tween(durationMillis = 150)),
-            exit = shrinkVertically(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            ) + fadeOut(animationSpec = tween(durationMillis = 100))
+            enter = SomnMotion.expandTop(),
+            exit = SomnMotion.collapseTop()
         ) {
             Column {
                 if (allTags.isEmpty()) {

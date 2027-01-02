@@ -2,6 +2,9 @@
     <string name="history">History</string>
     <string name="clear">Clear</string>
     <string name="delete">Delete</string>
+    <string name="delete_session_title">Delete this session?</string>
+    <string name="delete_session_message">This permanently deletes the night, its stages and any recordings. This cannot be undone.</string>
+    <string name="session_not_found">This session is no longer available.</string>
     <string name="export">Export</string>
     <string name="add_manual_entry">Add a manual entry</string>
     <string name="selected_sessions">%1$d Selected</string>
@@ -127,6 +130,7 @@
     <string name="mood_great">Great</string>
     <string name="show_more_clips">Show more (%1$d more)</string>
     <string name="trends_need_more_nights">Track a few more nights to see trends over time.</string>
+    <string name="trends_diary_only_empty">Diary nights count by duration only, so there is no sensor score or efficiency to chart yet. Tracked nights will appear here.</string>
     <string name="trend_target">Target</string>
     <string name="trend_latest">Latest</string>
     <string name="trend_average">Average</string>
@@ -136,6 +140,12 @@
     <string name="edit_times">Edit times</string>
     <string name="export_night_csv">Export night CSV</string>
     <string name="estimated_from_phone_movement">Estimated from phone movement</string>
+    <string name="stages_not_estimated_note">Stages not estimated — phone barely moved</string>
+    <string name="signal_quality_title">Signal quality</string>
+    <string name="signal_quality_breathing_not_measured">Breathing: not measured</string>
+    <string name="audio_events_movement">Movement</string>
+    <string name="audio_events_ambient">Ambient</string>
+    <string name="audio_events_other">Other</string>
     <string name="edit_times_title">Edit Sleep Times</string>
     <string name="start_time">Start time</string>
     <string name="end_time">End time</string>
@@ -152,7 +162,12 @@
     <string name="sleep_chart_48h">48h</string>
     <string name="sleep_chart_view_table">View as table</string>
     <string name="sleep_chart_view_chart">View as chart</string>
-    <string name="sleep_chart_summary">Sleep chart with %1$d sleep blocks</string>
+    <string name="sleep_chart_summary">Sleep chart with %1$d recorded sleep sessions</string>
+    <string name="sleep_chart_summary_one">Sleep chart with 1 recorded sleep session</string>
+    <string name="sleep_chart_48h_overlap">In 48h mode rows overlap by a day, so the same night can appear on two rows. Outlined bars are predictions, listed separately in the table.</string>
+    <string name="sleep_chart_table_window_24h">24h rows covering %1$s to %2$s. Each recorded night is listed once.</string>
+    <string name="sleep_chart_table_window_48h">48h rows covering %1$s to %2$s; each row spans two days, so nights may repeat in the chart. Each recorded night is listed once here.</string>
+    <string name="raster_table_predicted_heading">Predicted (estimates, not recorded)</string>
     <string name="raster_kind_natural">natural</string>
     <string name="raster_kind_alarm">alarm</string>
     <string name="raster_kind_alarm_edge">(wake edge)</string>
@@ -166,6 +181,9 @@
     <string name="analytics_nights_one">%1$d night</string>
     <string name="analytics_nights_few">%1$d nights</string>
     <string name="analytics_nights_other">%1$d nights</string>
+    <string name="analytics_night_word_one">Night</string>
+    <string name="analytics_night_word_few">Nights</string>
+    <string name="analytics_night_word_other">Nights</string>
     <string name="session_type_main">Main Sleep</string>
     <string name="session_type_nap">Nap</string>
     <string name="session_type_commute">Commute</string>
@@ -246,4 +264,11 @@
     <string name="no_tags_yet">No tags yet. They appear here after your first tagged night.</string>
     <string name="recording_play_failed">Could not play this recording.</string>
     <string name="recording_file_missing">Recording file is missing.</string>
+    <string name="csv_saved">CSV saved</string>
+    <string name="csv_save_failed">Could not save CSV</string>
+    <string name="clip_saved">Clip saved</string>
+    <string name="clip_save_failed">Could not save clip</string>
+    <string name="export_all_clips">Export all clips (ZIP)</string>
+    <string name="clips_zip_saved">Exported %1$d clips</string>
+    <string name="clips_zip_save_failed">Could not export clips</string>
 </resources>

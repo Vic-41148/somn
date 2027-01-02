@@ -15,8 +15,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.vic41148.somn.feature.winddown.R
+
+internal const val ADHD_DOT_COUNT = 4
+
+internal fun adhdActiveDot(tapCount: Int): Int = Math.floorMod(tapCount, ADHD_DOT_COUNT)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,23 +64,39 @@ fun ADHDCooldownScreen(
             )
             Spacer(modifier = Modifier.height(32.dp))
 
+            val activeDot = adhdActiveDot(count)
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                repeat(4) { idx ->
+                repeat(ADHD_DOT_COUNT) { idx ->
+                    val dotLabel = stringResource(R.string.adhd_dot_label, idx + 1)
                     Box(
                         modifier = Modifier
                             .size(64.dp)
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = dotLabel
+                                selected = idx == activeDot
+                            }
                             .clickable { count++ },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "●",
                             style = MaterialTheme.typography.displaySmall,
-                            color = if (count % 4 == idx) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = when {
+                                idx < activeDot -> MaterialTheme.colorScheme.primary
+                                idx == activeDot -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
                         )
                     }
                 }
             }
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = stringResource(R.string.adhd_step, activeDot + 1),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

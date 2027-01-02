@@ -2,7 +2,7 @@
 <resources>
     <string name="habit_correlation_insights_back">Back</string>
     <string name="habit_correlation_insights_subtitle">How your habits connect to your sleep</string>
-    <string name="habit_correlation_insights_intro">These patterns are personal to you, not population averages. Minimum %1$d sleep sessions needed per correlation. Findings from fewer nights are a tentative early read. They firm up as you log more.</string>
+    <string name="habit_correlation_insights_intro">These patterns are personal to you, not population averages. Minimum %1$d sleep sessions needed per correlation, so findings appear once you have logged at least that many nights.</string>
     <string name="habit_correlation_insights_caffeine">Caffeine → Sleep Onset</string>
     <string name="habit_correlation_insights_alcohol">Alcohol → Efficiency</string>
     <string name="habit_correlation_insights_stress">Stress → Wake Events</string>
@@ -36,6 +36,9 @@
     <string name="habit_sleep_debt_detail_earlier">%1$d min earlier</string>
     <string name="habit_sleep_debt_detail_nights">Nights: %1$d</string>
     <string name="habit_sleep_debt_detail_no_debt">No debt!</string>
+    <string name="habit_sleep_debt_detail_no_nights">Track a night to start tracking sleep debt</string>
+    <string name="habit_sleep_debt_detail_duration_hr">%1$dh %2$dm</string>
+    <string name="habit_sleep_debt_detail_duration_min">%1$dm</string>
     <string name="habit_sleep_debt_detail_caught_up">You are all caught up</string>
     <string name="habit_sleep_debt_detail_accumulated">the accumulated sleep debt</string>
     <string name="habit_daily_log_time">Time</string>

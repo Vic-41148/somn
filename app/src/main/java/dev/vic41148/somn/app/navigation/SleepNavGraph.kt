@@ -13,7 +13,9 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
@@ -48,6 +50,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dev.vic41148.somn.app.integration.UpdateIntegration
+import dev.vic41148.somn.core.notifications.NotificationEngine
 import dev.vic41148.somn.feature.alarm.receiver.AlarmReceiver
 import dev.vic41148.somn.feature.alarm.service.AlarmService
 import dev.vic41148.somn.feature.alarm.ui.AlarmEditScreen
@@ -202,6 +205,33 @@ fun SleepNavGraph(
                 navController.navigateToTab(Screen.Alarms)
             }
         }
+        // Tracking-toggle widget tap-through: HomeScreen owns consuming EXTRA_START_TRACKING,
+        // so when the app is warm on another tab, route to Home first WITHOUT removing the
+        // extra (R4 P1-1). Leaving it in the intent for a later Home visit started tracking
+        // unexpectedly long after the tap.
+        if (activeIntent?.getBooleanExtra(SleepTrackingService.EXTRA_START_TRACKING, false) == true) {
+            if (isOnboardingCompleted && navController.currentDestination?.route != Screen.Home.route) {
+                navController.navigateToTab(Screen.Home)
+            }
+        }
+        // Wind-down reminder tap-through: straight to the toolkit.
+        if (activeIntent?.getBooleanExtra(NotificationEngine.EXTRA_OPEN_WIND_DOWN, false) == true) {
+            activeIntent.removeExtra(NotificationEngine.EXTRA_OPEN_WIND_DOWN)
+            if (isOnboardingCompleted) {
+                navController.navigate("wind_down") {
+                    launchSingleTop = true
+                }
+            }
+        }
+        // Backup-failure tap-through: straight to Data Export & Backup.
+        if (activeIntent?.getBooleanExtra(NotificationEngine.EXTRA_OPEN_DATA_EXPORT, false) == true) {
+            activeIntent.removeExtra(NotificationEngine.EXTRA_OPEN_DATA_EXPORT)
+            if (isOnboardingCompleted) {
+                navController.navigate("data_export") {
+                    launchSingleTop = true
+                }
+            }
+        }
     }
 
     Scaffold(
@@ -281,7 +311,22 @@ fun SleepNavGraph(
             // ---- Main tabs ----
 
             composable(Screen.Home.route) {
-                Box {
+                Column {
+                    // In-flow banner: it takes layout space above Home instead of
+                    // overlaying and clipping the Session Type row underneath it.
+                    updateIntegrations.forEach {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                        ) {
+                            it.HomeBanner(
+                                onOpenUpdates = { navController.navigate("updates") },
+                                onGoToBackup = { navController.navigate("data_export") }
+                            )
+                        }
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
                     HomeScreen(
                         onNavigateToTracking = {
                             navController.navigate("tracking") {
@@ -292,7 +337,9 @@ fun SleepNavGraph(
                             navController.navigate("morning_review/$sessionId")
                         },
                         onNavigateToSessionDetail = { sessionId ->
-                            navController.navigate("session_detail/$sessionId")
+                            navController.navigate("session_detail/$sessionId") {
+                                launchSingleTop = true
+                            }
                         },
                         onNavigateToDebt = { navController.navigate("sleep_debt") },
                         onNavigateToTrends = { navController.navigate("trends") },
@@ -302,13 +349,6 @@ fun SleepNavGraph(
                         // could not reliably return to Home.
                         onNavigateToAlarms = { navController.navigateToTab(Screen.Alarms) }
                     )
-                    // In-app update banner (standalone channel only). Rendered as an overlay so the
-                    // store channel, whose integration is a no-op composable, draws nothing here.
-                    updateIntegrations.forEach {
-                        it.HomeBanner(
-                            onOpenUpdates = { navController.navigate("updates") },
-                            onGoToBackup = { navController.navigate("data_export") }
-                        )
                     }
                 }
             }
@@ -323,7 +363,9 @@ fun SleepNavGraph(
             composable(Screen.History.route) {
                 HistoryScreen(
                     onSessionClick = { sessionId ->
-                        navController.navigate("session_detail/$sessionId")
+                        navController.navigate("session_detail/$sessionId") {
+                            launchSingleTop = true
+                        }
                     },
                     onNavigateToCircadian = {
                         navController.navigate("circadian_insights")
@@ -384,6 +426,9 @@ fun SleepNavGraph(
                         navController.navigate("morning_review/$sessionId") {
                             popUpTo("tracking") { inclusive = true }
                         }
+                    },
+                    onTrackingDiscarded = {
+                        navController.popBackStack("tracking", inclusive = true)
                     }
                 )
             }
@@ -410,7 +455,16 @@ fun SleepNavGraph(
                 val sessionId = backStackEntry.arguments?.getLong("sessionId") ?: return@composable
                 SessionDetailScreen(
                     sessionId = sessionId,
-                    onBack = { navController.popBackStack() }
+                    onBack = {
+                        if (!navController.popBackStack()) {
+                            navController.navigate(Screen.Home.route) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    inclusive = false
+                                }
+                                launchSingleTop = true
+                            }
+                        }
+                    }
                 )
             }
 

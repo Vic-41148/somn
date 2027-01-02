@@ -89,30 +89,95 @@ internal fun breathingStateAt(elapsedMs: Long): BreathingCycleState {
     }
 }
 
+internal data class BreathingTickResult(
+    val state: BreathingCycleState,
+    val phaseChanged: Boolean,
+    val elapsedMs: Long
+)
+
+/**
+ * Pure frame-clock state controller for the 4-7-8 breathing exercise: tracks elapsed time,
+ * pause/resume offset, phase-edge haptic signaling, and reset/cancel back to the initial phase.
+ */
+internal class BreathingSessionController {
+    private var anchorNanos: Long = -1L
+    private var accumulatedMs: Long = 0L
+    private var lastPhase: Int = -1
+    var isPaused: Boolean = false
+        private set
+    var isCancelled: Boolean = false
+        private set
+    var currentState: BreathingCycleState = breathingStateAt(0L)
+        private set
+
+    fun onFrame(frameTimeNanos: Long): BreathingTickResult {
+        if (isPaused || isCancelled) {
+            return BreathingTickResult(currentState, phaseChanged = false, elapsedMs = accumulatedMs)
+        }
+        if (anchorNanos < 0L) {
+            anchorNanos = frameTimeNanos
+        }
+        val frameElapsedMs = ((frameTimeNanos - anchorNanos).coerceAtLeast(0L)) / 1_000_000L
+        val totalMs = accumulatedMs + frameElapsedMs
+        val next = breathingStateAt(totalMs)
+        val changed = next.phase != lastPhase
+        lastPhase = next.phase
+        currentState = next
+        return BreathingTickResult(next, phaseChanged = changed, elapsedMs = totalMs)
+    }
+
+    fun pause(atFrameTimeNanos: Long) {
+        if (isPaused || isCancelled) return
+        if (anchorNanos >= 0L) {
+            accumulatedMs += ((atFrameTimeNanos - anchorNanos).coerceAtLeast(0L)) / 1_000_000L
+        }
+        anchorNanos = -1L
+        isPaused = true
+    }
+
+    fun resume() {
+        if (!isPaused || isCancelled) return
+        anchorNanos = -1L
+        isPaused = false
+    }
+
+    fun cancel() {
+        anchorNanos = -1L
+        accumulatedMs = 0L
+        lastPhase = -1
+        isPaused = false
+        isCancelled = true
+        currentState = breathingStateAt(0L)
+    }
+
+    fun reset() {
+        anchorNanos = -1L
+        accumulatedMs = 0L
+        lastPhase = -1
+        isPaused = false
+        isCancelled = false
+        currentState = breathingStateAt(0L)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BreathingExerciseScreen(
     onBack: () -> Unit = {}
 ) {
     val haptic = LocalHapticFeedback.current
-    var cycleState by remember { mutableStateOf(breathingStateAt(0L)) }
-    var startFrameNanos by remember { mutableLongStateOf(-1L) }
+    val controller = remember { BreathingSessionController() }
+    var cycleState by remember { mutableStateOf(controller.currentState) }
 
     // Frame-clock driven 4-7-8 timing stays synchronized with prompts/haptics regardless of
     // system MotionDurationScale (#215, F-47).
     LaunchedEffect(Unit) {
-        var lastPhase = -1
         while (true) {
             withFrameNanos { frameTimeNanos ->
-                if (startFrameNanos < 0L) {
-                    startFrameNanos = frameTimeNanos
-                }
-                val elapsedMs = ((frameTimeNanos - startFrameNanos).coerceAtLeast(0L)) / 1_000_000L
-                val next = breathingStateAt(elapsedMs)
-                cycleState = next
-                if (next.phase != lastPhase) {
-                    lastPhase = next.phase
-                    val feedback = if (next.phase == 1) {
+                val tick = controller.onFrame(frameTimeNanos)
+                cycleState = tick.state
+                if (tick.phaseChanged) {
+                    val feedback = if (tick.state.phase == 1) {
                         HapticFeedbackType.TextHandleMove
                     } else {
                         HapticFeedbackType.LongPress

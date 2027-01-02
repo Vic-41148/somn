@@ -1,6 +1,7 @@
 package dev.vic41148.somn.core.domain.usecase
 
 import dev.vic41148.somn.core.domain.model.JetLagRisk
+import dev.vic41148.somn.core.domain.model.SessionType
 import dev.vic41148.somn.core.domain.model.SleepSession
 import dev.vic41148.somn.core.domain.model.SocialJetLag
 import java.time.DayOfWeek
@@ -33,7 +34,9 @@ class SocialJetLagUseCase {
      * @return [SocialJetLag] result, or null if insufficient weekday/weekend data.
      */
     fun calculate(sessions: List<SleepSession>): SocialJetLag? {
-        val completed = sessions.filter { it.isCompleted && it.endTimeMillis > 0 }
+        val completed = sessions.filter {
+            it.isCompleted && it.endTimeMillis > 0 && it.sessionType != SessionType.SHIFT
+        }
 
         val weekdaySessions = completed.filter { isWeekday(it) }
         val weekendSessions  = completed.filter { !isWeekday(it) }

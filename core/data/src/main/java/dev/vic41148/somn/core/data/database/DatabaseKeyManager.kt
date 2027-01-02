@@ -51,12 +51,34 @@ class DatabaseKeyManager @Inject constructor(
         loadNative()
         val keyFile = keyFile()
         val key = if (keyFile.exists()) {
-            encryption.decryptBytes(keyFile.readBytes())
+            try {
+                encryption.decryptBytes(keyFile.readBytes())
+            } catch (e: IllegalArgumentException) {
+                // Truncated/corrupt key blob: fail descriptively and leave both files
+                // untouched. Regenerating a key here would silently orphan the database.
+                throw IllegalStateException(
+                    "Stored database key is corrupt or truncated; " +
+                        "database and key files left untouched.", e
+                )
+            } catch (e: javax.crypto.AEADBadTagException) {
+                throw IllegalStateException(
+                    "Stored database key is corrupt or truncated; " +
+                        "database and key files left untouched.", e
+                )
+            } catch (e: javax.crypto.BadPaddingException) {
+                throw IllegalStateException(
+                    "Stored database key is corrupt or truncated; " +
+                        "database and key files left untouched.", e
+                )
+            }
         } else {
             val fresh = ByteArray(32).also { SecureRandom().nextBytes(it) }
             // Persist before first use so a crash never strands an encrypted DB whose key
             // was lost, a leftover plaintext DB is re-migrated on the next launch.
-            keyFile.writeBytes(encryption.encryptBytes(fresh))
+            // Atomic (temp file + fsync + rename): a kill mid-write can never leave a
+            // truncated key file behind, and an existing valid key is never truncated
+            // in place.
+            writeFileAtomically(keyFile, encryption.encryptBytes(fresh))
             fresh
         }
         migratePlaintextIfNeeded(key)
@@ -88,9 +110,11 @@ class DatabaseKeyManager @Inject constructor(
      */
     private val nativeLoaded = AtomicBoolean(false)
 
+    internal var nativeLoader: () -> Unit = { System.loadLibrary("sqlcipher") }
+
     private fun loadNative() {
         if (nativeLoaded.compareAndSet(false, true)) {
-            System.loadLibrary("sqlcipher")
+            nativeLoader()
         }
     }
 
@@ -641,5 +665,44 @@ class DatabaseKeyManager @Inject constructor(
         } catch (_: Exception) {
             false
         }
+    }
+}
+
+/**
+ * Writes [bytes] to [target] atomically: sibling temp file, `fd.sync()`, then rename.
+ * A crash or kill mid-write leaves either the old file fully intact or the new file
+ * fully in place — never a truncated [target]. Rename stays within one directory, so
+ * it is atomic on the filesystems Android uses here. If the rename cannot complete,
+ * the temp file is removed and the previous target (if any) is left untouched.
+ */
+internal fun writeFileAtomically(target: File, bytes: ByteArray) {
+    val tmp = File(target.parentFile, "${target.name}.tmp")
+    try {
+        java.io.FileOutputStream(tmp).use { out ->
+            out.write(bytes)
+            out.flush()
+            out.fd.sync()
+        }
+        if (!tmp.renameTo(target)) {
+            // Same-directory rename failing is rare (target open elsewhere); fall back
+            // to an atomic move, and only copy when the target does not exist yet —
+            // never truncate an existing valid file in place.
+            try {
+                java.nio.file.Files.move(
+                    tmp.toPath(), target.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE
+                )
+            } catch (_: Exception) {
+                if (target.exists()) {
+                    throw java.io.IOException(
+                        "Could not move ${tmp.name} into place over existing ${target.name}"
+                    )
+                }
+                tmp.copyTo(target)
+                tmp.delete()
+            }
+        }
+    } finally {
+        if (tmp.exists()) tmp.delete()
     }
 }

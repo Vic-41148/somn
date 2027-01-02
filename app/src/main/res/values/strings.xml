@@ -23,6 +23,7 @@
     <string name="widget_rhythm_title">This week</string>
     <string name="widget_rhythm_desc">Seven nights as bars with the weekly count</string>
     <string name="widget_rhythm_count">%1$d/7 nights</string>
+    <string name="widget_rhythm_count_one">%1$d/7 night</string>
     <string name="widget_toggle_live">Live</string>
     <string name="widget_toggle_live_hint">Tracking now — tap to open</string>
     <string name="widget_briefing_empty">No sleep data yet. Track tonight!</string>

@@ -31,3 +31,25 @@ dependencies {
     testImplementation(libs.truth)
     testImplementation(libs.org.json)
 }
+
+kover {
+    reports {
+        filters {
+            excludes {
+                classes("*_Factory*", "*_MembersInjector*", "*Hilt_*", "*.BuildConfig")
+            }
+        }
+        verify {
+            rule("core:domain coverage floor") {
+                bound {
+                    minValue.set(84)
+                    coverageUnits.set(kotlinx.kover.gradle.plugin.dsl.CoverageUnit.LINE)
+                }
+                bound {
+                    minValue.set(66)
+                    coverageUnits.set(kotlinx.kover.gradle.plugin.dsl.CoverageUnit.BRANCH)
+                }
+            }
+        }
+    }
+}

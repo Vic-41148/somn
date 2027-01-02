@@ -65,21 +65,15 @@ class BackupVerificationAndPrefixTest {
         val source = File(tempDir, "source.bin").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
         val matchingCopy = File(tempDir, "match.bin").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
         val mismatchCopy = File(tempDir, "mismatch.bin").apply { writeBytes(byteArrayOf(1, 2, 3, 9)) }
+        val truncatedCopy = File(tempDir, "truncated.bin").apply { writeBytes(byteArrayOf(1, 2)) }
+        val emptyCopy = File(tempDir, "empty.bin").apply { writeBytes(byteArrayOf()) }
+        val sourceDigest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(source.readBytes())
 
-        assertThat(backupRepository.verifyWrittenBytes(DocumentFile.fromFile(matchingCopy), source)).isTrue()
-        assertThat(backupRepository.verifyWrittenBytes(DocumentFile.fromFile(mismatchCopy), source)).isFalse()
-
-        val repoSource = File(System.getProperty("user.dir"))
-            .let { dir ->
-                var d: File? = dir
-                while (d != null && !File(d, "core/data/src/main").exists()) d = d.parentFile
-                File(
-                    d!!,
-                    "core/data/src/main/java/dev/vic41148/somn/core/data/repository/BackupRepository.kt"
-                )
-            }
-            .readText()
-        assertThat(repoSource).contains("source.inputStream().use { digestOf(it) }")
+        assertThat(backupRepository.verifyWrittenBytes(DocumentFile.fromFile(matchingCopy), sourceDigest)).isTrue()
+        assertThat(backupRepository.verifyWrittenBytes(DocumentFile.fromFile(mismatchCopy), sourceDigest)).isFalse()
+        assertThat(backupRepository.verifyWrittenBytes(DocumentFile.fromFile(truncatedCopy), sourceDigest)).isFalse()
+        assertThat(backupRepository.verifyWrittenBytes(DocumentFile.fromFile(emptyCopy), sourceDigest)).isFalse()
     }
 
     @Test
@@ -94,20 +88,28 @@ class BackupVerificationAndPrefixTest {
         assertThat(
             backupRepository.invalidBackupFailureRes(encrypted = true, prefix = byteArrayOf(0x0C, 1, 2))
         ).isEqualTo(R.string.backup_invalid)
+    }
 
-        val repoSource = File(System.getProperty("user.dir"))
-            .let { dir ->
-                var d: File? = dir
-                while (d != null && !File(d, "core/data/src/main").exists()) d = d.parentFile
-                File(
-                    d!!,
-                    "core/data/src/main/java/dev/vic41148/somn/core/data/repository/BackupRepository.kt"
-                )
-            }
-            .readText()
-        val isEncryptedIndex = repoSource.indexOf("keyManager.isEncryptedSQLite(staging, key)")
-        val legacyClassifyIndex = repoSource.indexOf("invalidBackupFailureRes(encrypted, prefix)")
-        assertThat(isEncryptedIndex).isGreaterThan(0)
-        assertThat(legacyClassifyIndex).isGreaterThan(isEncryptedIndex)
+    @Test
+    fun restoreDatabase_rejectsCorruptEncryptedBackupWithoutModifyingLiveDb() = runBlocking {
+        val db = database.openHelper.writableDatabase
+        db.execSQL("CREATE TABLE IF NOT EXISTS sentinel (id INTEGER PRIMARY KEY)")
+        db.execSQL("INSERT INTO sentinel VALUES (77)")
+
+        val crypto = PortableCrypto()
+        val kek = crypto.deriveKek("correct-key-123".toCharArray())
+        val encBytes = crypto.encrypt("SQLite format 3\u0000stub".toByteArray(), kek)
+        encBytes[encBytes.lastIndex] = (encBytes[encBytes.lastIndex].toInt() xor 0xFF).toByte()
+        val encFile = File(tempDir, "backup.somn.enc").apply { writeBytes(encBytes) }
+
+        val result = backupRepository.restoreDatabase(Uri.fromFile(encFile), "correct-key-123")
+        assertThat(result).isInstanceOf(BackupRepository.RestoreResult.Failure::class.java)
+        assertThat((result as BackupRepository.RestoreResult.Failure).databaseClosed).isFalse()
+
+        val count = db.query("SELECT COUNT(*) FROM sentinel").use {
+            it.moveToFirst()
+            it.getInt(0)
+        }
+        assertThat(count).isEqualTo(1)
     }
 }

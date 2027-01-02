@@ -86,11 +86,11 @@ class CircadianAndTagsTest {
             seasonalAnalysisUseCase = SeasonalAnalysisUseCase()
         )
 
-        val deadline = System.currentTimeMillis() + 2_000L
-        while (System.currentTimeMillis() < deadline) {
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2)
+        while (System.nanoTime() < deadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             if (!vm.isLoading.value) break
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
 
         assertThat(vm.isLoading.value).isFalse()
@@ -120,11 +120,11 @@ class CircadianAndTagsTest {
         assertThat(tagRepository.observeAllTags().first()).isEmpty()
 
         vm.ensureDefaultTags()
-        val deadline = System.currentTimeMillis() + 2_000L
-        while (System.currentTimeMillis() < deadline) {
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2)
+        while (System.nanoTime() < deadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             if (tagRepository.observeAllTags().first().isNotEmpty()) break
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
 
         assertThat(tagRepository.observeAllTags().first()).isNotEmpty()
