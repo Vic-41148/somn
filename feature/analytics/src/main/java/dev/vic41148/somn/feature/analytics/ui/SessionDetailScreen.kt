@@ -259,6 +259,17 @@ fun SessionDetailScreen(
     val clipPlayer = rememberAudioClipPlayer { path ->
         withContext(Dispatchers.IO) { viewModel.playableClip(path) }
     }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner, clipPlayer) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+                clipPlayer.pause()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val effectiveSelectedAudioEventId = clipPlayer.activeEventId ?: selectedAudioEventId
     // F-2 retroactive: sessions stored before the fix (restored backups) can
     // carry epoch-count durations that exceed time in bed; display the
     // timestamp-derived duration whenever epochs are available.
@@ -582,13 +593,17 @@ fun SessionDetailScreen(
                         sessionDurationMillis = (session.endTimeMillis - session.startTimeMillis).coerceAtLeast(1000),
                         startLabel = timeFormat.format(Date(session.startTimeMillis)),
                         endLabel = timeFormat.format(Date(session.endTimeMillis)),
-                        selectedEventId = selectedAudioEventId,
+                        selectedEventId = effectiveSelectedAudioEventId,
                         onEventSelected = { event ->
                             selectedAudioEventId = event.id
-                            event.clipPath?.let { clipPlayer.play(event) }
+                            if (event.clipPath != null) {
+                                clipPlayer.play(event)
+                            } else {
+                                clipPlayer.stop()
+                            }
                         }
                     )
-                    val selected = visibleEvents.find { it.id == selectedAudioEventId }
+                    val selected = visibleEvents.find { it.id == effectiveSelectedAudioEventId }
                     if (selected != null && selected.clipPath == null) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
@@ -638,7 +653,7 @@ fun SessionDetailScreen(
                     events = clipEvents,
                     player = clipPlayer,
                     formatTime = { millis -> timeFormat.format(Date(millis)) },
-                    selectedEventId = selectedAudioEventId,
+                    selectedEventId = effectiveSelectedAudioEventId,
                     onShareClick = { event ->
                         pendingClipExport = event
                         clipExportLauncher.launch(
