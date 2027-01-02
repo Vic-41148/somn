@@ -46,6 +46,12 @@ import kotlin.math.sqrt
  * - sustained movement: 30s epoch mean/stage from [AccelerometerCollector.epochFlow];
  * - sharp motion: debounced lift/motion sample from [AccelerometerCollector.liftEvents]
  *   (whose own 1.5 m/s^2 sharp-motion gate stays separate).
+ *
+ * The instant (~3s) line alone looked ~10x more sensitive than overnight
+ * tracking (#210): a short tap fills a 30-sample window but is diluted tenfold
+ * in the real 300-sample epoch mean. The test therefore also shows a rolling
+ * 30s window ([RollingMovementWindow] over [TRACKING_EPOCH_SAMPLES]) so users
+ * see the tracking-epoch equivalent live instead of waiting for [epochFlow].
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -120,6 +126,10 @@ private fun SmartWakeMovementTest(threshold: Float) {
     var testing by remember { mutableStateOf(false) }
     var liveMean by remember { mutableFloatStateOf(0f) }
     var liveStage by remember { mutableStateOf(SleepStage.DEEP) }
+    var rollingMean by remember { mutableFloatStateOf(0f) }
+    var rollingStage by remember { mutableStateOf(SleepStage.DEEP) }
+    var rollingFill by remember { mutableFloatStateOf(0f) }
+    var rollingFull by remember { mutableStateOf(false) }
     var epochStage by remember { mutableStateOf<SleepStage?>(null) }
     var epochMean by remember { mutableFloatStateOf(0f) }
     var motionMagnitude by remember { mutableStateOf<Float?>(null) }
@@ -131,11 +141,17 @@ private fun SmartWakeMovementTest(threshold: Float) {
 
     if (testing) {
         val window = remember { mutableListOf<Float>() }
+        val rollingWindow = remember { RollingMovementWindow(TRACKING_EPOCH_SAMPLES) }
         val classify = remember { ClassifySleepStageUseCase() }
         LaunchedEffect(testing) {
             window.clear()
+            rollingWindow.reset()
             liveMean = 0f
             liveStage = SleepStage.DEEP
+            rollingMean = 0f
+            rollingStage = SleepStage.DEEP
+            rollingFill = 0f
+            rollingFull = false
             epochStage = null
             epochMean = 0f
             motionMagnitude = null
@@ -149,6 +165,11 @@ private fun SmartWakeMovementTest(threshold: Float) {
                         val variance = window.map { (it - mean) * (it - mean) }.average().toFloat()
                         liveMean = mean
                         liveStage = classify(mean, sqrt(variance.toDouble()).toFloat())
+                        rollingWindow.add(sample)
+                        rollingMean = rollingWindow.mean()
+                        rollingStage = classify(rollingMean, rollingWindow.populationStdDev())
+                        rollingFill = rollingWindow.fillFraction
+                        rollingFull = rollingWindow.isFull
                     }
                 }
                 launch {
@@ -179,6 +200,8 @@ private fun SmartWakeMovementTest(threshold: Float) {
     val epochWouldWake = epochStage?.let {
         smartAlarm.shouldWakeEarly(insideWindow, alarmTime, 30, it, epochMean, threshold)
     } ?: false
+    val rollingWouldWake = rollingFull &&
+        smartAlarm.shouldWakeEarly(insideWindow, alarmTime, 30, rollingStage, rollingMean, threshold)
     val motionWouldWake = motionMagnitude?.let {
         smartAlarm.shouldWakeEarly(insideWindow, alarmTime, 30, SleepStage.AWAKE, it, threshold)
     } ?: false
@@ -205,6 +228,25 @@ private fun SmartWakeMovementTest(threshold: Float) {
                     liveStage.name.lowercase(Locale.US)
                 ),
                 style = MaterialTheme.typography.bodySmall
+            )
+            Text(
+                text = when {
+                    !rollingFull -> stringResource(
+                        R.string.smart_wake_test_rolling_waiting,
+                        String.format(Locale.US, "%.0f", rollingFill * 100f)
+                    )
+                    rollingWouldWake -> stringResource(
+                        R.string.smart_wake_test_rolling_wake,
+                        String.format(Locale.US, "%.2f", rollingMean)
+                    )
+                    else -> stringResource(
+                        R.string.smart_wake_test_rolling_hold,
+                        String.format(Locale.US, "%.2f", rollingMean)
+                    )
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp)
             )
             Text(
                 text = if (epochStage == null) {
@@ -240,3 +282,45 @@ private fun SmartWakeMovementTest(threshold: Float) {
 
 private const val TEST_WINDOW_SAMPLES = 30
 private const val MOTION_DEBOUNCE_MS = 30_000L
+
+/** Samples in one real tracking epoch: 30 s at the collector's 10 Hz rate. */
+internal const val TRACKING_EPOCH_SAMPLES = 300
+
+/**
+ * Fixed-size rolling window over per-sample movement deviations, mirroring how
+ * [AccelerometerCollector] averages one 30 s epoch. Pure JVM so the window math
+ * is unit-testable without a device; oldest samples drop out once full.
+ */
+internal class RollingMovementWindow(private val maxSamples: Int) {
+
+    init {
+        require(maxSamples > 0) { "maxSamples must be positive" }
+    }
+
+    private val samples = ArrayDeque<Float>()
+
+    val size: Int get() = samples.size
+
+    val isFull: Boolean get() = samples.size >= maxSamples
+
+    val fillFraction: Float get() = samples.size.toFloat() / maxSamples
+
+    fun add(sample: Float) {
+        samples.addLast(sample)
+        while (samples.size > maxSamples) samples.removeFirst()
+    }
+
+    fun reset() {
+        samples.clear()
+    }
+
+    fun mean(): Float = if (samples.isEmpty()) 0f else samples.average().toFloat()
+
+    /** Population standard deviation, matching the collector's epoch variability. */
+    fun populationStdDev(): Float {
+        if (samples.isEmpty()) return 0f
+        val mean = mean()
+        val variance = samples.map { (it - mean) * (it - mean) }.average().toFloat()
+        return sqrt(variance.toDouble()).toFloat()
+    }
+}

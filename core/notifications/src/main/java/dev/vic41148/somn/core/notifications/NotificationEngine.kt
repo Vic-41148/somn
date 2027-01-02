@@ -98,5 +98,10 @@ class NotificationEngine @Inject constructor(
         const val CHANNEL_ALERTS = "somn_alerts_channel"
         const val CHANNEL_REPORTS = "somn_reports_channel"
         const val CHANNEL_REMINDERS = "somn_reminders_channel"
+
+        // Notification tap-through destination extras, consumed by the app NavGraph.
+        // Defined here because the senders live in this module and cannot import app classes.
+        const val EXTRA_OPEN_WIND_DOWN = "dev.vic41148.somn.extra.OPEN_WIND_DOWN"
+        const val EXTRA_OPEN_DATA_EXPORT = "dev.vic41148.somn.extra.OPEN_DATA_EXPORT"
     }
 }

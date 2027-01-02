@@ -11,7 +11,8 @@ import java.time.ZoneId
 
 class BehaviorScienceTest {
 
-    private val zone = ZoneId.systemDefault()
+    private val zone: ZoneId = java.time.ZoneOffset.UTC
+    private val fixedToday: LocalDate = LocalDate.of(2026, 3, 15)
 
     private fun sessionOn(date: LocalDate, score: Int = 70, efficiency: Float = 88f) =
         SleepSession(
@@ -70,6 +71,22 @@ class BehaviorScienceTest {
         assertThat(impact.insight).contains("about the same")
     }
 
+    @Test
+    fun `tag impact voices russian lower direction with pluralized counts`() {
+        val nights = List(6) { TaggedNight(true, 64) } + List(41) { TaggedNight(false, 72) }
+        val impact = tagImpact("Travel", nights, java.util.Locale("ru"))!!
+        assertThat(impact.insight).contains("Ночи с меткой 'Travel' в среднем на 8 очков ниже")
+        assertThat(impact.insight).contains("6 ночей vs 41 ночь")
+    }
+
+    @Test
+    fun `tag impact voices russian about the same`() {
+        val nights = List(5) { TaggedNight(true, 60) } + List(5) { TaggedNight(false, 60) }
+        val impact = tagImpact("Nap", nights, java.util.Locale("ru"))!!
+        assertThat(impact.insight).contains("примерно такая же")
+        assertThat(impact.insight).contains("5 ночей vs 5 ночей")
+    }
+
     // ---- Efficiency slide ----
 
     @Test
@@ -126,7 +143,8 @@ class BehaviorScienceTest {
 
     @Test
     fun `detectShifts finds alcohol doubling plus efficiency slide`() {
-        val today = LocalDate.now()
+        val today = fixedToday
+        val nowMillis = today.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
         val sessions = (1..60).map { ago ->
             sessionOn(
                 today.minusDays(ago.toLong()),
@@ -138,15 +156,35 @@ class BehaviorScienceTest {
             listOf(2, 5, 9, 13, 17, 21, 25, 29).forEach { add(alcoholLog(today.minusDays(it.toLong()))) }
             listOf(35, 45, 55).forEach { add(alcoholLog(today.minusDays(it.toLong()))) }
         }
-        val flags = detectShifts(sessions, logs)
+        val flags = detectShifts(sessions, logs, nowMillis = nowMillis, zone = zone)
         assertThat(flags.map { it.title }).contains("Alcohol frequency doubled this month")
         assertThat(flags.map { it.title }).hasSize(2)
     }
 
     @Test
     fun `detectShifts quiet on healthy data`() {
-        val today = LocalDate.now()
+        val today = fixedToday
+        val nowMillis = today.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
         val sessions = (1..60).map { sessionOn(today.minusDays(it.toLong())) }
+        assertThat(detectShifts(sessions, emptyList(), nowMillis = nowMillis, zone = zone)).isEmpty()
+    }
+
+    @Test
+    fun `detectShifts ignores diary self-reported efficiency`() {
+        val today = LocalDate.now()
+        // Prior window tracked at 88%; recent window is diary-only at 70%. The
+        // diary block must not manufacture an efficiency slide.
+        val sessions = (1..60).map { ago ->
+            val base = sessionOn(
+                today.minusDays(ago.toLong()),
+                efficiency = if (ago <= 30) 70f else 88f
+            )
+            if (ago <= 30) {
+                base.copy(sessionType = dev.vic41148.somn.core.domain.model.SessionType.DIARY)
+            } else {
+                base
+            }
+        }
         assertThat(detectShifts(sessions, emptyList())).isEmpty()
     }
 }

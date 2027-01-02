@@ -319,9 +319,65 @@ class MigrationTest {
 
     @Test
     fun migrateAll_2To16_inOneShot() {
-        helper.createDatabase(TEST_DB, 2).apply { close() }
+        helper.createDatabase(TEST_DB, 2).apply {
+            execSQL(
+                """
+                INSERT INTO sleep_sessions
+                (id, startTimeMillis, endTimeMillis, sleepDurationMinutes, timeInBedMinutes,
+                 sleepEfficiency, sleepOnsetMinutes, wakeEvents, deepSleepPercent, lightSleepPercent,
+                 remSleepPercent, sleepScore, moodRating, notes, isCompleted)
+                VALUES (7, 1700000000000, 1700028800000, 450, 480, 93.75, 15, 2, 22.0, 58.0, 20.0, 88, 4, 'seeded v2 note', 1)
+                """.trimIndent()
+            )
+            execSQL(
+                """
+                INSERT INTO sleep_epochs
+                (id, sessionId, timestampMillis, stage, movementMagnitude, movementVariability)
+                VALUES (11, 7, 1700000900000, 'DEEP', 0.02, 0.01)
+                """.trimIndent()
+            )
+            execSQL(
+                """
+                INSERT INTO user_profile
+                (id, dateOfBirth, biologicalSex, lifeStage, chronotype, chronotypeMeqScore,
+                 adhdMode, asdMode, medicationTracking, targetSleepHours, pregnancyTrimester,
+                 pregnancyDueDate, cycleLength, lastPeriodStartDate, shiftWorker, timezoneId, onboardingCompleted)
+                VALUES (1, '1995-04-12', 'FEMALE', 'NONE', 'INTERMEDIATE', 50,
+                        0, 0, 0, 7.5, NULL, NULL, 28, NULL, 0, 'UTC', 1)
+                """.trimIndent()
+            )
+            close()
+        }
 
-        helper.runMigrationsAndValidate(TEST_DB, 16, true, *ALL_MIGRATIONS)
+        val db = helper.runMigrationsAndValidate(TEST_DB, 16, true, *ALL_MIGRATIONS)
+        db.query(
+            "SELECT id, sleepDurationMinutes, notes, timezoneId, isHomeSleep, alarmUsed, sessionType " +
+                "FROM sleep_sessions"
+        ).use { c ->
+            assertThat(c.count).isEqualTo(1)
+            assertThat(c.moveToFirst()).isTrue()
+            assertThat(c.getLong(0)).isEqualTo(7L)
+            assertThat(c.getInt(1)).isEqualTo(450)
+            assertThat(c.getString(2)).isEqualTo("seeded v2 note")
+            assertThat(c.getString(3)).isEqualTo("UTC")
+            assertThat(c.getInt(4)).isEqualTo(1)
+            assertThat(c.getInt(5)).isEqualTo(0)
+            assertThat(c.getString(6)).isEqualTo("MAIN_SLEEP")
+        }
+        db.query("SELECT id, sessionId, stage FROM sleep_epochs").use { c ->
+            assertThat(c.count).isEqualTo(1)
+            assertThat(c.moveToFirst()).isTrue()
+            assertThat(c.getLong(0)).isEqualTo(11L)
+            assertThat(c.getLong(1)).isEqualTo(7L)
+            assertThat(c.getString(2)).isEqualTo("DEEP")
+        }
+        db.query("SELECT id, targetSleepHours, onboardingCompleted FROM user_profile").use { c ->
+            assertThat(c.count).isEqualTo(1)
+            assertThat(c.moveToFirst()).isTrue()
+            assertThat(c.getLong(0)).isEqualTo(1L)
+            assertThat(c.getFloat(1)).isEqualTo(7.5f)
+            assertThat(c.getInt(2)).isEqualTo(1)
+        }
     }
 
     companion object {

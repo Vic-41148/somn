@@ -1,18 +1,28 @@
 package dev.vic41148.somn.core.data.backup
 
 import com.google.common.truth.Truth.assertThat
-import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.domain.model.NasConfig
 import dev.vic41148.somn.core.domain.model.NasProtocol
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import androidx.test.core.app.ApplicationProvider
 import java.io.BufferedReader
+import java.io.File
+import java.io.IOException
 import java.io.InputStreamReader
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.URL
+import java.nio.file.Files
+import java.security.KeyStore
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLPeerUnverifiedException
+import javax.net.ssl.SSLServerSocket
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
+import org.junit.After
 import kotlin.concurrent.thread
 
 /**
@@ -20,8 +30,15 @@ import kotlin.concurrent.thread
  * percent-encoding against query/fragment injection, scheme pinning, and bounded
  * PROPFIND listing handling against hostile or malformed server responses.
  */
-@RunWith(RobolectricTestRunner::class)
 class NasSecurityEdgeCasesTest {
+
+    private val tempFiles = mutableListOf<File>()
+
+    @After
+    fun tearDown() {
+        tempFiles.forEach { it.deleteRecursively() }
+        tempFiles.clear()
+    }
 
     @Test
     fun ipv6LiteralsAreBracketedWithoutDoubleBracketing() {
@@ -114,11 +131,7 @@ class NasSecurityEdgeCasesTest {
             }
         }
 
-        val prefs = SomnPreferencesRepository(
-            ApplicationProvider.getApplicationContext(),
-            EncryptionUtils()
-        )
-        val client = NasClientImpl(prefs)
+        val client = NasClientImpl(password = null)
         val cfg = NasConfig(
             host = "127.0.0.1",
             path = "",
@@ -136,5 +149,124 @@ class NasSecurityEdgeCasesTest {
         assertThat(entries).contains("before.enc")
         assertThat(entries).doesNotContain("after.enc")
         assertThat(onError).isEmpty()
+    }
+
+    @Test
+    fun cleartextPolicyErrorFailsClosedAndBlocksWebDavRequest() = runTest {
+        val client = NasClientImpl(password = null)
+        // Default platform policy lookup fails closed on JVM (returns null -> false).
+        assertThat(client.isCleartextAllowed(URL("http://nas.example.test/dav"))).isFalse()
+        client.cleartextPolicyCheck = { throw SecurityException("policy unavailable") }
+
+        assertThat(client.isCleartextAllowed(URL("http://nas.example.test/dav"))).isFalse()
+
+        val cfg = NasConfig(
+            host = "nas.example.test",
+            path = "/dav",
+            port = 8080,
+            protocol = NasProtocol.WEBDAV,
+            isEnabled = true,
+            useHttps = false
+        )
+        var thrown: IOException? = null
+        try {
+            client.executeWebDavMethod("http://nas.example.test:8080/dav", "PROPFIND", cfg)
+        } catch (e: IOException) {
+            thrown = e
+        }
+        assertThat(thrown).isNotNull()
+        assertThat(thrown!!.message).contains("Cleartext HTTP")
+    }
+
+    @Test
+    fun webDavHttpsRejectsMismatchedCertificateHostname() = runTest {
+        val keystoreFile = File(Files.createTempDirectory("nas-tls-test").toFile(), "wrong-host.p12").also {
+            tempFiles += it.parentFile!!
+        }
+        val keytool = File(System.getProperty("java.home"), "bin/keytool").absolutePath
+        val password = "changeit"
+        val exitCode = ProcessBuilder(
+            keytool,
+            "-genkeypair",
+            "-alias", "wrong",
+            "-keyalg", "RSA",
+            "-keysize", "2048",
+            "-validity", "1",
+            "-dname", "CN=wrong.example.test",
+            "-storetype", "PKCS12",
+            "-keystore", keystoreFile.absolutePath,
+            "-storepass", password,
+            "-keypass", password
+        ).redirectErrorStream(true).start().waitFor()
+        assertThat(exitCode).isEqualTo(0)
+
+        val keyStore = KeyStore.getInstance("PKCS12").apply {
+            keystoreFile.inputStream().use { load(it, password.toCharArray()) }
+        }
+        val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply {
+            init(keyStore, password.toCharArray())
+        }
+        val serverSslContext = SSLContext.getInstance("TLS").apply {
+            init(kmf.keyManagers, null, SecureRandom())
+        }
+        val trustAll = arrayOf<TrustManager>(object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = Unit
+            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) = Unit
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        })
+        val clientSslContext = SSLContext.getInstance("TLS").apply {
+            init(null, trustAll, SecureRandom())
+        }
+
+        val server = serverSslContext.serverSocketFactory
+            .createServerSocket(0, 1, InetAddress.getByName("127.0.0.1")) as SSLServerSocket
+        val port = server.localPort
+        val worker = thread(start = true) {
+            try {
+                server.accept().use { sock ->
+                    runCatching {
+                        val reader = BufferedReader(InputStreamReader(sock.getInputStream()))
+                        while (true) {
+                            val line = reader.readLine() ?: break
+                            if (line.isEmpty()) break
+                        }
+                        sock.getOutputStream().write(
+                            ("HTTP/1.1 207 Multi-Status\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                                .toByteArray(Charsets.ISO_8859_1)
+                        )
+                        sock.getOutputStream().flush()
+                    }
+                }
+            } catch (_: Throwable) {
+                // Client aborted during hostname verification as expected.
+            } finally {
+                server.close()
+            }
+        }
+
+        try {
+            val client = NasClientImpl(password = null)
+            client.sslSocketFactoryProvider = { clientSslContext.socketFactory }
+            val httpsCfg = NasConfig(
+                host = "127.0.0.1",
+                path = "/dav",
+                port = port,
+                protocol = NasProtocol.WEBDAV,
+                isEnabled = true,
+                useHttps = true
+            )
+
+            var thrown: SSLPeerUnverifiedException? = null
+            try {
+                client.executeWebDavMethod("https://127.0.0.1:$port/dav", "PROPFIND", httpsCfg)
+            } catch (e: SSLPeerUnverifiedException) {
+                thrown = e
+            }
+            assertThat(thrown).isNotNull()
+            assertThat(thrown!!.message).contains("127.0.0.1")
+        } finally {
+            runCatching { server.close() }
+            worker.join(5_000)
+        }
     }
 }

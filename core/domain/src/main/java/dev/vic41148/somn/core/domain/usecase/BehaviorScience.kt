@@ -6,6 +6,7 @@ import dev.vic41148.somn.core.domain.model.SleepSession
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -40,17 +41,29 @@ data class TaggedNight(val tagged: Boolean, val score: Int)
 /** WHOOP's 5-yes/5-no rule per 90 days: both sides need this many nights to count. */
 const val MIN_TAG_SIDE_NIGHTS = 5
 
-fun tagImpact(tagName: String, nights: List<TaggedNight>): TagImpact? {
+fun tagImpact(tagName: String, nights: List<TaggedNight>, locale: Locale = Locale.US): TagImpact? {
     val tagged = nights.filter { it.tagged }
     val untagged = nights.filterNot { it.tagged }
     if (tagged.size < MIN_TAG_SIDE_NIGHTS || untagged.size < MIN_TAG_SIDE_NIGHTS) return null
     val taggedAvg = tagged.map { it.score }.average()
     val untaggedAvg = untagged.map { it.score }.average()
     val delta = (taggedAvg - untaggedAvg).toInt()
+    val russian = locale.language == "ru"
     val direction = when {
+        russian -> when {
+            delta > 0 -> "выше"
+            delta < 0 -> "ниже"
+            else -> "примерно такая же"
+        }
         delta > 0 -> "higher"
         delta < 0 -> "lower"
         else -> "about the same"
+    }
+    fun counts(): String = if (russian) {
+        "${tagged.size} ${russianPlural(tagged.size, "ночь", "ночи", "ночей")} vs " +
+            "${untagged.size} ${russianPlural(untagged.size, "ночь", "ночи", "ночей")}"
+    } else {
+        "${tagged.size} vs ${untagged.size} nights"
     }
     return TagImpact(
         tagName = tagName,
@@ -58,16 +71,29 @@ fun tagImpact(tagName: String, nights: List<TaggedNight>): TagImpact? {
         untaggedAvgScore = untaggedAvg.toInt(),
         taggedNights = tagged.size,
         untaggedNights = untagged.size,
-        insight = if (delta == 0) {
-            "Nights tagged '$tagName' score about the same " +
-                "(${taggedAvg.toInt()} vs ${untaggedAvg.toInt()}, " +
-                "${tagged.size} vs ${untagged.size} nights)."
-        } else {
-            "Nights tagged '$tagName' average ${abs(delta)} pts $direction " +
-                "(${taggedAvg.toInt()} vs ${untaggedAvg.toInt()}, " +
-                "${tagged.size} vs ${untagged.size} nights)."
+        insight = when {
+            russian && delta == 0 ->
+                "Ночи с меткой '$tagName' оцениваются $direction " +
+                    "(${taggedAvg.toInt()} vs ${untaggedAvg.toInt()}, ${counts()})."
+            russian ->
+                "Ночи с меткой '$tagName' в среднем на ${abs(delta)} " +
+                    "${russianPlural(abs(delta), "очко", "очка", "очков")} $direction " +
+                    "(${taggedAvg.toInt()} vs ${untaggedAvg.toInt()}, ${counts()})."
+            delta == 0 ->
+                "Nights tagged '$tagName' score about the same " +
+                    "(${taggedAvg.toInt()} vs ${untaggedAvg.toInt()}, ${counts()})."
+            else ->
+                "Nights tagged '$tagName' average ${abs(delta)} pts $direction " +
+                    "(${taggedAvg.toInt()} vs ${untaggedAvg.toInt()}, ${counts()})."
         }
     )
+}
+
+/** Russian plural agreement: 1 ночь, 2 ночи, 5 ночей (21 ночь, 11 ночей). */
+private fun russianPlural(n: Int, one: String, few: String, many: String): String = when {
+    n % 10 == 1 && n % 100 != 11 -> one
+    n % 10 in 2..4 && n % 100 !in 12..14 -> few
+    else -> many
 }
 
 /** A material move the user did not ask about, frequency or metric slide. */
@@ -117,16 +143,18 @@ fun frequencyShift(label: String, recentDays: Int, pastDays: Int): ShiftFlag? {
 fun detectShifts(
     sessions: List<SleepSession>,
     habitLogs: List<HabitLog>,
-    nowMillis: Long = System.currentTimeMillis()
+    nowMillis: Long = System.currentTimeMillis(),
+    zone: ZoneId = ZoneId.systemDefault()
 ): List<ShiftFlag> {
-    val zone = ZoneId.systemDefault()
     val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
     val recentStart = today.minusDays(30)
     val pastStart = today.minusDays(60)
 
     val flags = mutableListOf<ShiftFlag>()
 
-    val completed = sessions.filter { it.isCompleted }
+    // The efficiency slide is a sensor-derived read: diary self-reported
+    // efficiency must not manufacture (or hide) a slide.
+    val completed = sessions.filter { it.isCompleted && it.countsTowardStageBaselines() }
     val effByDate = completed.associate { s ->
         Instant.ofEpochMilli(s.startTimeMillis).atZone(zone).toLocalDate() to s.sleepEfficiency
     }

@@ -60,6 +60,9 @@
     <string name="diary_plus">+</string>
     <string name="diary_save">Сохранить дневную ночь</string>
     <string name="diary_cancel">Отбросить запись</string>
+    <string name="diary_discard_title">Отбросить эту дневниковую запись?</string>
+    <string name="diary_discard_body">Записанные время начала и окончания будут удалены, и ночь не сохранится. Это нельзя отменить.</string>
+    <string name="diary_discard_keep">Оставить запись</string>
     <string name="diary_form_invalid">Этот блок слишком короткий для таких чисел (время засыпания + бодрствование должно быть меньше времени в кровати). Исправьте форму или отбросьте запись.</string>
     <string name="sensor_test_title">Проверка датчиков</string>
     <string name="sensor_test_back">Назад</string>
@@ -74,6 +77,7 @@
     <string name="sensor_test_mic_level">%1$.0f дБ</string>
     <string name="sensor_test_mic_below">Ниже порога отслеживания</string>
     <string name="sensor_test_mic_above">Выше порога отслеживания</string>
+    <string name="sensor_test_mic_permission_required">Для измерения уровня нужно разрешение на микрофон</string>
     <string name="sensor_test_sonar_title">Проверка пригодности сонара (90 секунд)</string>
     <string name="sensor_test_sonar_body">Сонар излучает тон 19 кГц и слушает его эхо. Проверка калибруется минуту, затем измеряет первый 30-секундный интервал: подходящая комната может использовать бесконтактное отслеживание, иначе надёжнее режим акселерометра.</string>
     <string name="sensor_test_sonar_idle">Ещё не запускалась</string>

@@ -83,10 +83,10 @@ class ManualSessionViewModelTest {
         val end = start + 8 * 3_600_000L
 
         viewModel.save(start, end)
-        val deadline = System.currentTimeMillis() + 3_000L
-        while (!viewModel.saved.value && System.currentTimeMillis() < deadline) {
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3)
+        while (!viewModel.saved.value && System.nanoTime() < deadline) {
             testDispatcher.scheduler.advanceUntilIdle()
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -102,6 +102,28 @@ class ManualSessionViewModelTest {
         val end = start + 2 * 3_600_000L
 
         viewModel.save(start, end, sessionType = SessionType.NAP)
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3)
+        while (!viewModel.saved.value && System.nanoTime() < deadline) {
+            testDispatcher.scheduler.advanceUntilIdle()
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
+        }
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertThat(viewModel.saved.value).isTrue()
+        val stored = sleepRepository.observeCompletedSessions().first().single()
+        assertThat(stored.sessionType).isEqualTo(SessionType.NAP)
+        assertThat(stored.sleepDurationMinutes).isEqualTo(120)
+    }
+
+    @Test
+    fun save_eightHourManualNight_notPenalizedForZeroDeepSleep() = runBlocking {
+        database.userProfileDao().upsert(
+            UserProfileEntity(targetSleepHours = 8.0f, onboardingCompleted = true)
+        )
+        val start = 1_753_900_000_000L
+        val end = start + 8 * 3_600_000L
+
+        viewModel.save(start, end)
         val deadline = System.currentTimeMillis() + 3_000L
         while (!viewModel.saved.value && System.currentTimeMillis() < deadline) {
             testDispatcher.scheduler.advanceUntilIdle()
@@ -111,7 +133,7 @@ class ManualSessionViewModelTest {
 
         assertThat(viewModel.saved.value).isTrue()
         val stored = sleepRepository.observeCompletedSessions().first().single()
-        assertThat(stored.sessionType).isEqualTo(SessionType.NAP)
-        assertThat(stored.sleepDurationMinutes).isEqualTo(120)
+        assertThat(stored.deepSleepPercent).isEqualTo(0f)
+        assertThat(stored.sleepScore).isAtLeast(90)
     }
 }

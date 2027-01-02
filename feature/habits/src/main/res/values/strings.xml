@@ -44,6 +44,7 @@
     <string name="debt_level_mild">Mild</string>
     <string name="debt_level_moderate">Moderate</string>
     <string name="debt_level_severe">Severe</string>
+    <string name="debt_trend_insufficient">Not enough data</string>
     <string name="debt_trend_improving">Improving</string>
     <string name="debt_trend_stable">Stable</string>
     <string name="debt_trend_worsening">Worsening</string>

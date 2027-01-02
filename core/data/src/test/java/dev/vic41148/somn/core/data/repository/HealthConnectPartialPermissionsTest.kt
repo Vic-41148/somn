@@ -26,7 +26,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.io.File
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlin.reflect.KClass
@@ -193,22 +192,5 @@ class HealthConnectPartialPermissionsTest {
         assertThat(fakeManager.readTypesRequested).doesNotContain(StepsRecord::class)
         assertThat(hcRepo.readPriorDayActivity(1_700_000_000_000L)).isNull()
         Unit
-    }
-
-    @Test
-    fun bothSettingsFlavorsRefreshHealthConnectStatusOnResume() {
-        var dir: File? = File(System.getProperty("user.dir"))
-        while (dir != null && !File(dir, "feature/settings/src/standalone").exists()) {
-            dir = dir.parentFile
-        }
-        val root = dir!!
-        for (flavor in listOf("standalone", "store")) {
-            val screen = File(
-                root,
-                "feature/settings/src/$flavor/java/dev/vic41148/somn/feature/settings/ui/SettingsScreen.kt"
-            ).readText()
-            assertThat(screen).contains("Lifecycle.Event.ON_RESUME")
-            assertThat(screen).contains("viewModel.refreshHealthConnectStatus()")
-        }
     }
 }

@@ -83,6 +83,7 @@ class AlarmService : Service() {
     private var wakeConfirmAttempts = 0
     private var lastVibrationEnabled = true
     private var lastGradualSeconds = 60
+    private var lastSoundUri: String = ""
     private var currentAlarmId: Long = -1L
 
     /**
@@ -104,6 +105,10 @@ class AlarmService : Service() {
      */
     private var alarmEpisode = 0
 
+    internal val currentEpisodeForTest: Int get() = alarmEpisode
+    internal val isSoundPlayingForTest: Boolean get() = mediaPlayer != null
+    internal var onStartAlarmSettledForTest: (() -> Unit)? = null
+
     /** WAKE-01/02: lifecycle of one alarm-firing episode, including the post-dismiss wake check. */
     enum class AlarmPhase { FIRING, AWAITING_WAKE_CONFIRMATION, DISMISSED }
 
@@ -115,7 +120,7 @@ class AlarmService : Service() {
         private const val WAKE_CONFIRM_REQUEST_CODE = 0x30000002
 
         /** Fail-open cap, after this many missed wake confirmations, dismiss outright rather than ring forever. */
-        private const val MAX_WAKE_CONFIRM_ATTEMPTS = 3
+        internal const val MAX_WAKE_CONFIRM_ATTEMPTS = 3
 
         private val _isAlarmFiring = MutableStateFlow(false)
         val isAlarmFiring: StateFlow<Boolean> = _isAlarmFiring.asStateFlow()
@@ -168,6 +173,16 @@ class AlarmService : Service() {
             }
             context.startService(intent)
         }
+
+        internal fun resetStaticStateForTest() {
+            _isAlarmFiring.value = false
+            _currentAlarmLabel.value = ""
+            _currentCaptchaType.value = "NONE"
+            _canSnooze.value = true
+            _phase.value = AlarmPhase.FIRING
+            _wakeConfirmDeadlineMillis.value = null
+            snoozeCount = 0
+        }
     }
 
     override fun onCreate() {
@@ -209,49 +224,77 @@ class AlarmService : Service() {
             }
             "SNOOZE" -> {
                 val episode = alarmEpisode
-                snoozeCount++
-                if (snoozeCount >= maxSnoozeCount) {
-                    _canSnooze.value = false
-                }
-                val snoozeMinutes = intent.getIntExtra("snooze_minutes", 9)
-                val alarmIdForSnooze = currentAlarmId
-                serviceScope.launch(Dispatchers.IO) {
-                    recordEvent(AlarmEventType.SNOOZED, "Snoozed for $snoozeMinutes min")
-                }
-                stopAlarm()
-                // Ends the firing episode: AlarmActivity's phase watcher finishes it, and the nav
-                // graph pops the in-app firing screen. (Previously phase stayed FIRING. Any UI
-                // that observed the phase, e.g. the alarm_firing route, would sit on a "ringing"
-                // screen forever after a snooze.)
-                _phase.value = AlarmPhase.DISMISSED
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                // Re-arm a one-shot snooze trigger before stopping the service, guarding
-                // stopSelf() by episode so a newer alarm starting mid-IO is never killed (F-06).
-                if (alarmIdForSnooze != -1L) {
+                if (!_canSnooze.value) {
+                    // Snooze budget already exhausted (stale or double tap after the
+                    // cap): dismiss instead of snoozing past maxSnoozeCount.
                     serviceScope.launch {
-                        val alarm = withContext(Dispatchers.IO) {
-                            if (DirectBootAlarmStore.isUserUnlocked(this@AlarmService)) {
-                                alarmRepository.get().getAlarm(alarmIdForSnooze)
-                            } else {
-                                DirectBootAlarmStore.get(this@AlarmService, alarmIdForSnooze)
+                        if (episode == alarmEpisode) performFullDismiss()
+                    }
+                } else {
+                    snoozeCount++
+                    if (snoozeCount >= maxSnoozeCount) {
+                        _canSnooze.value = false
+                    }
+                    val fallbackMinutes = intent.getIntExtra("snooze_minutes", 9)
+                    val alarmIdForSnooze = currentAlarmId
+                    stopAlarm()
+                    // Ends the firing episode: AlarmActivity's phase watcher finishes it, and the nav
+                    // graph pops the in-app firing screen. (Previously phase stayed FIRING. Any UI
+                    // that observed the phase, e.g. the alarm_firing route, would sit on a "ringing"
+                    // screen forever after a snooze.)
+                    _phase.value = AlarmPhase.DISMISSED
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    // Re-arm a one-shot snooze trigger before stopping the service, guarding
+                    // stopSelf() by episode so a newer alarm starting mid-IO is never killed (F-06).
+                    // The snooze duration and history snapshot are resolved inside this
+                    // coroutine from the reloaded alarm: the fire path nulls the snapshot
+                    // and loads it async, so reading either before the reload loses a
+                    // fast tap (and DirectBoot fires, which never set a snapshot) to the
+                    // 9-minute intent fallback and drops the SNOOZED history row.
+                    if (alarmIdForSnooze != -1L) {
+                        serviceScope.launch {
+                            val alarm = withContext(Dispatchers.IO) {
+                                if (DirectBootAlarmStore.isUserUnlocked(this@AlarmService)) {
+                                    alarmRepository.get().getAlarm(alarmIdForSnooze)
+                                } else {
+                                    DirectBootAlarmStore.get(this@AlarmService, alarmIdForSnooze)
+                                }
                             }
+                            val snoozeAlarm = alarm ?: currentAlarmSnapshot
+                            if (snoozeAlarm != null) {
+                                currentAlarmSnapshot = snoozeAlarm
+                                val snoozeMinutes = snoozeAlarm.snoozeDurationMinutes
+                                withContext(Dispatchers.IO) {
+                                    recordEvent(
+                                        AlarmEventType.SNOOZED,
+                                        "Snoozed for $snoozeMinutes min",
+                                        snapshot = snoozeAlarm
+                                    )
+                                }
+                                if (alarm != null) {
+                                    AlarmReceiver.scheduleSnooze(
+                                        context = this@AlarmService,
+                                        alarmId = alarm.id,
+                                        timeInMillis = System.currentTimeMillis() + snoozeMinutes * 60_000L,
+                                        label = alarm.label,
+                                        vibration = alarm.vibrationEnabled,
+                                        gradualSeconds = alarm.gradualVolumeSeconds,
+                                        captchaType = alarm.captchaType.name,
+                                        wakeWindowMinutes = alarm.wakeWindowMinutes,
+                                        soundUri = alarm.soundUri
+                                    )
+                                }
+                            }
+                            if (episode == alarmEpisode) stopSelf()
                         }
-                        if (alarm != null) {
-                            AlarmReceiver.scheduleSnooze(
-                                context = this@AlarmService,
-                                alarmId = alarm.id,
-                                timeInMillis = System.currentTimeMillis() + snoozeMinutes * 60_000L,
-                                label = alarm.label,
-                                vibration = alarm.vibrationEnabled,
-                                gradualSeconds = alarm.gradualVolumeSeconds,
-                                captchaType = alarm.captchaType.name,
-                                wakeWindowMinutes = alarm.wakeWindowMinutes
-                            )
+                    } else {
+                        val snoozeMinutes = currentAlarmSnapshot?.snoozeDurationMinutes
+                            ?: fallbackMinutes
+                        serviceScope.launch(Dispatchers.IO) {
+                            recordEvent(AlarmEventType.SNOOZED, "Snoozed for $snoozeMinutes min")
                         }
                         if (episode == alarmEpisode) stopSelf()
                     }
-                } else {
-                    if (episode == alarmEpisode) stopSelf()
                 }
             }
             else -> {
@@ -288,6 +331,7 @@ class AlarmService : Service() {
                 val wakeWindowMinutes = intent?.getIntExtra(
                     AlarmReceiver.EXTRA_WAKE_WINDOW_MINUTES, AlarmReceiver.NO_WAKE_WINDOW
                 ) ?: AlarmReceiver.NO_WAKE_WINDOW
+                val soundUri = intent?.getStringExtra(AlarmReceiver.EXTRA_SOUND_URI).orEmpty()
                 val isSnoozeFire = intent?.getBooleanExtra(AlarmReceiver.EXTRA_IS_SNOOZE, false) ?: false
                 val scheduledTriggerMillis = intent?.getLongExtra(
                     AlarmReceiver.EXTRA_SCHEDULED_TRIGGER_MILLIS, -1L
@@ -345,7 +389,8 @@ class AlarmService : Service() {
                                     vibration = mirrored.vibrationEnabled,
                                     gradualSeconds = mirrored.gradualVolumeSeconds,
                                     captchaType = mirrored.captchaType.name,
-                                    wakeWindowMinutes = mirrored.wakeWindowMinutes
+                                    wakeWindowMinutes = mirrored.wakeWindowMinutes,
+                                    soundUri = mirrored.soundUri
                                 )
                             }
                         }
@@ -361,8 +406,9 @@ class AlarmService : Service() {
                 wakeConfirmAttempts = 0
                 lastVibrationEnabled = vibrationEnabled
                 lastGradualSeconds = gradualSeconds
+                lastSoundUri = soundUri
 
-                startAlarm(vibrationEnabled, gradualSeconds, episode)
+                startAlarm(vibrationEnabled, gradualSeconds, episode, soundUri)
             }
         }
         return START_NOT_STICKY
@@ -395,7 +441,8 @@ class AlarmService : Service() {
     private fun startAlarm(
         vibrationEnabled: Boolean,
         gradualSeconds: Int,
-        episode: Int = alarmEpisode
+        episode: Int = alarmEpisode,
+        soundUri: String = ""
     ) {
         startAlarmJob?.cancel()
         startAlarmJob = serviceScope.launch {
@@ -445,21 +492,51 @@ class AlarmService : Service() {
                         }
                         acquiredFocus = focusRequest
 
-                        val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-
-                        createdPlayer = MediaPlayer().apply {
-                            setAudioAttributes(alarmAttributes)
-                            // Hold the CPU awake while ringing; without a wake mode the
-                            // device can suspend between audio buffers once the screen
-                            // goes dark and playback stalls (#171).
-                            setWakeMode(applicationContext, PowerManager.PARTIAL_WAKE_LOCK)
-                            setDataSource(this@AlarmService, alarmUri)
-                            isLooping = true
-                            setVolume(0f, 0f)
-                            prepare()
-                            start()
+                        val candidates = resolveAlarmSoundCandidates(
+                            customSoundUri = soundUri,
+                            defaultAlarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+                            defaultNotificationUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                        )
+                        if (candidates.isEmpty()) {
+                            throw IllegalStateException("No alarm sound URI available")
                         }
+
+                        var startedPlayer: MediaPlayer? = null
+                        for ((index, candidateUri) in candidates.withIndex()) {
+                            var attemptPlayer: MediaPlayer? = null
+                            try {
+                                attemptPlayer = MediaPlayer().apply {
+                                    setAudioAttributes(alarmAttributes)
+                                    // Hold the CPU awake while ringing; without a wake mode the
+                                    // device can suspend between audio buffers once the screen
+                                    // goes dark and playback stalls (#171).
+                                    setWakeMode(applicationContext, PowerManager.PARTIAL_WAKE_LOCK)
+                                    setDataSource(this@AlarmService, candidateUri)
+                                    isLooping = true
+                                    setVolume(0f, 0f)
+                                    prepare()
+                                    start()
+                                }
+                                startedPlayer = attemptPlayer
+                                break
+                            } catch (candidateError: Exception) {
+                                runCatching {
+                                    if (attemptPlayer?.isPlaying == true) attemptPlayer.stop()
+                                    attemptPlayer?.release()
+                                }
+                                if (index < candidates.lastIndex) {
+                                    android.util.Log.w(
+                                        "AlarmService",
+                                        "Custom alarm sound unavailable, falling back to default",
+                                        candidateError
+                                    )
+                                } else {
+                                    throw candidateError
+                                }
+                            }
+                        }
+                        createdPlayer = startedPlayer
+                            ?: throw IllegalStateException("No alarm sound could be prepared")
 
                         // If a newer episode or dismiss arrived while preparing on IO, release
                         // our local resources immediately so nothing is leaked (F-06).
@@ -546,6 +623,7 @@ class AlarmService : Service() {
                     vibrator?.vibrate(effect)
                 }
             }
+            onStartAlarmSettledForTest?.invoke()
         }
     }
 
@@ -671,7 +749,7 @@ class AlarmService : Service() {
     private fun reRing() {
         _phase.value = AlarmPhase.FIRING
         _isAlarmFiring.value = true
-        startAlarm(lastVibrationEnabled, lastGradualSeconds)
+        startAlarm(lastVibrationEnabled, lastGradualSeconds, soundUri = lastSoundUri)
     }
 
     private fun performFullDismiss(
@@ -817,6 +895,24 @@ class AlarmService : Service() {
         serviceScope.cancel()
         super.onDestroy()
     }
+}
+
+/**
+ * Builds ordered, deduplicated playback URI candidates: custom sound first (when non-blank
+ * and parseable), then default alarm URI, then default notification URI.
+ */
+internal fun resolveAlarmSoundCandidates(
+    customSoundUri: String?,
+    defaultAlarmUri: android.net.Uri?,
+    defaultNotificationUri: android.net.Uri?
+): List<android.net.Uri> {
+    val candidates = LinkedHashSet<android.net.Uri>()
+    customSoundUri?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+        runCatching { android.net.Uri.parse(raw) }.getOrNull()?.let { candidates.add(it) }
+    }
+    defaultAlarmUri?.let { candidates.add(it) }
+    defaultNotificationUri?.let { candidates.add(it) }
+    return candidates.toList()
 }
 
 /**

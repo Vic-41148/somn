@@ -15,20 +15,29 @@ import dev.vic41148.somn.core.domain.model.SleepScore
 import dev.vic41148.somn.core.domain.model.SleepSession
 import dev.vic41148.somn.core.domain.model.SleepStage
 import dev.vic41148.somn.core.domain.model.AudioEvent
+import dev.vic41148.somn.core.domain.model.PhonePlacement
 import dev.vic41148.somn.core.domain.model.TrackingMode
+import dev.vic41148.somn.core.domain.model.notableSoundsCount
 import dev.vic41148.somn.core.domain.usecase.ActivityDeviation
 import dev.vic41148.somn.core.domain.usecase.CalculateSleepScoreUseCase
 import dev.vic41148.somn.core.domain.usecase.ClassifySleepStageUseCase
+import dev.vic41148.somn.core.domain.usecase.DiaryBuildResult
 import dev.vic41148.somn.core.domain.usecase.DiarySessionUseCase
+import dev.vic41148.somn.core.domain.usecase.DiaryValidationError
 import dev.vic41148.somn.core.domain.usecase.LUTEAL_EXTRA_MINUTES
 import dev.vic41148.somn.core.domain.usecase.PostpartumFragmentationUseCase
 import dev.vic41148.somn.core.domain.usecase.VitalsDeviation
+import dev.vic41148.somn.core.domain.usecase.countsAsPrimaryNight
+import dev.vic41148.somn.core.domain.usecase.hasEstimatedStages
+import dev.vic41148.somn.core.domain.usecase.scoreIncludesEfficiencyAndStages
+import dev.vic41148.somn.core.domain.usecase.shouldComputeOvernightScore
 import dev.vic41148.somn.core.domain.usecase.vitalsDeviation
 import dev.vic41148.somn.core.domain.usecase.lutealCoaching
 import dev.vic41148.somn.core.domain.usecase.refinePhase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -79,6 +88,8 @@ class SleepTrackingViewModel @Inject constructor(
     val lowMovementSignalSessionId = SleepTrackingService.lowMovementSignalSessionId
     val trackingMode: StateFlow<TrackingMode> = preferencesRepository.trackingMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TrackingMode.ACCELEROMETER)
+    val phonePlacement: StateFlow<PhonePlacement> = preferencesRepository.phonePlacement
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PhonePlacement.MATTRESS)
 
     /** 4.12 F14: personal sleep target in minutes (profile goal, 8h fallback). */
     val targetSleepMinutes: StateFlow<Int> = userProfileRepository.observeProfile()
@@ -113,6 +124,10 @@ class SleepTrackingViewModel @Inject constructor(
     val recentSessions: StateFlow<List<SleepSession>> = sleepRepository.observeCompletedSessions()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** Session IDs that have at least one recorded epoch row (distinguishes tracked vs manual/diary). */
+    val sessionIdsWithEpochs: StateFlow<Set<Long>> = sleepRepository.observeSessionIdsWithEpochs()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
     /**
      * 4.12 Coach v2: data-driven chronotype midpoint (minutes-of-day) for the
      * focus-window sentence. Null until enough alarm-free nights exist.
@@ -134,6 +149,8 @@ class SleepTrackingViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
     /** Toggleable Home cards (#210), all enabled by default. */
+    val showHomeThisWeek: StateFlow<Boolean> = preferencesRepository.showHomeThisWeek
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     val showHomeWeeklyRhythm: StateFlow<Boolean> = preferencesRepository.showHomeWeeklyRhythm
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     val showHomeSleepDebt: StateFlow<Boolean> = preferencesRepository.showHomeSleepDebt
@@ -141,6 +158,8 @@ class SleepTrackingViewModel @Inject constructor(
     val showHomeWindDown: StateFlow<Boolean> = preferencesRepository.showHomeWindDown
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     val showHomeSmartAlarm: StateFlow<Boolean> = preferencesRepository.showHomeSmartAlarm
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    val showHomeDiary: StateFlow<Boolean> = preferencesRepository.showHomeDiary
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
     /** Compact hypnogram + audio count for the Home Last Night card (#210). */
@@ -158,13 +177,17 @@ class SleepTrackingViewModel @Inject constructor(
         .map { it?.id }
         .distinctUntilChanged()
         .flatMapLatest { id ->
-            if (id == null) flowOf(0) else sleepRepository.observeAudioEvents(id).map { it.size }
+            if (id == null) flowOf(0) else sleepRepository.observeAudioEvents(id).map { it.notableSoundsCount() }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     /** R2 Rest Mode boundary, null when off, sick nights leave every baseline. */
     val restModeSince: StateFlow<Long?> = preferencesRepository.restModeSince
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** 4.14 (#211): free-running schedule toggle shared by Sleep Chart and Home outlook. */
+    val freeRunningSchedule: StateFlow<Boolean> = preferencesRepository.freeRunningSchedule
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     /** Spec §6.6 gamification kill-switch, hides score rings and streaks on Home. */
     val showStreaksScores: StateFlow<Boolean> = preferencesRepository.showStreaksScores
@@ -190,11 +213,16 @@ class SleepTrackingViewModel @Inject constructor(
      * has nothing, the engine degrades to sleep signals instead of scoring zeros.
      * Suspended Room reads run on Default so the flow never blocks the main thread.
      */
-    val readinessVitals: StateFlow<VitalsDeviation?> = recentSessions.mapLatest { sessions ->
+    val readinessVitals: StateFlow<VitalsDeviation?> = kotlinx.coroutines.flow.combine(
+        recentSessions,
+        restModeSince
+    ) { sessions, excludeSince ->
         withContext(Dispatchers.Default) {
             val cutoff = System.currentTimeMillis() - 14 * 24 * 60 * 60 * 1000L
-            val window = sessions.filter { it.isCompleted && it.startTimeMillis >= cutoff }
-                .sortedBy { it.startTimeMillis }
+            val window = sessions.filter {
+                it.isCompleted && it.countsAsPrimaryNight() && it.startTimeMillis >= cutoff &&
+                    (excludeSince == null || it.startTimeMillis < excludeSince)
+            }.sortedBy { it.startTimeMillis }
             if (window.isEmpty()) return@withContext null
             val snaps = window.mapNotNull { session ->
                 runCatching { sleepRepository.getExternalVitals(session.id) }.getOrNull()
@@ -246,7 +274,7 @@ class SleepTrackingViewModel @Inject constructor(
 
     init {
         checkIncompleteSession()
-        loadLastSession()
+        observeLastSession()
     }
 
     /**
@@ -291,29 +319,14 @@ class SleepTrackingViewModel @Inject constructor(
 
         val rawEpochs = sleepRepository.getEpochs(session.id)
         val audioEventsForSession = sleepRepository.getAudioEvents(session.id)
-        val placement = runCatching { preferencesRepository.phonePlacement.first() }
-            .getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
-        val epochs = finalizeEpochsAdaptively(
-            sessionId = session.id,
-            epochs = rawEpochs,
-            sleepRepository = sleepRepository,
-            mode = if (SleepTrackingService.sessionUsedSonar.value) {
-                TrackingMode.SONAR
-            } else {
-                TrackingMode.ACCELEROMETER
-            },
-            placement = placement,
-            audioEvents = audioEventsForSession,
-            breathingCorroboration = SleepTrackingService.consumeEpochCorroboration(session.id)
-        )
         _audioEvents.value = audioEventsForSession
         val endTimeMillis = maxOf(
             ended.endedAtMillis,
-            epochs.maxOfOrNull { it.timestampMillis } ?: session.startTimeMillis
+            rawEpochs.maxOfOrNull { it.timestampMillis } ?: session.startTimeMillis
         )
         completeAndScore(
             session = session,
-            epochs = epochs,
+            epochs = rawEpochs,
             audioEvents = audioEventsForSession,
             endTimeMillis = endTimeMillis,
             avgBrpm = ended.avgBrpm
@@ -335,18 +348,20 @@ class SleepTrackingViewModel @Inject constructor(
         val audioEventsForSession = sleepRepository.getAudioEvents(session.id)
         val placement = runCatching { preferencesRepository.phonePlacement.first() }
             .getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
+        val mode = if (SleepTrackingService.sessionUsedSonar.value) {
+            TrackingMode.SONAR
+        } else {
+            TrackingMode.ACCELEROMETER
+        }
         val epochs = finalizeEpochsAdaptively(
             sessionId = session.id,
             epochs = rawEpochs,
             sleepRepository = sleepRepository,
-            mode = if (SleepTrackingService.sessionUsedSonar.value) {
-                TrackingMode.SONAR
-            } else {
-                TrackingMode.ACCELEROMETER
-            },
+            mode = mode,
             placement = placement,
             audioEvents = audioEventsForSession,
-            breathingCorroboration = SleepTrackingService.consumeEpochCorroboration(session.id)
+            breathingCorroboration = SleepTrackingService.consumeEpochCorroboration(session.id),
+            diagnosticContext = appContext
         )
         val endTimeMillis = epochs.maxOfOrNull { it.timestampMillis } ?: session.startTimeMillis
         val (targetSleepMinutes, oversleepThresholdMinutes) = loadOversleepInputs()
@@ -364,30 +379,54 @@ class SleepTrackingViewModel @Inject constructor(
             oversleepThresholdMinutes = oversleepThresholdMinutes
         )
 
+        // Same accidental-tap guard as the user-stop path: a stale active row
+        // with <2 epochs measured nothing and must not complete as a night.
+        if (isDiscardableShortSession(epochs, partialSession)) {
+            sleepRepository.deleteSession(partialSession)
+            return
+        }
+
         val profile = userProfileRepository.getProfile()
         val cyclePhase = userProfileRepository.getCurrentCyclePhase()
-        val score = calculateScore.scoreDetailsForSession(partialSession, profile, cyclePhase)
-        sleepRepository.completeSession(partialSession.copy(sleepScore = score.totalScore))
+        val score = if (shouldComputeOvernightScore(partialSession, epochs, mode, placement)) {
+            calculateScore.scoreDetailsForSession(
+                session = partialSession,
+                profile = profile,
+                efficiencyAndStagesEstimated = scoreIncludesEfficiencyAndStages(partialSession, epochs, mode, placement),
+                cyclePhase = cyclePhase,
+                averageBedtimeVarianceMinutes = computeBedtimeVarianceMinutes(partialSession)
+            ).totalScore
+        } else {
+            0
+        }
+        sleepRepository.completeSession(partialSession.copy(sleepScore = score))
         // PR 2: stale-recovered nights take the same single sync path as every other
         // completion (this path previously never reached Health Connect at all).
         syncToHealthConnect(partialSession)
     }
 
-    private fun loadLastSession() {
+    private fun observeLastSession() {
         viewModelScope.launch {
             // SESS-04: "last night" should show the last main-sleep session, not a same-day nap.
-            val sessions = sleepRepository.getRecentMainSleepSessions(1)
-            if (sessions.isNotEmpty()) {
-                val session = sessions.first()
-                _lastSession.value = session
-                // Do not overwrite detail state once MorningReviewScreen explicitly loaded a session.
-                if (!detailLoaded) {
-                    if (session.sleepScore > 0) {
-                        _lastScore.value = calculateScore(session)
+            // Observe continuously so deleting or editing a night immediately refreshes Home (#230).
+            sleepRepository.observeMainSleepSessions()
+                .map { it.firstOrNull() }
+                .distinctUntilChanged()
+                .collectLatest { session ->
+                    _lastSession.value = session
+                    // Do not overwrite detail state once MorningReviewScreen explicitly loaded a session.
+                    if (!detailLoaded) {
+                        if (session != null) {
+                            val sessionEpochs = sleepRepository.getEpochs(session.id)
+                            _lastScore.value = scoreDetailsForDisplay(session, sessionEpochs)
+                        } else {
+                            _lastScore.value = null
+                        }
+                        _audioEvents.value = session?.let {
+                            sleepRepository.getAudioEvents(it.id)
+                        } ?: emptyList()
                     }
-                    _audioEvents.value = sleepRepository.getAudioEvents(session.id)
                 }
-            }
         }
     }
 
@@ -402,6 +441,13 @@ class SleepTrackingViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val resolvedMode = mode ?: preferencesRepository.trackingMode.first()
+                // Mutual exclusion: an open diary block (or one waiting on the morning
+                // form) must be saved or discarded before sensors start on the same
+                // night. Read persisted values fresh - the StateFlow mirrors start at
+                // null on cold start and cannot be trusted here.
+                if (preferencesRepository.diaryStartMillis.first() != null) return@launch
+                if (preferencesRepository.diaryPendingStopMillis.first() != null) return@launch
+                val effectiveSessionType = coerceTrackableSessionType(sessionType)
                 // Re-check in-flight state and reuse any fresh (< 2 epochs old) unfinalized row
                 // rather than creating duplicate active sessions on double-tap or <60s restarts.
                 val existing = sleepRepository.getActiveSession()
@@ -409,11 +455,11 @@ class SleepTrackingViewModel @Inject constructor(
                     val latestEpoch = sleepRepository.getLatestEpoch(active.id)
                     val refMillis = latestEpoch?.timestampMillis ?: active.startTimeMillis
                     val isRecent = System.currentTimeMillis() - refMillis <= 2 * EPOCH_DURATION_MS
-                    if (isRecent && active.sessionType == sessionType) active.id else null
+                    if (isRecent && active.sessionType == effectiveSessionType) active.id else null
                 }
                 val sessionId = existingId ?: sleepRepository.createSession(
                     System.currentTimeMillis(),
-                    sessionType = sessionType
+                    sessionType = effectiveSessionType
                 )
                 SleepTrackingService.startTracking(context, sessionId, resolvedMode)
             } finally {
@@ -445,12 +491,14 @@ class SleepTrackingViewModel @Inject constructor(
 
     fun stopTracking(
         context: android.content.Context,
-        onStopped: ((Long?) -> Unit)? = null
+        onStopped: ((Long?) -> Unit)? = null,
+        onDiscarded: (() -> Unit)? = null
     ) {
         if (isStopping) return
         isStopping = true
         viewModelScope.launch {
             var completedSessionId: Long? = null
+            var wasDiscarded = false
             try {
                 // Keep finalization atomic across TrackingScreen pop / ViewModelStore clearance
                 // so SQLCipher completion, Health Connect sync, and NAS backup never abort mid-flight.
@@ -462,7 +510,6 @@ class SleepTrackingViewModel @Inject constructor(
                         ?: sleepRepository.getActiveSession())
                         ?.takeIf { !it.isCompleted }
                         ?: return@withContext
-                    completedSessionId = session.id
 
                     flushPendingFinalEpoch()
 
@@ -472,7 +519,7 @@ class SleepTrackingViewModel @Inject constructor(
                     val sessionAudioEvents = sleepRepository.getAudioEvents(session.id)
                     _audioEvents.value = sessionAudioEvents
 
-                    completeAndScore(
+                    val persisted = completeAndScore(
                         session = session,
                         epochs = epochs,
                         audioEvents = sessionAudioEvents,
@@ -480,12 +527,16 @@ class SleepTrackingViewModel @Inject constructor(
                         avgBrpm = SleepTrackingService.currentAvgBrpm.value,
                         isPartial = false
                     )
+                    // Accidental start/stop taps finalize to nothing: the row is
+                    // deleted inside completeAndScore, so there is no Morning
+                    // Review to navigate to.
+                    if (persisted) completedSessionId = session.id else wasDiscarded = true
                     AlarmEndedSessionStore.clear(appContext, session.id)
                 }
             } finally {
                 isStopping = false
             }
-            onStopped?.invoke(completedSessionId)
+            if (wasDiscarded) onDiscarded?.invoke() else onStopped?.invoke(completedSessionId)
         }
     }
 
@@ -502,22 +553,24 @@ class SleepTrackingViewModel @Inject constructor(
         endTimeMillis: Long,
         avgBrpm: Float?,
         isPartial: Boolean
-    ) {
+    ): Boolean {
         val (targetSleepMinutes, oversleepThresholdMinutes) = loadOversleepInputs()
         val placement = runCatching { preferencesRepository.phonePlacement.first() }
             .getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
+        val mode = if (SleepTrackingService.sessionUsedSonar.value) {
+            TrackingMode.SONAR
+        } else {
+            TrackingMode.ACCELEROMETER
+        }
         val finalizedEpochs = finalizeEpochsAdaptively(
             sessionId = session.id,
             epochs = epochs,
             sleepRepository = sleepRepository,
-            mode = if (SleepTrackingService.sessionUsedSonar.value) {
-                TrackingMode.SONAR
-            } else {
-                TrackingMode.ACCELEROMETER
-            },
+            mode = mode,
             placement = placement,
             audioEvents = audioEvents,
-            breathingCorroboration = SleepTrackingService.consumeEpochCorroboration(session.id)
+            breathingCorroboration = SleepTrackingService.consumeEpochCorroboration(session.id),
+            diagnosticContext = appContext
         )
 
         val completedSession = buildCompletedSession(
@@ -533,10 +586,27 @@ class SleepTrackingViewModel @Inject constructor(
             oversleepThresholdMinutes = oversleepThresholdMinutes
         )
 
+        // Accidental start/stop taps measure nothing: delete the abandoned row
+        // instead of completing a 0-minute session that would poison baselines.
+        if (isDiscardableShortSession(finalizedEpochs, completedSession)) {
+            sleepRepository.deleteSession(completedSession)
+            return false
+        }
+
         val profile = userProfileRepository.getProfile()
         val cyclePhase = userProfileRepository.getCurrentCyclePhase()
-        val score = calculateScore.scoreDetailsForSession(completedSession, profile, cyclePhase)
-        val scoredSession = completedSession.copy(sleepScore = score.totalScore)
+        val score = if (shouldComputeOvernightScore(completedSession, finalizedEpochs, mode, placement)) {
+            calculateScore.scoreDetailsForSession(
+                session = completedSession,
+                profile = profile,
+                efficiencyAndStagesEstimated = scoreIncludesEfficiencyAndStages(completedSession, finalizedEpochs, mode, placement),
+                cyclePhase = cyclePhase,
+                averageBedtimeVarianceMinutes = computeBedtimeVarianceMinutes(completedSession)
+            )
+        } else {
+            null
+        }
+        val scoredSession = completedSession.copy(sleepScore = score?.totalScore ?: 0)
 
         sleepRepository.completeSession(scoredSession)
         _lastSession.value = scoredSession
@@ -554,6 +624,7 @@ class SleepTrackingViewModel @Inject constructor(
         } catch (e: Exception) {
             android.util.Log.e("SleepTrackingViewModel", "Failed to enqueue NAS sync", e)
         }
+        return true
     }
 
     /**
@@ -573,7 +644,9 @@ class SleepTrackingViewModel @Inject constructor(
 
     /** Fires the health-context notifications that depend on this morning's completed session. */
     private suspend fun notifyMorningAlerts(session: SleepSession) {
-        deepSleepAlertNotifier.checkAndNotify(session.deepSleepPercent.toDouble())
+        if (session.hasEstimatedStages()) {
+            deepSleepAlertNotifier.checkAndNotify(session.deepSleepPercent.toDouble())
+        }
 
         val profile = userProfileRepository.getProfile() ?: return
 
@@ -612,6 +685,9 @@ class SleepTrackingViewModel @Inject constructor(
      */
     fun observeSession(sessionId: Long): Flow<SleepSession?> = sleepRepository.observeSession(sessionId)
 
+    /** True while the row still exists; discarded short sessions are deleted at stop. */
+    suspend fun hasSession(sessionId: Long): Boolean = sleepRepository.getSession(sessionId) != null
+
     /**
      * Loads the detail state for the given session: score explanation, epochs, audio events.
      * It runs once the session row arrives so it cannot race the stop path commit.
@@ -620,8 +696,9 @@ class SleepTrackingViewModel @Inject constructor(
         detailLoaded = true
         viewModelScope.launch {
             val session = sleepRepository.getSession(sessionId) ?: return@launch
-            _lastScore.value = if (session.sleepScore > 0) calculateScore(session) else null
-            _epochs.value = sleepRepository.getEpochs(sessionId)
+            val sessionEpochs = sleepRepository.getEpochs(sessionId)
+            _epochs.value = sessionEpochs
+            _lastScore.value = scoreDetailsForDisplay(session, sessionEpochs)
             _audioEvents.value = sleepRepository.getAudioEvents(sessionId)
         }
     }
@@ -632,7 +709,21 @@ class SleepTrackingViewModel @Inject constructor(
     fun updateMood(sessionId: Long, mood: Int) {
         viewModelScope.launch {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                sleepRepository.updateMood(sessionId, mood)
+                // Diary scores are derived from the subjective rating, so a mood
+                // edit on a diary night recomputes the stored score with it.
+                val session = sleepRepository.getSession(sessionId)
+                if (session != null && session.sessionType == SessionType.DIARY) {
+                    val targetMinutes =
+                        ((userProfileRepository.getProfile()?.targetSleepHours ?: 8.0f) * 60).toInt()
+                    val score = diarySessionUseCase.scoreForDuration(
+                        sleepMinutes = session.sleepDurationMinutes,
+                        subjectiveQuality = mood.coerceIn(1, 5),
+                        targetMinutes = targetMinutes
+                    )
+                    sleepRepository.updateMoodAndScore(sessionId, mood, score)
+                } else {
+                    sleepRepository.updateMood(sessionId, mood)
+                }
             }
         }
     }
@@ -658,68 +749,164 @@ class SleepTrackingViewModel @Inject constructor(
     val diaryStartMillis: StateFlow<Long?> = preferencesRepository.diaryStartMillis
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    private val _diaryPendingStopMillis = MutableStateFlow<Long?>(null)
-    val diaryPendingStopMillis: StateFlow<Long?> = _diaryPendingStopMillis.asStateFlow()
+    /**
+     * Diary stop tapped in the morning form. Backed by DataStore like the start:
+     * process death between Stop and Save must restore the form with the original
+     * stop time, not fall back to an open entry awaiting a fresh Stop tap.
+     */
+    val diaryPendingStopMillis: StateFlow<Long?> = preferencesRepository.diaryPendingStopMillis
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val diarySessionUseCase = DiarySessionUseCase()
+
+    private val isStartingDiary = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val isSavingDiaryGuard = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private val _isSavingDiary = MutableStateFlow(false)
+
+    /** True while a morning-form save is in flight; the Save button disables on it. */
+    val isSavingDiary: StateFlow<Boolean> = _isSavingDiary.asStateFlow()
 
     fun startDiaryEntry(nowMillis: Long = System.currentTimeMillis()) {
         // One log at a time: a diary block during sensor tracking would double-count the night.
         if (SleepTrackingService.trackingState.value != TrackingState.IDLE) return
-        if (diaryStartMillis.value != null) return
+        if (diaryStartMillis.value != null || diaryPendingStopMillis.value != null) return
+        if (!isStartingDiary.compareAndSet(false, true)) return
         viewModelScope.launch {
-            preferencesRepository.setDiaryStartMillis(nowMillis)
+            try {
+                // Cold-start race: the StateFlow mirrors above can still hold their null
+                // initial values while DataStore has a persisted block from a previous
+                // process. Read the persisted values fresh and never overwrite them.
+                if (SleepTrackingService.trackingState.value != TrackingState.IDLE) return@launch
+                if (preferencesRepository.diaryStartMillis.first() != null) return@launch
+                if (preferencesRepository.diaryPendingStopMillis.first() != null) return@launch
+                preferencesRepository.setDiaryStartMillis(nowMillis)
+            } finally {
+                isStartingDiary.set(false)
+            }
         }
     }
 
     fun stopDiaryEntry(nowMillis: Long = System.currentTimeMillis()) {
-        if (diaryStartMillis.value == null) return
-        _diaryPendingStopMillis.value = nowMillis
+        viewModelScope.launch {
+            // Persisted reads only: a cold-start mirror still showing null must not
+            // drop a Stop tap, and an already-pending stop keeps its original time.
+            if (preferencesRepository.diaryStartMillis.first() == null) return@launch
+            if (preferencesRepository.diaryPendingStopMillis.first() != null) return@launch
+            preferencesRepository.setDiaryPendingStopMillis(nowMillis)
+        }
     }
 
     fun cancelDiaryEntry() {
-        _diaryPendingStopMillis.value = null
-        viewModelScope.launch { preferencesRepository.setDiaryStartMillis(null) }
+        viewModelScope.launch { preferencesRepository.clearDiaryBlock() }
     }
 
     /**
-     * Morning-form save. [onResult] reports whether a session was stored;
-     * invalid forms keep the entry open with its timestamps intact.
+     * Morning-form save. [onResult] reports null on success or the typed reason
+     * the form was rejected; invalid forms keep the entry open with its
+     * timestamps intact. [startMillisOverride] / [stopMillisOverride] carry the
+     * times the user adjusted in the form; null falls back to the tapped values.
      */
     fun saveDiaryEntry(
         latencyMinutes: Int,
         awakenings: Int,
         wasoMinutes: Int,
         subjectiveQuality: Int,
-        onResult: (Boolean) -> Unit
+        notes: String = "",
+        startMillisOverride: Long? = null,
+        stopMillisOverride: Long? = null,
+        onResult: (DiaryValidationError?) -> Unit
     ) {
-        val start = diaryStartMillis.value
-        val stop = _diaryPendingStopMillis.value
-        if (start == null || stop == null) {
-            onResult(false)
+        // Double-tap lock: a second Save while the first is in flight must never
+        // insert a duplicate row for the same block.
+        if (!isSavingDiaryGuard.compareAndSet(false, true)) {
+            onResult(DiaryValidationError.ALREADY_SAVING)
             return
         }
+        _isSavingDiary.value = true
         viewModelScope.launch {
-            val targetMinutes = ((userProfileRepository.getProfile()?.targetSleepHours ?: 8.0f) * 60).toInt()
-            val session = diarySessionUseCase.build(
-                startMillis = start,
-                stopMillis = stop,
-                latencyMinutes = latencyMinutes,
-                awakenings = awakenings,
-                wasoMinutes = wasoMinutes,
-                subjectiveQuality = subjectiveQuality,
-                targetMinutes = targetMinutes,
-                timezoneId = java.time.ZoneId.systemDefault().id
-            )
-            if (session == null) {
-                onResult(false)
-                return@launch
+            try {
+                // Persisted reads: the mirrors can still be null on cold start, and a
+                // block cleared by the first of two racing saves must not save twice.
+                val persistedStart = preferencesRepository.diaryStartMillis.first()
+                val persistedStop = preferencesRepository.diaryPendingStopMillis.first()
+                val start = startMillisOverride ?: persistedStart
+                val stop = stopMillisOverride ?: persistedStop
+                if (start == null || stop == null) {
+                    onResult(DiaryValidationError.ALREADY_SAVING)
+                    return@launch
+                }
+                val targetMinutes = ((userProfileRepository.getProfile()?.targetSleepHours ?: 8.0f) * 60).toInt()
+                val oversleepThresholdMinutes = preferencesRepository.oversleepThresholdMinutes.first()
+                when (val result = diarySessionUseCase.buildValidated(
+                    startMillis = start,
+                    stopMillis = stop,
+                    latencyMinutes = latencyMinutes,
+                    awakenings = awakenings,
+                    wasoMinutes = wasoMinutes,
+                    subjectiveQuality = subjectiveQuality,
+                    targetMinutes = targetMinutes,
+                    timezoneId = java.time.ZoneId.systemDefault().id,
+                    oversleepThresholdMinutes = oversleepThresholdMinutes,
+                    notes = notes
+                )) {
+                    is DiaryBuildResult.Failure -> onResult(result.error)
+                    is DiaryBuildResult.Success -> {
+                        // NonCancellable so popping Home mid-save cannot drop the
+                        // insert or leave the block half-cleared for a duplicate save.
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                            sleepRepository.insertManualSession(result.session)
+                            preferencesRepository.clearDiaryBlock()
+                        }
+                        onResult(null)
+                    }
+                }
+            } finally {
+                isSavingDiaryGuard.set(false)
+                _isSavingDiary.value = false
             }
-            sleepRepository.insertManualSession(session)
-            preferencesRepository.setDiaryStartMillis(null)
-            _diaryPendingStopMillis.value = null
-            onResult(true)
         }
+    }
+
+    private suspend fun scoreDetailsForDisplay(
+        session: SleepSession,
+        sessionEpochs: List<SleepEpoch>
+    ): SleepScore? {
+        if (!session.sessionType.isOvernightScored() || session.sleepScore <= 0) return null
+        val profile = userProfileRepository.getProfile()
+        if (session.sessionType == SessionType.DIARY) {
+            return calculateScore.diaryScoreDetails(
+                session = session,
+                targetHours = profile?.targetSleepHours ?: 8.0f
+            )
+        }
+        val cyclePhase = userProfileRepository.getCurrentCyclePhase()
+        val placement = runCatching { preferencesRepository.phonePlacement.first() }
+            .getOrDefault(dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS)
+        val mode = runCatching { preferencesRepository.trackingMode.first() }
+            .getOrDefault(TrackingMode.ACCELEROMETER)
+        if (!shouldComputeOvernightScore(session, sessionEpochs, mode, placement)) return null
+        return calculateScore.scoreDetailsForSession(
+            session = session,
+            profile = profile,
+            efficiencyAndStagesEstimated = scoreIncludesEfficiencyAndStages(
+                session = session,
+                epochs = sessionEpochs,
+                mode = mode,
+                placement = placement
+            ),
+            cyclePhase = cyclePhase,
+            averageBedtimeVarianceMinutes = computeBedtimeVarianceMinutes(session)
+        )
+    }
+
+    private suspend fun computeBedtimeVarianceMinutes(session: SleepSession): Float? {
+        val recent = runCatching { sleepRepository.getRecentMainSleepSessions(14) }
+            .getOrDefault(emptyList())
+        return dev.vic41148.somn.core.domain.usecase.bedtimeVarianceMinutes(
+            sessions = recent,
+            currentSession = session
+        )
     }
 
     /** The target sleep minutes (from the profile, falling back to the 8h domain default) + the configured oversleep threshold. */
@@ -749,4 +936,11 @@ internal fun incompleteFinalizeMode(
         IncompleteFinalizeMode.FULL_ALARM_ENDED
     isStale -> IncompleteFinalizeMode.PARTIAL_STALE
     else -> IncompleteFinalizeMode.NONE
+}
+
+/** Defense-in-depth guard: sensor tracking must never persist [SessionType.DIARY] or [SessionType.COMMUTE]. */
+internal fun coerceTrackableSessionType(sessionType: SessionType): SessionType = when (sessionType) {
+    SessionType.DIARY -> SessionType.MAIN_SLEEP
+    SessionType.COMMUTE -> SessionType.NAP
+    else -> sessionType
 }

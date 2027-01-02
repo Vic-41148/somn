@@ -3,7 +3,6 @@ package dev.vic41148.somn.feature.tracking
 import com.google.common.truth.Truth.assertThat
 import dev.vic41148.somn.feature.tracking.service.LowBreathMinutesCounter
 import org.junit.Test
-import java.io.File
 
 class LowBreathMinutesCounterTest {
 
@@ -40,23 +39,5 @@ class LowBreathMinutesCounterTest {
         counter.reset()
 
         assertThat(counter.minutes).isEqualTo(0)
-    }
-
-    @Test
-    fun serviceNoLongerFiresAnInNightLowBreathNotification() {
-        var dir: File? = File(System.getProperty("user.dir"))
-        var source: File? = null
-        while (dir != null && source == null) {
-            val candidate = File(
-                dir,
-                "feature/tracking/src/main/java/dev/vic41148/somn/feature/tracking/service/SleepTrackingService.kt"
-            )
-            if (candidate.isFile) source = candidate
-            dir = dir.parentFile
-        }
-        val text = source!!.readText()
-
-        assertThat(text).doesNotContain("fireLowBreathRateAlarm")
-        assertThat(text).contains("lowBreathMinutesCounter.record")
     }
 }

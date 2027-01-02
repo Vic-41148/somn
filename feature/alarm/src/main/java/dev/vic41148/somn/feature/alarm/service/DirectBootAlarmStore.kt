@@ -49,6 +49,7 @@ object DirectBootAlarmStore {
             put("vibrationEnabled", alarm.vibrationEnabled)
             put("gradualVolumeSeconds", alarm.gradualVolumeSeconds)
             put("captchaType", alarm.captchaType.name)
+            put("soundUri", alarm.soundUri)
         }
         prefs(context).edit().putString(key(alarm.id), json.toString()).commit()
     }
@@ -87,7 +88,8 @@ object DirectBootAlarmStore {
                 vibration = alarm.vibrationEnabled,
                 gradualSeconds = alarm.gradualVolumeSeconds,
                 captchaType = alarm.captchaType.name,
-                wakeWindowMinutes = alarm.wakeWindowMinutes
+                wakeWindowMinutes = alarm.wakeWindowMinutes,
+                soundUri = alarm.soundUri
             )
         }
         AlarmReceiver.rearmPendingSnoozes(context, nowMillis)
@@ -116,7 +118,8 @@ object DirectBootAlarmStore {
             wakeWindowMinutes = json.optInt("wakeWindowMinutes", 30),
             vibrationEnabled = json.optBoolean("vibrationEnabled", true),
             gradualVolumeSeconds = json.optInt("gradualVolumeSeconds", 60),
-            captchaType = captcha
+            captchaType = captcha,
+            soundUri = json.optString("soundUri", "")
         )
     }.getOrNull()
 }

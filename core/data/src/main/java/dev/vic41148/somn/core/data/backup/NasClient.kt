@@ -39,6 +39,19 @@ sealed interface NasTestResult {
 }
 
 /**
+ * Outcome of one upload. Unlike a bare boolean, a failure names the stage that
+ * broke and the HTTP code when the server sent one, so sync reporting can tell a
+ * truncated server-side object (VERIFY) from a refused write (PUT) from a dead
+ * connection — and never conflate NAS failures with local backup failures.
+ */
+sealed interface NasUploadResult {
+
+    data object Success : NasUploadResult
+
+    data class Failure(val stage: NasTestResult.Stage, val httpCode: Int? = null) : NasUploadResult
+}
+
+/**
  * Abstraction over NAS protocol specifics, so backup code never has to know the transport.
  */
 interface NasClient {
@@ -49,8 +62,17 @@ interface NasClient {
      */
     suspend fun testConnection(config: NasConfig): NasTestResult
 
-    /** Upload [data] stream to [remotePath] on the configured NAS. */
-    suspend fun upload(config: NasConfig, remotePath: String, data: InputStream, length: Long): Boolean
+    /** Upload [data] stream to [remotePath] on the configured NAS, with stage detail. */
+    suspend fun uploadDetailed(
+        config: NasConfig,
+        remotePath: String,
+        data: InputStream,
+        length: Long
+    ): NasUploadResult
+
+    /** Convenience boolean wrapper kept for simple callers. */
+    suspend fun upload(config: NasConfig, remotePath: String, data: InputStream, length: Long): Boolean =
+        uploadDetailed(config, remotePath, data, length) == NasUploadResult.Success
 
     /** List files at [remotePath]. Returns filenames. */
     suspend fun listFiles(config: NasConfig, remotePath: String): List<String>

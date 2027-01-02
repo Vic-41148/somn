@@ -65,19 +65,25 @@ class TonightNeedUseCaseTest {
 
     @Test
     fun resultClampsToBand() {
-        assertEquals(390, useCase.compute(personalNeedMinutes = 300).targetMinutes)
-        assertEquals(
-            570,
-            useCase.compute(personalNeedMinutes = 540, debtPlanExtraMinutes = 90).targetMinutes
+        // Low personal target (300m) is never overridden above itself at zero debt.
+        val lowNeed = useCase.compute(personalNeedMinutes = 300, debtPlanExtraMinutes = 0)
+        assertEquals(300, lowNeed.targetMinutes)
+        assertEquals(false, lowNeed.wasClamped)
+        // High personal target (600m) is never clamped below itself at zero debt.
+        val highNeed = useCase.compute(personalNeedMinutes = 600, debtPlanExtraMinutes = 0)
+        assertEquals(600, highNeed.targetMinutes)
+        assertEquals(false, highNeed.wasClamped)
+        // Debt push above 570m clamps and sets wasClamped = true.
+        val clampedHigh = useCase.compute(personalNeedMinutes = 540, debtPlanExtraMinutes = 90)
+        assertEquals(570, clampedHigh.targetMinutes)
+        assertTrue(clampedHigh.wasClamped)
+        val clampedLow = useCase.compute(
+            personalNeedMinutes = 480,
+            napCreditMinutes = 60,
+            oversleepRiskMinutes = 60
         )
-        assertEquals(
-            390,
-            useCase.compute(
-                personalNeedMinutes = 480,
-                napCreditMinutes = 60,
-                oversleepRiskMinutes = 60
-            ).targetMinutes
-        )
+        assertEquals(390, clampedLow.targetMinutes)
+        assertTrue(clampedLow.wasClamped)
     }
 
     @Test
@@ -92,14 +98,28 @@ class TonightNeedUseCaseTest {
     }
 
     @Test
-    fun oversleepLastNightAddsRisk() {
-        val overslept = mainNight(nowMillis - 54 * 60 * 60 * 1000L, oversleep = true)
-        val normal = mainNight(nowMillis - 30 * 60 * 60 * 1000L, oversleep = false)
+    fun oversleepLastNightAddsRiskOnlyWhenEndedToday() {
+        val oversleptToday = mainNight(nowMillis - 12 * 60 * 60 * 1000L, oversleep = true)
+        val staleOverslept = mainNight(nowMillis - 54 * 60 * 60 * 1000L, oversleep = true)
+        val normalToday = mainNight(nowMillis - 12 * 60 * 60 * 1000L, oversleep = false)
 
-        assertTrue(useCase.oversleepRiskMinutes(listOf(overslept)) > 0)
-        assertEquals(0, useCase.oversleepRiskMinutes(listOf(normal)))
+        assertTrue(useCase.oversleepRiskMinutes(listOf(oversleptToday), nowMillis, zone) > 0)
+        assertEquals(0, useCase.oversleepRiskMinutes(listOf(staleOverslept), nowMillis, zone))
+        assertEquals(0, useCase.oversleepRiskMinutes(listOf(normalToday), nowMillis, zone))
         // Older oversleep does not leak into tonight once a normal night follows.
-        assertEquals(0, useCase.oversleepRiskMinutes(listOf(overslept, normal)))
+        assertEquals(0, useCase.oversleepRiskMinutes(listOf(staleOverslept, normalToday), nowMillis, zone))
+    }
+
+    @Test
+    fun lutealExtraMinutesAddToTargetAndMatchField() {
+        val need = useCase.compute(
+            personalNeedMinutes = 480,
+            debtPlanExtraMinutes = 40,
+            lutealExtraMinutes = 20
+        )
+        assertEquals(540, need.targetMinutes)
+        assertEquals(20, need.lutealExtraMinutes)
+        assertEquals(false, need.wasClamped)
     }
 
     @Test

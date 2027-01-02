@@ -120,4 +120,47 @@ class TwoProcessAlertnessUseCaseTest {
         assertEquals(70_000L, decoded.last().timestampMillis)
         assertEquals(11_000L, decoded.first().timestampMillis)
     }
+
+    @Test
+    fun `predict returns null when anchor wake exceeds maxAnchorAgeHours`() {
+        val session = sleepSession(day = 10, startHour = 23, endHour = 7, alarmUsed = false)
+        assertNotNull(
+            useCase.predict(
+                listOf(session), zone = utc,
+                nowMillis = session.endTimeMillis + 12 * 3_600_000L, maxAnchorAgeHours = 36
+            )
+        )
+        assertNull(
+            useCase.predict(
+                listOf(session), zone = utc,
+                nowMillis = session.endTimeMillis + 37 * 3_600_000L, maxAnchorAgeHours = 36
+            )
+        )
+    }
+
+    @Test
+    fun `sleep debt and short sleep shift predicted bedtime earlier`() {
+        val rested = sleepSession(day = 10, startHour = 23, endHour = 7, alarmUsed = false)
+        val short = sleepSession(day = 10, startHour = 3, endHour = 7, alarmUsed = false)
+        val restedPred = useCase.predict(listOf(rested), zone = utc, targetSleepMinutes = 480, sleepDebtMinutes = 0)!!
+        val tiredPred = useCase.predict(listOf(short), zone = utc, targetSleepMinutes = 480, sleepDebtMinutes = 300)!!
+
+        assertTrue(tiredPred.predictedBedtimeWindow.startMillis < restedPred.predictedBedtimeWindow.startMillis)
+    }
+
+    @Test
+    fun `spring forward DST projects predicted windows by wall clock time`() {
+        val ny = ZoneId.of("America/New_York")
+        // Wake 2026-03-07 07:00 EST; +15.5h -> 22:30 EST; +24h curve end -> 2026-03-08 07:00 EDT (wall clock 07:00, not 08:00).
+        val start = LocalDateTime.of(2026, 3, 6, 23, 0).atZone(ny).toInstant().toEpochMilli()
+        val end = LocalDateTime.of(2026, 3, 7, 7, 0).atZone(ny).toInstant().toEpochMilli()
+        val session = SleepSession(
+            id = 1L, startTimeMillis = start, endTimeMillis = end,
+            sleepDurationMinutes = 480, isCompleted = true, alarmUsed = false
+        )
+        val pred = useCase.predict(listOf(session), zone = ny)!!
+        val lastPointLocal = java.time.Instant.ofEpochMilli(pred.curve.last().timestampMillis).atZone(ny)
+        assertEquals(7, lastPointLocal.hour)
+        assertEquals(0, lastPointLocal.minute)
+    }
 }

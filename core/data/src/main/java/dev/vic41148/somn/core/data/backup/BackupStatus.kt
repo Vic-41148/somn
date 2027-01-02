@@ -71,3 +71,18 @@ fun interface BackupFailureNotifier {
         val NONE: BackupFailureNotifier = BackupFailureNotifier {}
     }
 }
+
+/**
+ * True while sleep tracking is recording. Defined in core:data so the restore path
+ * can refuse to close Room under an active writer (epochs/clips landing mid-swap)
+ * without core:data depending on the tracking feature module; the app binds the
+ * real implementation from `SleepTrackingService.trackingState`. The default never
+ * blocks, which keeps every manually-constructed BackupRepository in tests working.
+ */
+fun interface TrackingActivePredicate {
+    fun isActive(): Boolean
+
+    companion object {
+        val NEVER: TrackingActivePredicate = TrackingActivePredicate { false }
+    }
+}

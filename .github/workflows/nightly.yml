@@ -259,10 +259,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           ref: main
 
       - name: Set up JDK 17
-        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
@@ -286,9 +287,13 @@ jobs:
           fi
 
       - name: Create and start emulator
+        id: emulator
         shell: bash
         run: |
           set -euo pipefail
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           AVDMANAGER="$(command -v avdmanager || echo "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/cmdline-tools/latest/bin/avdmanager")"
           echo "no" | "$AVDMANAGER" create avd -n somn_ci -k "system-images;android-35;google_apis;x86_64" --abi x86_64 --force
           EMULATOR_BIN="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/emulator/emulator"
@@ -342,7 +347,7 @@ jobs:
             -Dorg.gradle.java.home="$JAVA_HOME" --stacktrace
 
       - name: Run YAMNet instrumented smoke test (core:audio)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
         run: |
           ./gradlew :core:audio:connectedStandaloneDebugAndroidTest \
             -Pandroid.testInstrumentationRunnerArguments.class=dev.vic41148.somn.core.audio.YamnetAudioClassifierInstrumentedTest \
@@ -388,10 +393,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           ref: main
 
       - name: Set up JDK 17
-        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'

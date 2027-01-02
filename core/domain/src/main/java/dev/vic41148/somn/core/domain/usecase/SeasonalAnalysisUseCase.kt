@@ -72,11 +72,15 @@ class SeasonalAnalysisUseCase {
         val seasonalPatterns: List<SeasonalPattern> = bySeasonRaw
             .filter { (_, sessions) -> sessions.size >= MIN_SESSIONS_PER_SEASON }
             .map { (season, sessions) ->
+                // Duration averages over every night; score/efficiency only over
+                // sensor-derived nights (diary synthetic scores and self-reported
+                // efficiency never enter a seasonal baseline).
+                val scored = sessions.filter { it.countsTowardStageBaselines() }
                 SeasonalPattern(
                     season               = season,
                     avgDurationMinutes   = sessions.map { it.sleepDurationMinutes.toFloat() }.average().toFloat(),
-                    avgScore             = sessions.map { it.sleepScore.toFloat() }.average().toFloat(),
-                    avgEfficiency        = sessions.map { it.sleepEfficiency }.average().toFloat(),
+                    avgScore             = if (scored.isEmpty()) 0f else scored.map { it.sleepScore.toFloat() }.average().toFloat(),
+                    avgEfficiency        = if (scored.isEmpty()) 0f else scored.map { it.sleepEfficiency }.average().toFloat(),
                     sessionCount         = sessions.size
                 )
             }
@@ -91,8 +95,8 @@ class SeasonalAnalysisUseCase {
             currentSeason    = currentSeason,
             seasonalPatterns = seasonalPatterns,
             currentTrend     = currentTrend,
-            insight          = buildInsight(currentSeason, currentTrend, seasonalPatterns.size),
-            russianInsight   = buildInsight(currentSeason, currentTrend, seasonalPatterns.size, russian = true)
+            insight          = buildInsight(currentSeason, currentTrend, seasonalPatterns.size, bySeasonRaw.size),
+            russianInsight   = buildInsight(currentSeason, currentTrend, seasonalPatterns.size, bySeasonRaw.size, russian = true)
         )
     }
 
@@ -168,6 +172,7 @@ class SeasonalAnalysisUseCase {
         currentSeason: Season,
         trend: SeasonalTrend?,
         patternCount: Int,
+        seasonsPresent: Int = patternCount,
         russian: Boolean = false
     ): String? {
         if (patternCount == 0) return null
@@ -181,7 +186,7 @@ class SeasonalAnalysisUseCase {
                 return "Данных достаточно за $seasons. Продолжайте отслеживание в сезон «" +
                     "${seasonNameRu(currentSeason)}», чтобы построить сезонную норму."
             }
-            return "Tracking across ${Season.values().size} seasons. Currently ${patternCount} season(s) " +
+            return "Tracking across $seasonsPresent season(s). Currently ${patternCount} season(s) " +
                    "have enough data. Keep tracking through ${currentSeason.displayName} " +
                    "to build your seasonal baseline."
         }

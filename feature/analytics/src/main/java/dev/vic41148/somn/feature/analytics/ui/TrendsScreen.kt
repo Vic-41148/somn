@@ -53,6 +53,9 @@ fun TrendsScreen(
     viewModel: TrendsViewModel = hiltViewModel()
 ) {
     val sessions by viewModel.rangedSessions.collectAsState()
+    val eveningSessions by viewModel.rangedAllSessions.collectAsState()
+    val metricSessions by viewModel.metricSessions.collectAsState()
+    val sessionIdsWithEpochs by viewModel.sessionIdsWithEpochs.collectAsState()
     val selectedMetric by viewModel.selectedMetric.collectAsState()
     val rangeDays by viewModel.rangeDays.collectAsState()
     val stats by viewModel.trendStats.collectAsState()
@@ -97,7 +100,9 @@ fun TrendsScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            if (sessions.size < 2) {
+            // F-13: a single night still summarizes (like History/Reports);
+            // only a truly empty range shows the empty state.
+            if (sessions.size < 1) {
                 Text(
                     text = stringResource(R.string.trends_need_more_nights),
                     style = MaterialTheme.typography.bodyMedium,
@@ -129,8 +134,8 @@ fun TrendsScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             // 4.10: evening-anchored bars over the selected range - overnight
-            // sleep reads as one block on the evening it started.
-            EveningAnchoredCard(sessions = sessions)
+            // sleep reads as one block on the evening it started, with naps/commutes shown too.
+            EveningAnchoredCard(sessions = eveningSessions)
             Spacer(modifier = Modifier.height(16.dp))
 
             stats?.let { TrendStatsCard(stats = it, metric = metric) }
@@ -139,68 +144,86 @@ fun TrendsScreen(
 
             // New chart instance per metric and range so the entrance animation replays on every switch.
             key(metric, rangeDays) {
-            val avgValue = remember(sessions, metric) {
-                sessions.map { viewModel.valueFor(it, metric) }.average().toFloat()
-            }
             val scaleSuffix = if (metric == TrendMetric.SCORE) " (0-100)" else ""
             SleepCard(
                 title = stringResource(
                     R.string.trend_chart_title,
                     stringResource(trendMetricLabelRes(metric)),
                     scaleSuffix,
-                    nightsLabel(stats?.nights ?: sessions.size)
+                    nightsLabel(stats?.nights ?: metricSessions.size)
                 )
             ) {
-                val points = sessions.map {
-                    TrendPoint(it.startTimeMillis, viewModel.valueFor(it, metric))
-                }
-                val bands = cyclePhaseRuns.orEmpty().map { run ->
-                    TrendBand(
-                        startMillis = run.startMillis,
-                        endMillis = run.endMillis,
-                        color = run.phase.toBandColor(),
-                        label = stringResource(cyclePhaseLabelRes(run.phase))
-                    )
-                } + if (metric == TrendMetric.DEEP_PERCENT && deepTarget != null) {
-                    // Age-calibrated deep-sleep window, the same target±5% band that
-                    // calculateDeepSleepScore marks as ideal, drawn behind the line.
-                    listOf(
-                        TrendBand(
-                            startMillis = 0L,
-                            endMillis = 0L,
-                            color = ScoreGood.copy(alpha = 0.30f),
-                            label = stringResource(R.string.trend_target),
-                            valueRange = (deepTarget - 5f)..(deepTarget + 5f)
-                        )
+                if (metricSessions.isEmpty()) {
+                    // Diary-only history has no sensor score/efficiency to chart:
+                    // say that plainly instead of the flat-night stages copy.
+                    val diaryOnlyEmpty = (metric == TrendMetric.SCORE || metric == TrendMetric.EFFICIENCY) &&
+                        sessions.any {
+                            it.sessionType == dev.vic41148.somn.core.domain.model.SessionType.DIARY
+                        }
+                    Text(
+                        text = stringResource(
+                            if (diaryOnlyEmpty) R.string.trends_diary_only_empty
+                            else R.string.stages_not_estimated_note
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
-                    emptyList()
-                }
+                    val avgValue = remember(metricSessions, metric) {
+                        metricSessions.map { viewModel.valueFor(it, metric) }.average().toFloat()
+                    }
+                    val points = metricSessions.map {
+                        TrendPoint(it.startTimeMillis, viewModel.valueFor(it, metric))
+                    }
+                    val bands = cyclePhaseRuns.orEmpty().map { run ->
+                        TrendBand(
+                            startMillis = run.startMillis,
+                            endMillis = run.endMillis,
+                            color = run.phase.toBandColor(),
+                            label = stringResource(cyclePhaseLabelRes(run.phase))
+                        )
+                    } + if (metric == TrendMetric.DEEP_PERCENT && deepTarget != null) {
+                        // Age-calibrated deep-sleep window, the same target±5% band that
+                        // calculateDeepSleepScore marks as ideal, drawn behind the line.
+                        listOf(
+                            TrendBand(
+                                startMillis = 0L,
+                                endMillis = 0L,
+                                color = ScoreGood.copy(alpha = 0.30f),
+                                label = stringResource(R.string.trend_target),
+                                valueRange = (deepTarget - 5f)..(deepTarget + 5f)
+                            )
+                        )
+                    } else {
+                        emptyList()
+                    }
 
-                TrendLineChart(
-                    series = listOf(points),
-                    lineColors = listOf(MaterialTheme.colorScheme.primary),
-                    bands = bands,
-                    height = 220.dp,
-                    yLabel = { value -> formatAxisValue(value, selectedMetric) },
-                    averageLine = avgValue,
-                    xLabels = listOf(
-                        trendDateFormat.format(Date(sessions.first().startTimeMillis)),
-                        trendDateFormat.format(Date(sessions.last().startTimeMillis))
-                    ),
-                    tableEntries = sessions.map {
-                        trendDateFormat.format(Date(it.startTimeMillis)) to
-                            formatAxisValue(viewModel.valueFor(it, metric), metric)
-                    },
-                    tableDeltaLabel = { delta -> formatDeltaValue(delta, metric) }
-                )
-                if (metric == TrendMetric.DEEP_PERCENT && deepTarget != null) {
-                    Text(
-                        text = stringResource(R.string.deep_band_note, "%.0f".format(deepTarget)),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 8.dp)
+                    TrendLineChart(
+                        series = listOf(points),
+                        lineColors = listOf(MaterialTheme.colorScheme.primary),
+                        bands = bands,
+                        height = 220.dp,
+                        yLabel = { value -> formatAxisValue(value, metric) },
+                        averageLine = avgValue,
+                        xLabels = listOf(
+                            trendDateFormat.format(Date(metricSessions.first().startTimeMillis)),
+                            trendDateFormat.format(Date(metricSessions.last().startTimeMillis))
+                        ),
+                        tableEntries = metricSessions.map {
+                            trendDateFormat.format(Date(it.startTimeMillis)) to
+                                formatAxisValue(viewModel.valueFor(it, metric), metric)
+                        },
+                        tableDeltaLabel = { delta -> formatDeltaValue(delta, metric) },
+                        yMaxBound = if (metric == TrendMetric.DURATION_HOURS) null else 100f
                     )
+                    if (metric == TrendMetric.DEEP_PERCENT && deepTarget != null) {
+                        Text(
+                            text = stringResource(R.string.deep_band_note, "%.0f".format(deepTarget)),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+                    }
                 }
             }
             }
@@ -221,25 +244,35 @@ fun TrendsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        row.forEach { metric ->
+                        row.forEach { factor ->
+                            val factorSessions = viewModel.sessionsForMetric(sessions, factor, sessionIdsWithEpochs)
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = stringResource(trendMetricLabelRes(metric)),
+                                    text = stringResource(trendMetricLabelRes(factor)),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
-                                TrendLineChart(
-                                    series = listOf(sessions.map {
-                                        TrendPoint(
-                                            it.startTimeMillis,
-                                            viewModel.valueFor(it, metric)
-                                        )
-                                    }),
-                                    lineColors = listOf(MaterialTheme.colorScheme.secondary),
-                                    height = 110.dp,
-                                    yLabel = { value -> formatAxisValue(value, metric) }
-                                )
+                                if (factorSessions.isEmpty()) {
+                                    Text(
+                                        text = "—",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else {
+                                    TrendLineChart(
+                                        series = listOf(factorSessions.map {
+                                            TrendPoint(
+                                                it.startTimeMillis,
+                                                viewModel.valueFor(it, factor)
+                                            )
+                                        }),
+                                        lineColors = listOf(MaterialTheme.colorScheme.secondary),
+                                        height = 110.dp,
+                                        yLabel = { value -> formatAxisValue(value, factor) },
+                                        yMaxBound = if (factor == TrendMetric.DURATION_HOURS) null else 100f
+                                    )
+                                }
                             }
                         }
                         if (row.size < 2) Spacer(modifier = Modifier.weight(1f))

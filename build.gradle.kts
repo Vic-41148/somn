@@ -18,6 +18,9 @@ buildscript {
                 // Kover's coverage reporter drags freemarker 2.3.32 onto the build classpath.
                 // GHSA template path traversal covers <= 2.3.34 and is fixed in 2.3.35.
                 "org.freemarker:freemarker:2.3.35",
+                // AboutLibraries plugin 14.2.1 drags Apache Ivy 2.5.3 onto the build classpath.
+                // GHSA-j482-hm6j-v5jj (CVE-2026-26032) path traversal covers < 2.6.0.
+                "org.apache.ivy:ivy:2.6.0",
             )
         }
     }
@@ -49,6 +52,7 @@ plugins {
     alias(libs.plugins.ksp) apply false
     alias(libs.plugins.cyclonedx) apply false
     alias(libs.plugins.kover)
+    alias(libs.plugins.aboutlibraries.plugin) apply false
 }
 
 // Informational coverage aggregation (tier 3): `./gradlew koverHtmlReport` at the root

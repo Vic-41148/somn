@@ -20,6 +20,7 @@ import dev.vic41148.somn.core.domain.usecase.ExportCsvUseCase
 import dev.vic41148.somn.core.domain.usecase.ExportJsonUseCase
 import dev.vic41148.somn.core.domain.usecase.FilterDuplicateSessionsUseCase
 import dev.vic41148.somn.core.domain.usecase.ImportSleepAsAndroidUseCase
+import dev.vic41148.somn.core.domain.usecase.scoreIncludesEfficiencyAndStages
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -42,12 +43,12 @@ import java.time.LocalDate
 import javax.inject.Inject
 
 import dev.vic41148.somn.core.data.repository.BackupRepository
-import dev.vic41148.somn.core.data.backup.MAX_CSV_IMPORT_BYTES
+import dev.vic41148.somn.core.data.backup.BoundedInputStream
+import dev.vic41148.somn.core.data.backup.MAX_STREAMING_CSV_IMPORT_BYTES
 import dev.vic41148.somn.core.data.backup.NasClient
 import dev.vic41148.somn.core.data.backup.NasSyncWorker
 import dev.vic41148.somn.core.data.backup.NasTestResult
 import dev.vic41148.somn.core.data.backup.PortableCrypto
-import dev.vic41148.somn.core.data.backup.readBoundedText
 import dev.vic41148.somn.core.domain.model.NasConfig
 import dev.vic41148.somn.core.domain.model.NasProtocol
 import androidx.work.OneTimeWorkRequestBuilder
@@ -208,6 +209,14 @@ class SettingsViewModel @Inject constructor(
     val needsSafetyCopyDestination: StateFlow<Boolean> =
         _needsSafetyCopyDestination.asStateFlow()
 
+    /**
+     * P2-19: the last restore failure reason, shown persistently on the backup
+     * screen until the next attempt or a success. The transient export-status
+     * snackbar alone left users staring at a closed dialog with no reason.
+     */
+    private val _lastRestoreError = MutableStateFlow<String?>(null)
+    val lastRestoreError: StateFlow<String?> = _lastRestoreError.asStateFlow()
+
     // Declared before the init block on purpose: init launches ~30 collectors that write
     // this, and on a cold entry (main thread busy verifying classes) a fast resume can
     // win the race against the rest of construction, a later declaration NPEs under R8.
@@ -323,6 +332,9 @@ class SettingsViewModel @Inject constructor(
         collectInto(preferencesRepository.showReadinessCard) { state, enabled ->
             state.copy(showReadinessCard = enabled)
         }
+        collectInto(preferencesRepository.showHomeThisWeek) { state, enabled ->
+            state.copy(showHomeThisWeek = enabled)
+        }
         collectInto(preferencesRepository.showHomeWeeklyRhythm) { state, enabled ->
             state.copy(showHomeWeeklyRhythm = enabled)
         }
@@ -334,6 +346,9 @@ class SettingsViewModel @Inject constructor(
         }
         collectInto(preferencesRepository.showHomeSmartAlarm) { state, enabled ->
             state.copy(showHomeSmartAlarm = enabled)
+        }
+        collectInto(preferencesRepository.showHomeDiary) { state, enabled ->
+            state.copy(showHomeDiary = enabled)
         }
         collectInto(preferencesRepository.restModeSince) { state, since ->
             state.copy(restModeSince = since)
@@ -393,6 +408,9 @@ class SettingsViewModel @Inject constructor(
         collectInto(preferencesRepository.micSensitivityOffsetDb) { state, offset ->
             state.copy(micSensitivityOffsetDb = offset)
         }
+        collectInto(preferencesRepository.saveAudioClips) { state, enabled ->
+            state.copy(saveAudioClips = enabled)
+        }
         collectInto(preferencesRepository.recordTalkAnomalyClips) { state, enabled ->
             state.copy(recordTalkAnomalyClips = enabled)
         }
@@ -443,6 +461,8 @@ class SettingsViewModel @Inject constructor(
             dev.vic41148.somn.core.domain.model.PhonePlacement.MATTRESS,
         /** 3.5 (#41): mic sensitivity offset in dB (-6..+6 slider, default 0). */
         val micSensitivityOffsetDb: Float = 0f,
+        /** Master opt-in for WAV clip saving of any event type (default false). */
+        val saveAudioClips: Boolean = false,
         /** 4.3 (S5): opt-in WAV clip saving for TALK/ANOMALY events (default false). */
         val recordTalkAnomalyClips: Boolean = false,
         /** Dock bubble pops on touch instead of only after a press-and-hold. */
@@ -452,10 +472,12 @@ class SettingsViewModel @Inject constructor(
         /** R1: whether the Morning Ready verdict + Today outlook cards show on Home. */
         val showReadinessCard: Boolean = true,
         /** Home card visibility toggles (#210), all shown by default. */
+        val showHomeThisWeek: Boolean = true,
         val showHomeWeeklyRhythm: Boolean = true,
         val showHomeSleepDebt: Boolean = true,
         val showHomeWindDown: Boolean = true,
         val showHomeSmartAlarm: Boolean = true,
+        val showHomeDiary: Boolean = true,
         /** R2: Rest Mode start timestamp, null when off. */
         val restModeSince: Long? = null,
         /** Spec §6.6: hides streaks, score rings and badges, raw data stays. */
@@ -678,7 +700,17 @@ class SettingsViewModel @Inject constructor(
 
     fun updateAdhdMode(enabled: Boolean) {
         _settings.value = _settings.value.copy(adhdMode = enabled)
-        saveProfileTransform { it.copy(neurodivergentProfile = it.neurodivergentProfile.copy(adhdMode = enabled)) }
+        // Keep medicationTracking aligned with adhdMode (the onboarding rule):
+        // flipping ADHD off in Settings must not orphan the Medication card via a
+        // stale medicationTracking=true left over from onboarding.
+        saveProfileTransform {
+            it.copy(
+                neurodivergentProfile = it.neurodivergentProfile.copy(
+                    adhdMode = enabled,
+                    medicationTracking = enabled
+                )
+            )
+        }
     }
 
     fun updateAsdMode(enabled: Boolean) {
@@ -729,6 +761,10 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferencesRepository.updateMicSensitivityOffsetDb(offsetDb) }
     }
 
+    fun updateSaveAudioClips(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateSaveAudioClips(enabled) }
+    }
+
     fun updateRecordTalkAnomalyClips(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.updateRecordTalkAnomalyClips(enabled) }
     }
@@ -754,6 +790,10 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferencesRepository.updateShowReadinessCard(enabled) }
     }
 
+    fun updateShowHomeThisWeek(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateShowHomeThisWeek(enabled) }
+    }
+
     fun updateShowHomeWeeklyRhythm(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.updateShowHomeWeeklyRhythm(enabled) }
     }
@@ -768,6 +808,10 @@ class SettingsViewModel @Inject constructor(
 
     fun updateShowHomeSmartAlarm(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.updateShowHomeSmartAlarm(enabled) }
+    }
+
+    fun updateShowHomeDiary(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.updateShowHomeDiary(enabled) }
     }
 
     /** R2: entering Rest Mode stamps now, leaving clears the boundary. */
@@ -878,13 +922,25 @@ class SettingsViewModel @Inject constructor(
                         )
                     }
                 }
+                // P1-4: give the stop intent a bounded moment to actually reach IDLE
+                // before clearing tables under the still-running writer. The wait is
+                // capped so a wedged service cannot block the wipe forever.
+                var idleWaited = 0
+                while (dev.vic41148.somn.feature.tracking.service.SleepTrackingService.trackingState.value !=
+                    dev.vic41148.somn.feature.tracking.service.TrackingState.IDLE &&
+                    idleWaited < 20
+                ) {
+                    kotlinx.coroutines.delay(100)
+                    idleWaited++
+                }
                 // Run the entire wipe NonCancellable so deleting user_profile (which triggers
                 // NavHost to swap to onboarding and clear this ViewModelStore) cannot abort
                 // backup-file sweeping or preferencesRepository.clearAll() mid-flight (F-29).
+                var fullyDeleted = true
                 kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                     // Cancel armed alarms while their rows still exist (F-X5): AlarmManager
                     // PendingIntents are OS-held and survive a tables-only wipe.
-                    sleepRepository.cancelAllAlarms(alarmScheduler)
+                    if (!sleepRepository.cancelAllAlarms(alarmScheduler)) fullyDeleted = false
                     windDownScheduler.cancel()
                     // Tables first, files last (F-X1/X4): deleteAllData hops to IO itself,
                     // and the app-storage sweep runs only once the wipe has succeeded.
@@ -892,11 +948,21 @@ class SettingsViewModel @Inject constructor(
                     // cannot export a half-wiped database (or prune during the sweep).
                     backupRepository.withBackupLock {
                         sleepRepository.deleteAllData()
-                        backupRepository.deleteAppStorageBackupCopies()
+                        if (!backupRepository.deleteAppStorageBackupCopies()) fullyDeleted = false
+                        context?.let { ctx ->
+                            if (!dev.vic41148.somn.core.data.diagnostics.SensingDiagnosticLogStore.deleteAll(ctx)) {
+                                fullyDeleted = false
+                            }
+                        }
                         preferencesRepository.clearAll()
                     }
                 }
-                "All data deleted"
+                if (fullyDeleted) {
+                    "All data deleted"
+                } else {
+                    "All data deleted, but some alarms or backup files could not be " +
+                        "removed from this device. Check Storage in system Settings."
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 "Failed to delete data: ${e.message}"
@@ -1023,9 +1089,12 @@ class SettingsViewModel @Inject constructor(
     fun adoptExistingRecoveryKey(backupUri: android.net.Uri, passphrase: String) {
         viewModelScope.launch {
             _exportStatus.value = "Verifying recovery key..."
-            val verified = backupRepository.verifyPassphraseAgainstBackup(backupUri, passphrase)
-            if (verified) {
-                preferencesRepository.updateBackupPassphrase(passphrase)
+            // Persist the exact form that opened the envelope (normalized when the typed
+            // variant only matched after normalization), never the raw typed text: later
+            // backups must stay openable with the canonical written key.
+            val winning = backupRepository.verifyPassphraseAgainstBackup(backupUri, passphrase)
+            if (winning != null) {
+                preferencesRepository.updateBackupPassphrase(winning)
                 _exportStatus.value = "Recovery key saved"
             } else {
                 _exportStatus.value = "That key does not open the selected backup"
@@ -1085,6 +1154,7 @@ class SettingsViewModel @Inject constructor(
         context: Context? = null
     ) {
         viewModelScope.launch {
+            _lastRestoreError.value = null
             // 1.10: never close Room while tracking may still write epochs into it.
             // Refuse with a localized message (English fallback without a context);
             // the live database and the pending retry stay untouched.
@@ -1092,8 +1162,10 @@ class SettingsViewModel @Inject constructor(
                     dev.vic41148.somn.feature.tracking.service.SleepTrackingService.trackingState.value
                 )
             ) {
-                _exportStatus.value = context?.getString(R.string.restore_blocked_tracking_active)
+                val message = context?.getString(R.string.restore_blocked_tracking_active)
                     ?: "Stop sleep tracking before restoring a backup."
+                _exportStatus.value = message
+                _lastRestoreError.value = message
                 return@launch
             }
             _exportStatus.value = "Restoring..."
@@ -1103,13 +1175,16 @@ class SettingsViewModel @Inject constructor(
                 is BackupRepository.RestoreResult.SuccessRestartRequired -> {
                     pendingRestoreRetry.clear()
                     _needsSafetyCopyDestination.value = false
+                    // Adopt the resolved form that opened the envelope, not the raw typed
+                    // variant: future backups must open with the canonical written key.
+                    val adoptKey = result.resolvedPassphrase ?: passphrase
                     if (shouldOfferAdoptedRestoreKey(
                             result.usedPassphrase,
-                            passphrase,
+                            adoptKey,
                             preferencesRepository.getBackupPassphrase()
                         )
                     ) {
-                        _adoptRestoreKeyOffer.value = passphrase
+                        _adoptRestoreKeyOffer.value = adoptKey
                     }
                     _exportStatus.value = buildString {
                         append("Restore complete. Restart Somn to load it.")
@@ -1132,6 +1207,7 @@ class SettingsViewModel @Inject constructor(
                     pendingRestoreRetry.clear()
                     _needsSafetyCopyDestination.value = false
                     _exportStatus.value = "Restore failed: ${result.message}"
+                    _lastRestoreError.value = result.message
                     if (restoreRequiresRestart(result)) {
                         _restartRequired.value = true
                     }
@@ -1185,7 +1261,8 @@ class SettingsViewModel @Inject constructor(
             try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     val sessions = sleepRepository.getAllCompletedSessions()
-                    val csv = exportCsv(sessions)
+                    val epochIds = sleepRepository.getSessionIdsWithEpochs()
+                    val csv = exportCsv(sessions, sessionIdsWithEpochs = epochIds)
                     context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
                         out.write(csv.toByteArray(Charsets.UTF_8))
                     } ?: error("Could not open the destination")
@@ -1217,8 +1294,9 @@ class SettingsViewModel @Inject constructor(
             try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     val sessions = sleepRepository.getAllCompletedSessions()
-                    val csv = exportCsv(sessions)
-                    val json = exportJson(sessions)
+                    val epochIds = sleepRepository.getSessionIdsWithEpochs()
+                    val csv = exportCsv(sessions, sessionIdsWithEpochs = epochIds)
+                    val json = exportJson(sessions, sessionIdsWithEpochs = epochIds)
 
                     context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
                         java.util.zip.ZipOutputStream(out).use { zip ->
@@ -1283,11 +1361,11 @@ class SettingsViewModel @Inject constructor(
             _importStatus.value = "Importing..."
             try {
                 val summary = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    val csv = context.contentResolver.openInputStream(uri)
-                        ?.readBoundedText(MAX_CSV_IMPORT_BYTES, Charsets.UTF_8)
-                        ?: return@withContext "Import failed: couldn't read the selected file."
-
-                    val result = importSleepAsAndroid(csv)
+                    val result = context.contentResolver.openInputStream(uri)?.use { stream ->
+                        BoundedInputStream(stream, MAX_STREAMING_CSV_IMPORT_BYTES)
+                            .bufferedReader(Charsets.UTF_8)
+                            .use { reader -> importSleepAsAndroid(reader) }
+                    } ?: return@withContext "Import failed: couldn't read the selected file."
                     _importWarnings.value = result.warnings.map { warning ->
                         warning.localizedImportWarning(context)
                     }
@@ -1297,7 +1375,14 @@ class SettingsViewModel @Inject constructor(
                     val profile = userProfileRepository.getProfile()
                     val cyclePhase = userProfileRepository.getCurrentCyclePhase()
                     val scored = result.sessions.map { session ->
-                        session.copy(sleepScore = calculateScore.scoreForSession(session, profile, cyclePhase))
+                        session.copy(
+                            sleepScore = calculateScore.scoreForSession(
+                                session = session,
+                                profile = profile,
+                                efficiencyAndStagesEstimated = dev.vic41148.somn.core.domain.usecase.scoreIncludesEfficiencyAndStages(session, emptyList()),
+                                cyclePhase = cyclePhase
+                            )
+                        )
                     }
                     var importedCount = 0
                     var duplicateCount = 0

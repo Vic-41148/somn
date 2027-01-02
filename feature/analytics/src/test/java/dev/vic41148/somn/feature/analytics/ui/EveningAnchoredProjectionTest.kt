@@ -79,6 +79,25 @@ class EveningAnchoredProjectionTest {
     }
 
     @Test
+    fun commuteProjectsAsNapBar() {
+        val commute = session(
+            LocalDateTime.of(2026, 1, 5, 19, 0),
+            LocalDateTime.of(2026, 1, 5, 19, 45),
+            type = SessionType.COMMUTE,
+            id = 12L
+        )
+
+        val bar = eveningAnchoredBars(
+            sessions = listOf(commute),
+            zone = utc,
+            anchorDate = LocalDate.of(2026, 1, 5),
+            dayCount = 1
+        ).single()
+
+        assertTrue(bar.isNap)
+    }
+
+    @Test
     fun rowsSpanAnchorBackwardsOldestFirst() {
         val bars = eveningAnchoredBars(
             sessions = emptyList(),

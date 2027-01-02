@@ -7,6 +7,7 @@ import dev.vic41148.somn.core.domain.model.RecoveryPlan
 import dev.vic41148.somn.core.domain.model.SleepDebt
 import dev.vic41148.somn.core.domain.model.SleepSession
 import java.time.LocalDate
+import java.time.ZoneId
 import kotlin.math.ceil
 import kotlin.math.min
 import kotlin.math.pow
@@ -46,10 +47,11 @@ class SleepDebtUseCase {
      */
     fun calculate(
         sessions: List<SleepSession>,
-        targetSleepMinutes: Int
+        targetSleepMinutes: Int,
+        zone: ZoneId = ZoneId.systemDefault(),
+        today: LocalDate = LocalDate.now(zone),
+        excludeSinceMillis: Long? = null
     ): Pair<SleepDebt, RecoveryPlan> {
-        val zone = java.time.ZoneId.systemDefault()
-        val today = LocalDate.now(zone)
         val window = (0 until WINDOW_DAYS).map { daysAgo ->
             today.minusDays(daysAgo.toLong())
         }.reversed()  // oldest → newest
@@ -59,7 +61,10 @@ class SleepDebtUseCase {
         val longestFirst = compareBy<SleepSession> { it.sleepDurationMinutes }
             .thenBy { it.endTimeMillis }
         val sessionByDate = sessions
-            .filter { it.isCompleted }
+            .filter {
+                it.isCompleted && it.countsAsPrimaryNight() &&
+                    (excludeSinceMillis == null || it.startTimeMillis < excludeSinceMillis)
+            }
             .groupBy { it.wakeDay(zone) }
             .mapValues { (_, daySessions) -> daySessions.maxWithOrNull(longestFirst)!! }
 
@@ -90,8 +95,9 @@ class SleepDebtUseCase {
         val recent7 = dailyBreakdown.takeLast(7).filter { it.hasData }
         val prior7 = dailyBreakdown.take(7).filter { it.hasData }
 
-        val trend = if (recent7.isEmpty() || prior7.isEmpty()) {
-            DebtTrend.STABLE
+        // F-7: a trend needs at least 2 nights on each side; one night asserts nothing.
+        val trend = if (recent7.size < 2 || prior7.size < 2) {
+            DebtTrend.INSUFFICIENT_DATA
         } else {
             val recentAvg = recent7.map { it.debtMinutes }.average()
             val priorAvg = prior7.map { it.debtMinutes }.average()
@@ -119,21 +125,21 @@ class SleepDebtUseCase {
     ): RecoveryPlan {
         if (totalDebtMinutes <= 0) return RecoveryPlan.NONE
 
-        // Recommend ≤90 min extra per night, but distribute smartly
+        // Monotonic capped pace: never spike tonight's extra sleep upward when debt
+        // decays across a multiple of 90 (361m -> 73m, 360m -> 90m sawtooth).
+        // The final night absorbs only the remainder so total recovery never overshoots.
         val additionalPerNight = min(MAX_ADDITIONAL_PER_NIGHT, totalDebtMinutes)
-            .let { raw ->
-                // Round to nearest 15 min for cleaner messaging
-                ((raw + 7) / 15) * 15
-            }
-            .coerceAtLeast(15)
-
-        val recoveryDays = ceil(totalDebtMinutes.toDouble() / additionalPerNight).toInt()
+        val recoveryDays = ceil(totalDebtMinutes.toDouble() / additionalPerNight)
+            .toInt().coerceAtLeast(1)
+        val finalNightMinutes = totalDebtMinutes - additionalPerNight * (recoveryDays - 1)
 
         val bedtimeShift = additionalPerNight  // go to bed this many minutes earlier
 
-        val explanation = buildExplanation(totalDebtMinutes, additionalPerNight, recoveryDays, targetSleepMinutes)
+        val explanation = buildExplanation(
+            totalDebtMinutes, additionalPerNight, recoveryDays, targetSleepMinutes, finalNightMinutes
+        )
         val russianExplanation = buildRussianExplanation(
-            totalDebtMinutes, additionalPerNight, recoveryDays, targetSleepMinutes
+            totalDebtMinutes, additionalPerNight, recoveryDays, targetSleepMinutes, finalNightMinutes
         )
 
         return RecoveryPlan(
@@ -149,7 +155,8 @@ class SleepDebtUseCase {
         debtMinutes: Int,
         additionalMinutes: Int,
         recoveryDays: Int,
-        targetMinutes: Int
+        targetMinutes: Int,
+        finalNightMinutes: Int = additionalMinutes
     ): String {
         val debtH = debtMinutes / 60
         val debtM = debtMinutes % 60
@@ -165,25 +172,37 @@ class SleepDebtUseCase {
         val newTargetH = newTargetMinutes / 60
         val newTargetM = newTargetMinutes % 60
 
+        val finalStr = durationText(finalNightMinutes / 60, finalNightMinutes % 60)
+        val finalNote = if (recoveryDays > 1 && finalNightMinutes != additionalMinutes) {
+            " The final night needs only $finalStr extra."
+        } else {
+            ""
+        }
         return "You've built up $debtStr of sleep debt over the last 14 days, weighted toward recent nights. " +
             "Try sleeping $addStr extra per night (aiming for ${newTargetH}h ${newTargetM}m instead of " +
             "${targetH}h ${targetM}m) for about $recoveryDays night${if (recoveryDays > 1) "s" else ""} " +
-            "to fully recover. Go to bed $addStr earlier than usual."
+            "to fully recover. Go to bed $addStr earlier than usual.$finalNote"
     }
 
     private fun buildRussianExplanation(
         debtMinutes: Int,
         additionalMinutes: Int,
         recoveryDays: Int,
-        targetMinutes: Int
+        targetMinutes: Int,
+        finalNightMinutes: Int = additionalMinutes
     ): String {
         val debt = russianDuration(debtMinutes)
         val extra = russianDuration(additionalMinutes)
         val newTarget = targetMinutes + additionalMinutes
+        val finalNote = if (recoveryDays > 1 && finalNightMinutes != additionalMinutes) {
+            " В последнюю ночь понадобится только ${russianDuration(finalNightMinutes)} дополнительно."
+        } else {
+            ""
+        }
         return "За последние 14 дней (недавние ночи весят больше) накопился дефицит сна $debt. Добавьте $extra сна каждую ночь. " +
             "Цель: ${newTarget / 60} ч ${newTarget % 60} мин вместо ${targetMinutes / 60} ч " +
             "${targetMinutes % 60} мин — примерно за ${russianNights(recoveryDays)} дефицит закроется. " +
-            "Ложитесь на $extra раньше обычного."
+            "Ложитесь на $extra раньше обычного.$finalNote"
     }
 
     private fun durationText(hours: Int, minutes: Int): String =

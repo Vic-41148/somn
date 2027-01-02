@@ -1,23 +1,17 @@
 package dev.vic41148.somn.core.data.backup
 
-import android.content.Context
-import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.sun.net.httpserver.HttpServer
-import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.domain.model.NasConfig
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import java.io.ByteArrayInputStream
 import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 
-@RunWith(RobolectricTestRunner::class)
 class NasClientMkcolTest {
 
     private lateinit var server: HttpServer
@@ -82,9 +76,7 @@ class NasClientMkcolTest {
         }
         server.start()
 
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val prefs = SomnPreferencesRepository(context, EncryptionUtils())
-        client = NasClientImpl(prefs)
+        client = NasClientImpl(password = null)
     }
 
     @After
@@ -115,7 +107,9 @@ class NasClientMkcolTest {
         assertThat(recordedMethods).containsExactly(
             "MKCOL /somn/clips",
             "MKCOL /somn/clips/42",
-            "PUT /somn/clips/42/snore.wav.enc"
+            "PUT /somn/clips/42/snore.wav.enc",
+            // P1-3: post-PUT HEAD size verification (405 here = unverifiable, accepted).
+            "HEAD /somn/clips/42/snore.wav.enc"
         ).inOrder()
         assertThat(uploadedBodies["/somn/clips/42/snore.wav.enc"]).isEqualTo(payload)
     }
@@ -139,7 +133,8 @@ class NasClientMkcolTest {
         assertThat(ok).isTrue()
         assertThat(recordedMethods).containsExactly(
             "MKCOL /somn/db",
-            "PUT /somn/db/snap2.db.enc"
+            "PUT /somn/db/snap2.db.enc",
+            "HEAD /somn/db/snap2.db.enc"
         ).inOrder()
     }
 

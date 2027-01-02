@@ -44,23 +44,47 @@ fun buildPeriodReport(
     nowMillis: Long = System.currentTimeMillis(),
     // Defaults stay English so the pure-domain tests and PDF copy are deterministic;
     // the UI passes the active app locale explicitly.
-    locale: Locale = Locale.US
+    locale: Locale = Locale.US,
+    sessionIdsWithEpochs: Set<Long> = emptySet(),
+    /** Explicit today so callers and the summary streak share one date; derived from [nowMillis] when null. */
+    today: LocalDate? = null,
+    /** This month's already-forgiven streak grace dates, threaded into the summary like History. */
+    spentDates: Set<LocalDate> = emptySet()
 ): PeriodReport {
-    val cutoff = nowMillis - window.days * 24 * 60 * 60 * 1000L
-    val inWindow = sessions.filter { it.isCompleted && it.startTimeMillis >= cutoff }
-    val summary = summarizeSessions(inWindow, excludeSinceMillis)
+    // F-6: the window is [window.days] WAKE days ending today, inclusive:
+    // Week = today-6..today (7 days), not an 8-day inclusive ms range. A night
+    // that starts before midnight on firstDay-1 and wakes on firstDay belongs to
+    // firstDay, so filtering on startTimeMillis would drop the oldest night of
+    // every normal week.
+    val zone = ZoneId.systemDefault()
+    val resolvedToday = today ?: Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+    val firstDay = resolvedToday.minusDays(window.days - 1L)
+    val cutoff = firstDay.atStartOfDay(zone).toInstant().toEpochMilli()
+    val wakeWindow = firstDay..resolvedToday
+    val inWindow = sessions.filter { it.isCompleted && it.wakeDay(zone) in wakeWindow }
+    val summary = summarizeSessions(
+        sessions = inWindow,
+        excludeSinceMillis = excludeSinceMillis,
+        today = resolvedToday,
+        spentDates = spentDates,
+        sessionIdsWithEpochs = sessionIdsWithEpochs,
+        wakeWindow = wakeWindow
+    )
     val nights = summary?.nights ?: 0
-    val activeInWindow = inWindow
-        .filter { excludeSinceMillis == null || it.startTimeMillis < excludeSinceMillis }
-        .sortedBy { it.startTimeMillis }
+    val activeInWindow = mainSleepByWakeDay(inWindow, zone, excludeSinceMillis)
+        .values.sortedBy { it.startTimeMillis }
     return PeriodReport(
         window = window,
         nightsTracked = nights,
-        windowLabel = formatPeriodLabel(cutoff, nowMillis, locale),
+        windowLabel = formatPeriodLabel(
+            cutoff,
+            resolvedToday.atStartOfDay(zone).toInstant().toEpochMilli(),
+            locale
+        ),
         calibration = if (locale.language == "ru") "$nights/${window.days} ночей"
         else "$nights/${window.days} nights",
         summary = summary,
-        scoreTrend = activeInWindow.map { it.sleepScore },
+        scoreTrend = activeInWindow.filter { it.countsTowardStageBaselines() }.map { it.sleepScore },
         sessionIds = activeInWindow.map { it.id }
     )
 }
@@ -77,7 +101,10 @@ fun formatPeriodLabel(
     val zone = ZoneId.systemDefault()
     val start: LocalDate = Instant.ofEpochMilli(startMillis).atZone(zone).toLocalDate()
     val end: LocalDate = Instant.ofEpochMilli(endMillis).atZone(zone).toLocalDate()
-    return "${start.format(dayMonth)} – ${end.format(dayMonthYear)}"
+    // Cross-year ranges (e.g. the 365-day Year window) must show the start
+    // year too, or "27 Dec – 27 Dec 2026" reads as a single day.
+    val startLabel = if (start.year != end.year) start.format(dayMonthYear) else start.format(dayMonth)
+    return "$startLabel – ${end.format(dayMonthYear)}"
 }
 
 /** Pure PDF content model, the framework renderer draws this, so the words stay unit-tested. */
@@ -91,7 +118,11 @@ data class ReportPdfModel(
     val subtitle: String,
     val sections: List<ReportPdfSection>,
     /** D2: honest label for movement-estimated stages, drawn under the subtitle. */
-    val stageEstimateCaption: String = ""
+    val stageEstimateCaption: String = "",
+    /** Score-chart heading drawn by the renderer; localized by the model builders. */
+    val chartHeading: String = "Nightly scores",
+    /** Page footer drawn by the renderer; localized by the model builders. */
+    val footer: String = "Generated on-device by Somn. Your data never left this phone."
 )
 
 /** Wellness framing only: the strongest claim the PDF ever makes is "mention to a doctor". */
@@ -114,11 +145,19 @@ fun toReportPdfModel(
     } else {
         buildList {
             add(t("Nights tracked", "Ночей с отслеживанием") to "${s.nights}")
-            if (includeScores) add(t("Average score", "Средняя оценка") to "${s.avgScore}")
-            add(t("Average sleep", "Средняя длительность сна") to formatDurationShort(s.avgDurationMinutes))
-            add(t("Average efficiency", "Средняя эффективность") to "${s.avgEfficiencyPercent}%")
-            add(t("Total sleep", "Всего сна") to formatDurationShort(s.totalSleepMinutes))
             if (includeScores) {
+                add(
+                    t("Average score", "Средняя оценка") to
+                        if (s.hasScoredSessions) "${s.avgScore}" else t("Not estimated", "—")
+                )
+            }
+            add(t("Average sleep", "Средняя длительность сна") to formatDurationShort(s.avgDurationMinutes))
+            add(
+                t("Average efficiency", "Средняя эффективность") to
+                    if (s.hasEstimatedEfficiency) "${s.avgEfficiencyPercent}%" else t("Not estimated", "—")
+            )
+            add(t("Total sleep", "Всего сна") to formatDurationShort(s.totalSleepMinutes))
+            if (includeScores && s.hasScoredSessions) {
                 add(t("Best night", "Лучшая ночь") to "${s.bestScore}")
                 add(
                     t("Trend", "Тенденция") to when {
@@ -127,6 +166,8 @@ fun toReportPdfModel(
                         else -> t("Steady", "Стабильно")
                     }
                 )
+            }
+            if (includeScores) {
                 add(
                     t("Streak", "Серия") to if (ru) {
                         russianNights(s.streakNights)
@@ -150,6 +191,11 @@ fun toReportPdfModel(
         title = title,
         subtitle = "${report.windowLabel} · ${report.calibration}",
         stageEstimateCaption = t("Estimated from phone movement", "Оценка по движению телефона"),
+        chartHeading = t("Nightly scores", "Оценки по ночам"),
+        footer = t(
+            "Generated on-device by Somn. Your data never left this phone.",
+            "Сформировано на устройстве в Somn. Ваши данные не покидали этот телефон."
+        ),
         sections = listOf(
             ReportPdfSection(t("Sleep summary", "Сводка сна"), statsRows),
             ReportPdfSection(
@@ -187,7 +233,8 @@ const val REPORT_PDF_DISCLAIMER_RU =
 fun toClinicianPdfModel(
     sessions: List<SleepSession>,
     includeScores: Boolean = true,
-    locale: Locale = Locale.US
+    locale: Locale = Locale.US,
+    sessionIdsWithEpochs: Set<Long> = emptySet()
 ): ReportPdfModel {
     val ru = locale.language == "ru"
     fun t(en: String, ruText: String) = if (ru) ruText else en
@@ -196,7 +243,7 @@ fun toClinicianPdfModel(
         .filter { it.isCompleted }
         .sortedBy { it.startTimeMillis }
         .takeLast(30)
-    val summary = summarizeSessions(last30)
+    val summary = summarizeSessions(last30, sessionIdsWithEpochs = sessionIdsWithEpochs)
     val dateFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US)
 
     val averageRows = if (summary == null) {
@@ -210,10 +257,17 @@ fun toClinicianPdfModel(
             )
             add(
                 t("Average efficiency", "Средняя эффективность") to
-                    "${summary.avgEfficiencyPercent}%"
+                    if (summary.hasEstimatedEfficiency) "${summary.avgEfficiencyPercent}%" else t("Not estimated", "—")
             )
             if (includeScores) {
-                add(t("Average score", "Средняя оценка") to "${summary.avgScore}")
+                add(
+                    t("Average score", "Средняя оценка") to
+                        if (summary.hasScoredSessions) {
+                            "${summary.avgScore}"
+                        } else {
+                            t("Not estimated", "—")
+                        }
+                )
             }
         }
     }
@@ -221,12 +275,24 @@ fun toClinicianPdfModel(
     val nightlyRows = last30.map { session ->
         val date = Instant.ofEpochMilli(session.startTimeMillis).atZone(zone)
             .toLocalDate().format(dateFormat)
+        // Diary nights carry no sensor efficiency or score: say so in the row
+        // instead of presenting self-reported numbers as measured ones.
+        val isDiary = session.sessionType == dev.vic41148.somn.core.domain.model.SessionType.DIARY
+        val effText = if (isDiary || session.hasUnestimatedEfficiency(session.id in sessionIdsWithEpochs)) {
+            t("Not estimated", "—")
+        } else {
+            "${session.sleepEfficiency.toInt()}%"
+        }
+        val scoreText = if (isDiary) {
+            "${t("diary score (self-reported)", "оценка дневника (самоотчёт)")} ${session.sleepScore}"
+        } else {
+            "${t("score", "оценка")} ${session.sleepScore}"
+        }
         val value = if (includeScores) {
             "${formatDurationShort(session.sleepDurationMinutes)} · " +
-                "${session.sleepEfficiency.toInt()}% · ${t("score", "оценка")} ${session.sleepScore}"
+                "$effText · $scoreText"
         } else {
-            "${formatDurationShort(session.sleepDurationMinutes)} · " +
-                "${session.sleepEfficiency.toInt()}%"
+            "${formatDurationShort(session.sleepDurationMinutes)} · $effText"
         }
         date to value
     }
@@ -237,6 +303,11 @@ fun toClinicianPdfModel(
         stageEstimateCaption = t(
             "Estimated from phone movement",
             "Оценка по движению телефона"
+        ),
+        chartHeading = t("Nightly scores", "Оценки по ночам"),
+        footer = t(
+            "Generated on-device by Somn. Your data never left this phone.",
+            "Сформировано на устройстве в Somn. Ваши данные не покидали этот телефон."
         ),
         sections = listOf(
             ReportPdfSection(t("Summary", "Сводка"), averageRows),

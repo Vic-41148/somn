@@ -37,4 +37,29 @@ class PreUpdateBackupFilesTest {
         assertThat(PreUpdateBackupFiles.shouldDeleteAfterRestore(restored = true)).isTrue()
         assertThat(PreUpdateBackupFiles.shouldDeleteAfterRestore(restored = false)).isFalse()
     }
+
+    @Test
+    fun installVerifiedSnapshotPrunesOldOnlyAfterVerifyPasses() {
+        val dir = java.nio.file.Files.createTempDirectory("somn-preupdate-test").toFile()
+        try {
+            val existing = java.io.File(dir, older).apply { writeText("old-good") }
+            val source = java.io.File(dir, "live.db").apply { writeText("new-good") }
+
+            var threw = false
+            try {
+                PreUpdateBackupFiles.installVerifiedSnapshot(dir, source, newer) { false }
+            } catch (_: java.io.IOException) {
+                threw = true
+            }
+            assertThat(threw).isTrue()
+            assertThat(existing.exists()).isTrue()
+            assertThat(java.io.File(dir, newer).exists()).isFalse()
+
+            val installed = PreUpdateBackupFiles.installVerifiedSnapshot(dir, source, newer) { true }
+            assertThat(installed.readText()).isEqualTo("new-good")
+            assertThat(existing.exists()).isFalse()
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

@@ -12,13 +12,8 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import dev.vic41148.somn.core.ui.theme.SomnMotion
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -73,6 +68,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import kotlinx.coroutines.flow.flowOf
 import zxingcpp.BarcodeReader
+import dev.vic41148.somn.core.data.widget.WidgetRefresher
 import dev.vic41148.somn.core.domain.haptic.HapticsIntensity
 import dev.vic41148.somn.core.domain.model.HealthConnectStatus
 import dev.vic41148.somn.core.domain.model.HemisphereOverride
@@ -170,41 +166,14 @@ fun SettingsScreen(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val focusManager = LocalFocusManager.current
     val searchTrimmed = searchQuery.trim()
-    fun settingMatches(vararg haystacks: String): Boolean = searchTrimmed.isBlank() || haystacks.any {
-        it.contains(searchTrimmed, ignoreCase = true) ||
-            russianSettingsText(it).contains(searchTrimmed, ignoreCase = true)
+    val isStandalone = false
+    // Search matching alone is not enough for Cycle & hormones: only menopause
+    // profiles currently have body content inside that card (#116, K4/F7).
+    val showCycleProfile = profile?.showMenopauseFeatures == true
+    val sectionVisible: (SettingsSectionId) -> Boolean = { id ->
+        id != SettingsSectionId.CYCLE || showCycleProfile
     }
-    val showProfile = settingMatches("Profile", "personal profile", "profile", "date of birth", "birth date", "age", "biological sex", "sex", "life stage", "pregnant", "pregnancy", "menopause", "cycle", "ADHD", "ASD", "autism", "neurodivergent", "профиль", "дата рождения", "пол", "возраст", "стадия жизни", "беременность", "менопауза", "цикл", "СДВГ", "аутизм")
-    val showSleepTarget = settingMatches("Sleep Target", "target", "goal", "hours", "bedtime")
-    val showRecovery = settingMatches("Recovery", "rest mode", "sick", "injured", "streak", "baseline")
-    val showCycle = settingMatches("Cycle & hormones", "cycle", "hormone", "menopause", "period", "check-in", "symptom")
-    val showHaptics = settingMatches("Haptics", "haptic", "vibration", "vibrate", "feedback", "intensity", "tap")
-    val showAbout = settingMatches("About", "about", "app lock", "lock", "biometric", "PIN", "license", "open source", "version")
-    val showAppearance = settingMatches("Appearance", "appearance", "theme", "dark", "light", "wallpaper", "dynamic color", "morning ready", "weekly rhythm", "sleep debt", "wind down", "smart alarm", "ритм недели", "дефицит сна", "подготовка ко сну", "умный будильник", "language", "english", "russian", "русский", "dock", "bubble", "navigation", "nav bar", "glide", "док", "пузырь", "навигация", "time format", "time", "clock", "format", "12-hour", "24-hour", "12h", "24h", "время", "формат")
-    val showWakeVerify = settingMatches("Wake-Up Verification", "wake", "verification", "awake", "confirm", "alarm")
-    val showSmartWake = settingMatches("Smart Wake Sensitivity", "smart wake", "sensitivity", "shake", "movement", "early wake", "gently", "умный будильник", "чувствительность")
-    val showSnore = settingMatches("Anti-Snore Nudge", "snore", "snoring", "nudge", "vibrate")
-    val showSleepTalk = settingMatches("Sleep-Talk Recordings", "sleep talk", "recording", "microphone", "audio", "clip", "retention", "delete")
-    val showDeleteData = settingMatches("Delete Data", "delete", "erase", "wipe", "purge", "reset", "remove")
-    val showSensor = settingMatches("Sensor Mode", "sensor", "accelerometer", "sonar", "tracking mode", "contactless", "pets", "nightstand")
-    val showOversleep = settingMatches("Oversleep Threshold", "oversleep", "target", "late", "past")
-    val showSeasonal = settingMatches("Seasonal Analysis", "seasonal", "season", "timezone", "hemisphere", "winter", "summer")
-    val showCaptcha = settingMatches("Alarm CAPTCHA", "captcha", "alarm", "dismiss", "task", "QR", "math", "camera")
-    val showExport = settingMatches("Data Export & Backup", "export", "backup", "restore", "import", "CSV", "JSON", "recovery key")
-    val showHealth = settingMatches("Health Connect", "health", "connect", "sync", "share")
-    val showWindDown = settingMatches("Wind-Down Toolkit", "wind down", "wind-down", "toolkit", "breathing", "relax", "cognitive", "ADHD", "cooldown")
-    val showPrivacy = settingMatches("Privacy", "privacy", "screenshot", "screenshots", "screen capture", "sleep detail", "allow screenshots", "приватность", "снимки экрана", "скриншот")
-    // Search matching alone is not enough for this section: showCycle is true for everyone when
-    // no search is active, which used to render an empty card for male / NOT_SPECIFIED profiles (#116).
-    // The only body content today is the menopause check-in, so gate the card on that
-    // content instead of any cycle profile. The broader gate left an empty
-    // "Cycle & hormones" card for cycling/pregnant profiles (K4/F7).
-    val showCycleSection = showCycle && profile?.showMenopauseFeatures == true
-    val anySectionVisible = showProfile || showSleepTarget || showRecovery || showCycleSection ||
-        showHaptics || showAbout || showAppearance || showWakeVerify || showSmartWake || showSnore ||
-        showSleepTalk || showDeleteData || showSensor || showOversleep ||
-        showSeasonal || showCaptcha || showExport || showHealth ||
-        showWindDown || showPrivacy
+    val anySectionVisible = anySettingsSectionMatches(searchTrimmed, isStandalone, sectionVisible)
     LazyColumn(
         state = listState,
         modifier = Modifier
@@ -230,11 +199,11 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
                 placeholder = { Text("Search settings") },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Search settings") },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = settingsText("Search settings")) },
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
                         IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                            Icon(Icons.Filled.Close, contentDescription = settingsText("Clear search"))
                         }
                     }
                 },
@@ -244,12 +213,13 @@ fun SettingsScreen(
             )
         }
         // Profile (#115): personal details collected at onboarding, editable any time.
-        if (showProfile) item {
+        if (SettingsCategoryId.PROFILE.matches(searchTrimmed, isStandalone, sectionVisible)) item {
             val profileContext = LocalContext.current
             SettingCategory(
                 title = stringResource(dev.vic41148.somn.feature.settings.R.string.profile_category),
                 forceExpand = searchQuery.isNotBlank()
             ) {
+            SearchableSection(SettingsSectionId.PROFILE, searchTrimmed) {
             SettingSection(title = stringResource(dev.vic41148.somn.feature.settings.R.string.profile_section)) {
                     Text(
                         text = stringResource(dev.vic41148.somn.feature.settings.R.string.profile_date_of_birth),
@@ -431,14 +401,16 @@ fun SettingsScreen(
                     )
                 }
             }
+            }
         }
 
         // Sleep
-        if (showSleepTarget || showOversleep || showSeasonal || showWindDown) item {
+        if (SettingsCategoryId.SLEEP.matches(searchTrimmed, isStandalone, sectionVisible)) item {
             SettingCategory(title = "Sleep", forceExpand = searchQuery.isNotBlank()) {
 
             // Sleep Target
-            if (showSleepTarget) SettingSection(title = "Sleep Target") {
+            SearchableSection(SettingsSectionId.SLEEP_TARGET, searchTrimmed) {
+                SettingSection(title = "Sleep Target") {
                     SliderWithValueLabel(
                         value = settings.targetSleepHours,
                         onValueChange = { viewModel.updateSleepTarget(it) },
@@ -448,12 +420,14 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+            }
 
 
         
 
             // Oversleep Threshold (SESS-03)
-            if (showOversleep) SettingSection(title = "Oversleep Threshold") {
+            SearchableSection(SettingsSectionId.OVERSLEEP, searchTrimmed) {
+                SettingSection(title = "Oversleep Threshold") {
                     val hours = settings.oversleepThresholdMinutes / 60
                     val mins = settings.oversleepThresholdMinutes % 60
                     Text(
@@ -479,6 +453,7 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+            }
 
 
         
@@ -486,7 +461,8 @@ fun SettingsScreen(
             // Seasonal Analysis - hemisphere override for the seasons used in circadian insights.
             // The default AUTO uses the device-timezone heuristic, travelers near the equator or on
             // the wrong side of a timezone boundary can pin the correct hemisphere here.
-            if (showSeasonal) SettingSection(title = "Seasonal Analysis") {
+            SearchableSection(SettingsSectionId.SEASONAL, searchTrimmed) {
+                SettingSection(title = "Seasonal Analysis") {
                     Text(
                         text = "Seasons are detected from your timezone. If the app labels the wrong " +
                             "season for your location, set your hemisphere here.",
@@ -516,12 +492,14 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
 
 
         
 
             // Wind-Down Toolkit
-            if (showWindDown) SettingSection(title = "Wind-Down Toolkit") {
+            SearchableSection(SettingsSectionId.WIND_DOWN, searchTrimmed) {
+                SettingSection(title = "Wind-Down Toolkit") {
                     Button(
                         onClick = onNavigateToBreathing,
                         modifier = Modifier.fillMaxWidth()
@@ -544,15 +522,17 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
         }
 
         // Tracking
-        if (showSensor || showRecovery || showSnore || showSleepTalk) item {
+        if (SettingsCategoryId.TRACKING.matches(searchTrimmed, isStandalone, sectionVisible)) item {
             SettingCategory(title = "Tracking", forceExpand = searchQuery.isNotBlank()) {
 
             // Tracking (sensor selection + standby control)
             // F-30: Sonar option hidden until ultrasonic acoustics are verified on physical hardware.
-            if (showSensor) SettingSection(title = "Sensor Mode") {
+            SearchableSection(SettingsSectionId.SENSOR_MODE, searchTrimmed) {
+                SettingSection(title = "Sensor Mode") {
                     Text(
                         text = "Accelerometer - phone on the bed, low battery usage.",
                         style = MaterialTheme.typography.bodySmall,
@@ -569,11 +549,20 @@ fun SettingsScreen(
                     HorizontalDivider()
                     Spacer(modifier = Modifier.height(4.dp))
                 }
+            }
+
+            SearchableSection(SettingsSectionId.PHONE_PLACEMENT, searchTrimmed) {
+                PhonePlacementSection(
+                    placement = settings.phonePlacement,
+                    onPlacementChange = { viewModel.updatePhonePlacement(it) }
+                )
+            }
 
 
             // R2 Rest Mode, sick/injured nights stop counting: streak freezes, sick
             // nights leave baselines and correlations, Outlook switches to recovery copy.
-            if (showRecovery) SettingSection(title = "Recovery") {
+            SearchableSection(SettingsSectionId.RECOVERY, searchTrimmed) {
+                SettingSection(title = "Recovery") {
                     SettingToggle(
                         title = "Rest Mode",
                         checked = settings.restModeSince != null,
@@ -617,10 +606,12 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
 
 
             // Anti-Snore Nudge
-            if (showSnore) SettingSection(title = "Anti-Snore Nudge") {
+            SearchableSection(SettingsSectionId.SNORE, searchTrimmed) {
+                SettingSection(title = "Anti-Snore Nudge") {
                     SettingToggle(
                         title = "Vibrate on Snoring",
                         checked = settings.snoreNudgeEnabled,
@@ -636,6 +627,7 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
                     val offsetInt = settings.micSensitivityOffsetDb.toInt().coerceIn(-6, 6)
                     SliderWithValueLabel(
                         value = offsetInt.toFloat(),
@@ -649,21 +641,39 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+            }
 
 
             // Sleep-talk recording retention. These clips are the most sensitive thing the app
             // stores, so the retention window is surfaced here rather than buried in a backup screen.
-            if (showSleepTalk) SettingSection(title = "Sleep-Talk Recordings") {
+            SearchableSection(SettingsSectionId.SLEEP_TALK, searchTrimmed) {
+                SettingSection(title = "Sleep-Talk Recordings") {
                     SettingToggle(
-                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.record_talk_anomaly_title),
-                        checked = settings.recordTalkAnomalyClips,
-                        onCheckedChange = { viewModel.updateRecordTalkAnomalyClips(it) }
+                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.save_audio_clips_title),
+                        checked = settings.saveAudioClips,
+                        onCheckedChange = { viewModel.updateSaveAudioClips(it) }
                     )
                     Text(
-                        text = stringResource(dev.vic41148.somn.feature.settings.R.string.record_talk_anomaly_body),
+                        text = stringResource(dev.vic41148.somn.feature.settings.R.string.save_audio_clips_body),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Box(modifier = Modifier.padding(start = 16.dp)) {
+                        Column {
+                            SettingToggle(
+                                title = stringResource(dev.vic41148.somn.feature.settings.R.string.record_talk_anomaly_title),
+                                checked = settings.recordTalkAnomalyClips,
+                                onCheckedChange = { viewModel.updateRecordTalkAnomalyClips(it) },
+                                enabled = settings.saveAudioClips
+                            )
+                            Text(
+                                text = stringResource(dev.vic41148.somn.feature.settings.R.string.record_talk_anomaly_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
                     val retentionDays = settings.clipRetentionDays
                     Text(
@@ -719,16 +729,18 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
         }
 
         // Alarm
-        if (showCaptcha || showWakeVerify || showSmartWake) item {
+        if (SettingsCategoryId.ALARM.matches(searchTrimmed, isStandalone, sectionVisible)) item {
             SettingCategory(title = "Alarm", forceExpand = searchQuery.isNotBlank()) {
 
         
 
             // Alarm CAPTCHA
-            if (showCaptcha) SettingSection(title = "Alarm CAPTCHA") {
+            SearchableSection(SettingsSectionId.CAPTCHA, searchTrimmed) {
+                SettingSection(title = "Alarm CAPTCHA") {
                     val hasCameraPermission = ContextCompat.checkSelfPermission(
                         context, Manifest.permission.CAMERA
                     ) == PackageManager.PERMISSION_GRANTED
@@ -811,10 +823,12 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
 
 
             // Wake-Up Verification (WAKE-01/02)
-            if (showWakeVerify) SettingSection(title = "Wake-Up Verification") {
+            SearchableSection(SettingsSectionId.WAKE_VERIFY, searchTrimmed) {
+                SettingSection(title = "Wake-Up Verification") {
                     SettingToggle(
                         title = "Confirm You Are Awake",
                         checked = settings.wakeVerificationEnabled,
@@ -832,8 +846,9 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
 
-            if (showSmartWake) {
+            SearchableSection(SettingsSectionId.SMART_WAKE, searchTrimmed) {
                 SettingSection(title = stringResource(dev.vic41148.somn.feature.settings.R.string.smart_wake_section_title)) {
                     SettingToggle(
                         title = stringResource(dev.vic41148.somn.feature.settings.R.string.smart_wake_enabled_title),
@@ -853,21 +868,18 @@ fun SettingsScreen(
                         onThresholdChange = { viewModel.updateSmartWakeMinMagnitude(it) }
                     )
                 }
-                PhonePlacementSection(
-                    placement = settings.phonePlacement,
-                    onPlacementChange = { viewModel.updatePhonePlacement(it) }
-                )
             }
 
             }
         }
 
         // Appearance
-        if (showAppearance || showHaptics) item {
+        if (SettingsCategoryId.APPEARANCE.matches(searchTrimmed, isStandalone, sectionVisible)) item {
             SettingCategory(title = "Appearance", forceExpand = searchQuery.isNotBlank()) {
 
             // Appearance (THEME-01)
-            if (showAppearance) SettingSection(title = "Interface") {
+            SearchableSection(SettingsSectionId.APPEARANCE, searchTrimmed) {
+                SettingSection(title = "Interface") {
                     Text(
                         text = stringResource(dev.vic41148.somn.feature.settings.R.string.language),
                         style = MaterialTheme.typography.titleSmall,
@@ -887,6 +899,9 @@ fun SettingsScreen(
                             AppCompatDelegate.setApplicationLocales(
                                 LocaleListCompat.forLanguageTags(tag)
                             )
+                            // Widgets render from the app locale; refresh them now instead
+                            // of leaving stale-language cards until the next update tick.
+                            WidgetRefresher.notifyAll(context)
                         }
                     )
                     Spacer(modifier = Modifier.height(16.dp))
@@ -941,9 +956,19 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.updateUseDynamicColor(it) }
                     )
                     SettingToggle(
-                        title = "Morning Ready Card",
+                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.home_card_readiness_today),
                         checked = settings.showReadinessCard,
                         onCheckedChange = { viewModel.updateShowReadinessCard(it) }
+                    )
+                    Text(
+                        text = stringResource(dev.vic41148.somn.feature.settings.R.string.home_card_readiness_today_description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    SettingToggle(
+                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.home_card_this_week),
+                        checked = settings.showHomeThisWeek,
+                        onCheckedChange = { viewModel.updateShowHomeThisWeek(it) }
                     )
                     SettingToggle(
                         title = stringResource(dev.vic41148.somn.feature.settings.R.string.home_card_weekly_rhythm),
@@ -966,6 +991,11 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.updateShowHomeSmartAlarm(it) }
                     )
                     SettingToggle(
+                        title = stringResource(dev.vic41148.somn.feature.settings.R.string.home_card_diary),
+                        checked = settings.showHomeDiary,
+                        onCheckedChange = { viewModel.updateShowHomeDiary(it) }
+                    )
+                    SettingToggle(
                         title = stringResource(dev.vic41148.somn.feature.settings.R.string.dock_bubble_on_press),
                         checked = settings.dockBubbleOnPress,
                         onCheckedChange = { viewModel.updateDockBubbleOnPress(it) }
@@ -976,13 +1006,15 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
 
 
             // Haptics - app-wide feedback master switch with intensity, a live preview so the user can
             // feel the current combo without triggering a real event, and a note when the system-level
             // toggle would mute some effects. Near the top because it affects the whole app, not a
             // single feature.
-            if (showHaptics) SettingSection(title = "Haptics") {
+            SearchableSection(SettingsSectionId.HAPTICS, searchTrimmed) {
+                SettingSection(title = "Haptics") {
                     SettingToggle(
                         title = "Haptic Feedback",
                         checked = settings.hapticsEnabled,
@@ -1029,16 +1061,18 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
         }
 
         // Health
-        if (showHealth || showCycleSection) item {
+        if (SettingsCategoryId.HEALTH.matches(searchTrimmed, isStandalone, sectionVisible)) item {
             SettingCategory(title = "Health", forceExpand = searchQuery.isNotBlank()) {
 
         
 
             // Health Connect (HEALTH-01..04)
-            if (showHealth) SettingSection(title = "Health Connect") {
+            SearchableSection(SettingsSectionId.HEALTH_CONNECT, searchTrimmed) {
+                SettingSection(title = "Health Connect") {
                     val lifecycleOwner = LocalLifecycleOwner.current
                     DisposableEffect(lifecycleOwner) {
                         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -1188,11 +1222,13 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
 
 
             // R5: menopause check-in lives here so the peri/meno stages Somn already
             // models get Oura's questionnaire mechanic as pure UI over prefs.
-            if (showCycleSection) SettingSection(title = "Cycle & hormones") {
+            SearchableSection(SettingsSectionId.CYCLE, searchTrimmed, extraCondition = showCycleProfile) {
+                SettingSection(title = "Cycle & hormones") {
                 if (profile?.showMenopauseFeatures == true) {
                         Text(
                             text = "Menopause check-in: 10 questions on how symptoms have " +
@@ -1209,15 +1245,17 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
         }
 
         // Data
-        if (showPrivacy || showExport || showDeleteData) item {
+        if (SettingsCategoryId.DATA.matches(searchTrimmed, isStandalone, sectionVisible)) item {
             SettingCategory(title = "Data", forceExpand = searchQuery.isNotBlank()) {
         
         
 
-            if (showPrivacy) SettingSection(title = stringResource(dev.vic41148.somn.feature.settings.R.string.privacy_section)) {
+            SearchableSection(SettingsSectionId.PRIVACY, searchTrimmed) {
+                SettingSection(title = stringResource(dev.vic41148.somn.feature.settings.R.string.privacy_section)) {
                     SettingToggle(
                         title = stringResource(dev.vic41148.somn.feature.settings.R.string.allow_sleep_detail_screenshots),
                         checked = settings.allowSleepDetailScreenshots,
@@ -1229,11 +1267,13 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
 
             // Data export / backup / import is the one section that outgrew a card - pushing ~6 URLs,
             // file pickers and destructive actions into a single scrolling group. Moved to its own
             // screen, this row is just the pointer.
-            if (showExport) SettingSection(title = "Data Export & Backup") {
+            SearchableSection(SettingsSectionId.EXPORT, searchTrimmed) {
+                SettingSection(title = "Data Export & Backup") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1260,6 +1300,7 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
 
 
         
@@ -1270,7 +1311,8 @@ fun SettingsScreen(
             // R2 per-category purge, Oura-style selective deletion without an account to
             // delete. Each category confirms separately, each reports through the shared
             // deletion status snackbar.
-            if (showDeleteData) SettingSection(title = "Delete Data") {
+            SearchableSection(SettingsSectionId.DELETE_DATA, searchTrimmed) {
+                SettingSection(title = "Delete Data") {
                     OutlinedButton(
                         onClick = { confirmingHabitPurge = true },
                         modifier = Modifier.fillMaxWidth()
@@ -1378,10 +1420,11 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
         }
 
         // About
-        if (showAbout) item {
+        if (SettingsCategoryId.ABOUT.matches(searchTrimmed, isStandalone, sectionVisible)) item {
             SettingCategory(title = "About", forceExpand = searchQuery.isNotBlank()) {
 
             // Store-channel builds (F-Droid / IzzyOnDroid / Accrescent) ship no self-updater, so the
@@ -1389,12 +1432,13 @@ fun SettingsScreen(
             // so the shared app navigation graph compiles against both flavor variants.
 
             // About
-            if (showAbout) SettingSection(title = "About") {
+            SearchableSection(SettingsSectionId.ABOUT, searchTrimmed) {
+                SettingSection(title = "About") {
                     Image(
                         painter = painterResource(
                             id = dev.vic41148.somn.core.ui.R.drawable.img_somn_logotype_mask
                         ),
-                        contentDescription = "Somn logo",
+                        contentDescription = settingsText("Somn logo"),
                         colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(
                             MaterialTheme.colorScheme.primary
                         ),
@@ -1481,7 +1525,12 @@ fun SettingsScreen(
                     HorizontalDivider()
                     Spacer(modifier = Modifier.height(8.dp))
                     CrashLogRow(context = context)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    HorizontalDivider()
+                    Spacer(modifier = Modifier.height(8.dp))
+                    DiagnosticLogRow(context = context)
                 }
+            }
 
 
         
@@ -1564,7 +1613,7 @@ internal fun SettingCategory(
     forceExpand: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable(title) { mutableStateOf(false) }
     val open = expanded || forceExpand
     Column {
         Row(
@@ -1593,18 +1642,8 @@ internal fun SettingCategory(
         }
         AnimatedVisibility(
             visible = open,
-            enter = expandVertically(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            ) + fadeIn(animationSpec = tween(durationMillis = 150)),
-            exit = shrinkVertically(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            ) + fadeOut(animationSpec = tween(durationMillis = 100))
+            enter = SomnMotion.expandTop(),
+            exit = SomnMotion.collapseTop()
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Spacer(modifier = Modifier.height(4.dp))
@@ -1636,7 +1675,6 @@ private fun SliderWithValueLabel(
 
     var stripWidthPx by remember { mutableIntStateOf(0) }
     var labelWidthPx by remember { mutableIntStateOf(0) }
-    var labelHeightPx by remember { mutableIntStateOf(0) }
 
     val haptics = LocalHaptics.current
     var lastHapticTickValue by remember { mutableFloatStateOf(value) }
@@ -1646,8 +1684,9 @@ private fun SliderWithValueLabel(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(24.dp)
-                .onSizeChanged { stripWidthPx = it.width }
+                .heightIn(min = 24.dp)
+                .onSizeChanged { stripWidthPx = it.width },
+            contentAlignment = Alignment.BottomStart
         ) {
             Text(
                 text = valueLabel,
@@ -1656,13 +1695,12 @@ private fun SliderWithValueLabel(
                 modifier = Modifier
                     .onSizeChanged {
                         labelWidthPx = it.width
-                        labelHeightPx = it.height
                     }
                     .offset {
                         val travelPx = stripWidthPx - 2f * thumbRadius
                         val x = (thumbRadius + fraction * travelPx - labelWidthPx / 2f)
                             .coerceIn(0f, (stripWidthPx - labelWidthPx).coerceAtLeast(0).toFloat())
-                        IntOffset(x.roundToInt(), -labelHeightPx / 2)
+                        IntOffset(x.roundToInt(), 0)
                     }
             )
         }
@@ -1735,7 +1773,8 @@ private fun ProfileOptionCard(
 private fun SettingToggle(
     title: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true
 ) {
     val haptics = LocalHaptics.current
     Row(
@@ -1747,6 +1786,7 @@ private fun SettingToggle(
             // TalkBack reads the switch state and both access paths toggle the same setting.
             .toggleable(
                 value = checked,
+                enabled = enabled,
                 role = Role.Switch,
                 onValueChange = {
                     haptics.tick()
@@ -1759,7 +1799,8 @@ private fun SettingToggle(
             text = title,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary,
+            color = if (enabled) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f)
         )
         Spacer(modifier = Modifier.width(16.dp))
@@ -1768,6 +1809,7 @@ private fun SettingToggle(
         Switch(
             checked = checked,
             onCheckedChange = null,
+            enabled = enabled,
             modifier = Modifier.clearAndSetSemantics {}
         )
     }

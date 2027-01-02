@@ -20,9 +20,11 @@ class EffectiveTrackingModeTest {
     }
 
     @Test
-    fun `sonar with microphone permission stays sonar`() {
+    fun `sonar with microphone permission stays on accelerometer while sonar is disabled`() {
+        // F-30: sonar is disabled on main, so even with RECORD_AUDIO granted every entry
+        // point must resolve concretely to ACCELEROMETER rather than mirroring the flag.
         assertEquals(
-            TrackingMode.SONAR,
+            TrackingMode.ACCELEROMETER,
             effectiveTrackingMode(TrackingMode.SONAR, recordAudioGranted = true)
         )
     }

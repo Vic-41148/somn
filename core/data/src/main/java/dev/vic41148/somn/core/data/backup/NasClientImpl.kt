@@ -28,9 +28,18 @@ import javax.net.ssl.SSLSocketFactory
 
 /** WebDAV NasClient implementation, the only transport [NasProtocol] currently offers. */
 @Singleton
-class NasClientImpl @Inject constructor(
-    private val preferencesRepository: SomnPreferencesRepository
+class NasClientImpl private constructor(
+    private val passwordProvider: suspend () -> String?
 ) : NasClient {
+
+    @Inject
+    constructor(preferencesRepository: SomnPreferencesRepository) : this(
+        passwordProvider = { preferencesRepository.getNasPassword() }
+    )
+
+    internal constructor(password: String? = null) : this(
+        passwordProvider = { password }
+    )
 
     companion object {
         private const val TAG = "NasClientImpl"
@@ -52,6 +61,7 @@ class NasClientImpl @Inject constructor(
          * plain HTTP and sent its Basic-auth header in the clear.
          */
         internal fun buildBaseUrl(config: NasConfig): String {
+            validateConfig(config)
             val scheme = if (config.useHttps) "https" else "http"
             val defaultPort = if (config.useHttps) 443 else 80
             val portSuffix = if (config.port == defaultPort) "" else ":${config.port}"
@@ -66,9 +76,101 @@ class NasClientImpl @Inject constructor(
         }
 
         internal fun buildTargetUrl(config: NasConfig, remotePath: String): String {
+            validatePath(remotePath, "Remote path")
             val base = buildBaseUrl(config).trimEnd('/')
             val encodedRemote = pathSegments(remotePath).joinToString("/", transform = ::encodePathSegment)
             return if (encodedRemote.isEmpty()) base else "$base/$encodedRemote"
+        }
+
+        /**
+         * Rejects a [NasConfig] whose host, port, or base path could change the
+         * meaning of the built URL: blank/whitespace/control hosts, an embedded
+         * scheme, userinfo (`@`), query/fragment (`?`/`#`), path (`/`/`\`)
+         * injection in the host field, a `host:port` smuggled into the host, or
+         * a port outside 1..65535. IPv6 literals (bracketed or not), LAN IPv4,
+         * and plain hostnames keep working. Messages never echo the host or
+         * path back, matching [logWebDavFailure]'s no-URL-in-logs rule.
+         */
+        internal fun validateConfig(config: NasConfig) {
+            require(config.port in 1..65535) { "NAS port must be in 1..65535" }
+            validateHost(config.host)
+            validatePath(config.path, "NAS path")
+        }
+
+        private fun validateHost(host: String) {
+            require(host.isNotBlank()) { "NAS host must not be blank" }
+            require(host.none { it.isWhitespace() || it.isISOControl() }) {
+                "NAS host must not contain whitespace or control characters"
+            }
+            require(!host.contains("://")) { "NAS host must not contain a scheme" }
+            require(!host.contains('@')) { "NAS host must not contain userinfo" }
+            require(!host.contains('?') && !host.contains('#')) {
+                "NAS host must not contain a query or fragment"
+            }
+            require(!host.contains('/') && !host.contains('\\')) {
+                "NAS host must not contain a path separator"
+            }
+            if (host.startsWith("[") || host.endsWith("]")) {
+                require(host.startsWith("[") && host.endsWith("]") && host.length > 2) {
+                    "Bracketed NAS host must be a bracketed IPv6 literal"
+                }
+                validateIpv6Literal(host.substring(1, host.length - 1))
+                return
+            }
+            if (host.contains(':')) {
+                // Two or more colons can only be an IPv6 literal here; a single
+                // colon is a smuggled host:port (or scheme) and is refused in
+                // validateIpv6Literal's character check as well.
+                require(host.count { it == ':' } >= 2) {
+                    "NAS host must not contain a port; use the port field"
+                }
+                validateIpv6Literal(host)
+                return
+            }
+            validateDnsOrIpv4Host(host)
+        }
+
+        private fun validateIpv6Literal(literal: String) {
+            val address = literal.substringBefore('%')
+            val zoneId = literal.substringAfter('%', "")
+            require(literal.count { it == '%' } <= 1) { "Invalid IPv6 zone identifier" }
+            require(!literal.contains('%') || zoneId.isNotEmpty()) { "Invalid IPv6 zone identifier" }
+            require(zoneId.isEmpty() || zoneId.all { it.isLetterOrDigit() || it == '.' || it == '_' || it == '-' }) {
+                "Invalid IPv6 zone identifier"
+            }
+            require(':' in address) { "Bracketed NAS host must be an IPv6 literal" }
+            require(address.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }) {
+                "Invalid IPv6 NAS host"
+            }
+        }
+
+        private fun validateDnsOrIpv4Host(host: String) {
+            require(host.length <= 253) { "NAS host is too long" }
+            // One trailing dot is a legal FQDN root marker; anything else empty
+            // (leading dot, double dot, doubled trailing dot) is not a host.
+            val labels = host.removeSuffix(".").split('.')
+            require(labels.all { it.isNotEmpty() }) { "Invalid NAS host" }
+            require(labels.all { label ->
+                label.length in 1..63 &&
+                    label.all { it.isLetterOrDigit() || it == '-' || it == '_' } &&
+                    !label.startsWith("-") && !label.endsWith("-")
+            }) { "Invalid NAS host" }
+            // An all-numeric four-label host is meant as IPv4: refuse octets
+            // past 255 instead of handing URL a host nothing can resolve.
+            if (labels.size == 4 && labels.all { it.all(Char::isDigit) }) {
+                require(labels.all { (it.toIntOrNull() ?: 256) in 0..255 }) { "Invalid IPv4 NAS host" }
+            }
+        }
+
+        private fun validatePath(path: String, label: String) {
+            require(path.none { it.code < 0x20 || it.code == 0x7F }) {
+                "$label must not contain control characters"
+            }
+            require(!path.contains('\\')) { "$label must not contain a backslash" }
+            require(path.split('/').none { segment ->
+                val decoded = segment.replace(Regex("(?i)%2e"), ".")
+                segment == ".." || segment == "." || decoded == ".." || decoded == "."
+            }) { "$label must not contain traversal segments" }
         }
 
         private fun pathSegments(path: String): List<String> =
@@ -87,12 +189,12 @@ class NasClientImpl @Inject constructor(
             }
         }
 
-    override suspend fun upload(
+    override suspend fun uploadDetailed(
         config: NasConfig,
         remotePath: String,
         data: InputStream,
         length: Long
-    ): Boolean = withContext(Dispatchers.IO) {
+    ): NasUploadResult = withContext(Dispatchers.IO) {
         when (config.protocol) {
             NasProtocol.WEBDAV -> uploadWebDav(config, remotePath, data, length)
         }
@@ -137,25 +239,35 @@ class NasClientImpl @Inject constructor(
         }
     }
 
-    private fun isCleartextAllowed(url: URL): Boolean {
+    /** Explicit port when present, else the scheme default — for origin comparison. */
+    private fun effectivePort(url: URL): Int =
+        if (url.port != -1) url.port else url.defaultPort
+
+    internal var cleartextPolicyCheck: (String) -> Boolean = { host ->
+        NetworkSecurityPolicy.getInstance()?.isCleartextTrafficPermitted(host) ?: false
+    }
+
+    internal var sslSocketFactoryProvider: () -> SSLSocketFactory = {
+        SSLSocketFactory.getDefault() as SSLSocketFactory
+    }
+
+    internal fun isCleartextAllowed(url: URL): Boolean {
         val host = url.host
         if (host == "localhost" || host == "127.0.0.1" || host == "::1") return true
+        // Fail closed (P2-18): an unreadable platform policy must never silently
+        // permit unencrypted credential-bearing traffic.
         return try {
-            NetworkSecurityPolicy.getInstance()?.isCleartextTrafficPermitted(host) ?: true
+            cleartextPolicyCheck(host)
         } catch (_: Throwable) {
-            true
+            false
         }
     }
 
     private suspend fun basicAuthHeader(config: NasConfig): String? {
         if (config.username.isBlank()) return null
-        val password = preferencesRepository.getNasPassword() ?: ""
+        val password = passwordProvider() ?: ""
         val credentialsBytes = "${config.username}:$password".toByteArray(Charsets.UTF_8)
-        val encoded = try {
-            android.util.Base64.encodeToString(credentialsBytes, android.util.Base64.NO_WRAP)
-        } catch (_: Throwable) {
-            java.util.Base64.getEncoder().encodeToString(credentialsBytes)
-        }
+        val encoded = java.util.Base64.getEncoder().encodeToString(credentialsBytes)
         return "Basic $encoded"
     }
 
@@ -171,7 +283,7 @@ class NasClientImpl @Inject constructor(
         return conn
     }
 
-    private data class WebDavResponse(val code: Int, val headers: Map<String, String>, val body: ByteArray)
+    internal data class WebDavResponse(val code: Int, val headers: Map<String, String>, val body: ByteArray)
 
     /**
      * Java and Android [HttpURLConnection] reject WebDAV methods (`MKCOL`, `PROPFIND`) in
@@ -179,7 +291,7 @@ class NasClientImpl @Inject constructor(
      * over a socket/SSLSocket keeps HTTPS certificate + hostname verification intact while working
      * on both Android and JVM tests.
      */
-    private suspend fun executeWebDavMethod(
+    internal suspend fun executeWebDavMethod(
         urlString: String,
         method: String,
         config: NasConfig,
@@ -202,7 +314,7 @@ class NasClientImpl @Inject constructor(
         val requestTarget = if (url.query.isNullOrEmpty()) rawPath else "$rawPath?${url.query}"
 
         val socket: Socket = if (isHttps) {
-            val sslSocket = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+            val sslSocket = sslSocketFactoryProvider()
                 .createSocket() as SSLSocket
             try {
                 sslSocket.connect(InetSocketAddress(url.host, port), CONNECT_TIMEOUT)
@@ -270,16 +382,29 @@ class NasClientImpl @Inject constructor(
             if (!location.isNullOrBlank()) {
                 val resolved = URL(url, location)
                 // Never downgrade HTTPS redirects to plain HTTP.
-                if (!isHttps || resolved.protocol.equals("https", ignoreCase = true)) {
-                    return executeWebDavMethod(
-                        resolved.toString(),
-                        method,
-                        config,
-                        extraHeaders,
-                        maxBodyBytes,
-                        redirectsRemaining - 1
+                if (isHttps && !resolved.protocol.equals("https", ignoreCase = true)) {
+                    return response
+                }
+                // P1-8: never carry Basic credentials to a different origin. A
+                // cross-host/cross-port redirect is refused outright; same-origin
+                // redirects (the common trailing-slash/colleciton shape) keep auth.
+                val sameOrigin =
+                    resolved.protocol.equals(url.protocol, ignoreCase = true) &&
+                        resolved.host.equals(url.host, ignoreCase = true) &&
+                        effectivePort(resolved) == effectivePort(url)
+                if (!sameOrigin) {
+                    throw IOException(
+                        "Refusing cross-origin WebDAV redirect from ${url.host} to ${resolved.host}"
                     )
                 }
+                return executeWebDavMethod(
+                    resolved.toString(),
+                    method,
+                    config,
+                    extraHeaders,
+                    maxBodyBytes,
+                    redirectsRemaining - 1
+                )
             }
         }
         return response
@@ -367,30 +492,6 @@ class NasClientImpl @Inject constructor(
      * and standard RFC 4918 servers reject it with `409 Conflict` until every ancestor
      * collection exists via `MKCOL` (`201 Created` / `405 Method Not Allowed` = already exists).
      */
-    private suspend fun ensureWebDavCollections(config: NasConfig, remotePath: String): Boolean {
-        val parentSegments = pathSegments(remotePath).dropLast(1)
-        if (parentSegments.isEmpty()) return true
-
-        var currentUrl = buildBaseUrl(config).trimEnd('/')
-        var ensuredBase = false
-        for (segment in parentSegments) {
-            currentUrl = "$currentUrl/${encodePathSegment(segment)}"
-            var code = ensureCollectionPath(currentUrl, config)
-            if (code == 409 && !ensuredBase && pathSegments(config.path).isNotEmpty()) {
-                // If the configured base subfolder doesn't exist yet, create its hierarchy once.
-                ensuredBase = true
-                if (ensureBasePathCollections(config)) {
-                    code = ensureCollectionPath(currentUrl, config)
-                }
-            }
-            if (code !in 200..299 && code != 405) {
-                Log.e(TAG, "WebDAV MKCOL rejected (HTTP $code)")
-                return false
-            }
-        }
-        return true
-    }
-
     private suspend fun ensureBasePathCollections(config: NasConfig): Boolean =
         ensureBasePathCollectionsCode(config) == null
 
@@ -431,7 +532,8 @@ class NasClientImpl @Inject constructor(
             }
             conn = openConnection(url, "OPTIONS", config)
             conn.responseCode
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) {
             logWebDavFailure("WebDAV test failed", config, e)
             return NasTestResult.Failure(NasTestResult.Stage.CONNECTION)
         } finally {
@@ -450,7 +552,8 @@ class NasClientImpl @Inject constructor(
 
         val mkcolCode = try {
             ensureBasePathCollectionsCode(config)
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) {
             logWebDavFailure("WebDAV test folder creation failed", config, e)
             return NasTestResult.Failure(NasTestResult.Stage.CONNECTION)
         }
@@ -463,7 +566,8 @@ class NasClientImpl @Inject constructor(
             .toByteArray(Charsets.UTF_8)
         val putCode = try {
             putWebDav(config, probeName, ByteArrayInputStream(payload), payload.size.toLong())
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) {
             logWebDavFailure("WebDAV test upload failed", config, e)
             return NasTestResult.Failure(NasTestResult.Stage.CONNECTION)
         }
@@ -479,7 +583,8 @@ class NasClientImpl @Inject constructor(
                 getCode in 200..299 -> NasTestResult.Failure(NasTestResult.Stage.VERIFY)
                 else -> NasTestResult.Failure(NasTestResult.Stage.GET, getCode)
             }
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) {
             logWebDavFailure("WebDAV test read-back failed", config, e)
             result = NasTestResult.Failure(NasTestResult.Stage.CONNECTION)
         }
@@ -490,7 +595,8 @@ class NasClientImpl @Inject constructor(
             if (result == NasTestResult.Success && deleteCode !in 200..299) {
                 result = NasTestResult.Failure(NasTestResult.Stage.DELETE, deleteCode)
             }
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) {
             logWebDavFailure("WebDAV test cleanup failed", config, e)
             if (result == NasTestResult.Success) {
                 result = NasTestResult.Failure(NasTestResult.Stage.DELETE)
@@ -548,22 +654,71 @@ class NasClientImpl @Inject constructor(
         remotePath: String,
         data: InputStream,
         length: Long
-    ): Boolean {
-        return try {
-            if (!ensureWebDavCollections(config, remotePath)) {
-                return false
-            }
+    ): NasUploadResult {
+        try {
+            ensureWebDavCollectionsDetailed(config, remotePath)?.let { return it }
             val code = putWebDav(config, remotePath, data, length)
             if (code !in 200..299) {
                 Log.e(TAG, "WebDAV upload rejected (HTTP $code)")
-                false
-            } else {
-                true
+                return NasUploadResult.Failure(NasTestResult.Stage.PUT, code)
             }
+            // P1-3: a 2xx PUT alone does not prove the server stored every byte.
+            // When the server answers HEAD with a Content-Length, an explicit
+            // mismatch is a failed upload — never mark it synced on faith.
+            val (headCode, headLength) = headWebDav(config, remotePath)
+            if (headCode in 200..299 && headLength >= 0 && headLength != length) {
+                Log.e(TAG, "WebDAV upload size mismatch: sent $length, server holds $headLength")
+                return NasUploadResult.Failure(NasTestResult.Stage.VERIFY, headCode)
+            }
+            return NasUploadResult.Success
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             logWebDavFailure("WebDAV upload failed", config, e)
-            false
+            return NasUploadResult.Failure(NasTestResult.Stage.CONNECTION)
         }
+    }
+
+    /**
+     * One HEAD round-trip: HTTP code plus the advertised Content-Length (-1 when absent).
+     * Goes through the raw-socket path like MKCOL/PROPFIND: header parsing is ours,
+     * so the length is read exactly as sent.
+     */
+    private suspend fun headWebDav(config: NasConfig, remotePath: String): Pair<Int, Long> {
+        val url = buildTargetUrl(config, remotePath)
+        val response = executeWebDavMethod(url, "HEAD", config)
+        val length = response.headers["content-length"]?.toLongOrNull() ?: -1L
+        return response.code to length
+    }
+
+    /**
+     * Collection-ensuring variant of [ensureWebDavCollections] that reports the
+     * refusing HTTP code instead of a bare boolean (P1-9).
+     */
+    private suspend fun ensureWebDavCollectionsDetailed(
+        config: NasConfig,
+        remotePath: String
+    ): NasUploadResult.Failure? {
+        val parentSegments = pathSegments(remotePath).dropLast(1)
+        if (parentSegments.isEmpty()) return null
+
+        var currentUrl = buildBaseUrl(config).trimEnd('/')
+        var ensuredBase = false
+        for (segment in parentSegments) {
+            currentUrl = "$currentUrl/${encodePathSegment(segment)}"
+            var code = ensureCollectionPath(currentUrl, config)
+            if (code == 409 && !ensuredBase && pathSegments(config.path).isNotEmpty()) {
+                ensuredBase = true
+                if (ensureBasePathCollections(config)) {
+                    code = ensureCollectionPath(currentUrl, config)
+                }
+            }
+            if (code !in 200..299 && code != 405) {
+                Log.e(TAG, "WebDAV MKCOL rejected (HTTP $code)")
+                return NasUploadResult.Failure(NasTestResult.Stage.MKCOL, code)
+            }
+        }
+        return null
     }
 
     private suspend fun listWebDav(config: NasConfig, remotePath: String): List<String> {
@@ -593,7 +748,8 @@ class NasClientImpl @Inject constructor(
                 }
                 .filter { it.isNotBlank() }
                 .toList()
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) {
             logWebDavFailure("WebDAV list failed", config, e)
             emptyList()
         }
@@ -602,7 +758,8 @@ class NasClientImpl @Inject constructor(
     private suspend fun deleteWebDav(config: NasConfig, remotePath: String): Boolean {
         return try {
             deleteWebDavCode(config, remotePath) in 200..299
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) {
             logWebDavFailure("WebDAV delete failed", config, e)
             false
         }
