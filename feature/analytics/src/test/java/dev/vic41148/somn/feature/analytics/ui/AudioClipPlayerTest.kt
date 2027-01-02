@@ -412,4 +412,14 @@ class AudioClipPlayerTest {
         assertThat(player.state).isEqualTo(ClipPlayback.Idle)
         player.release()
     }
+
+    @Test
+    fun nowPlayingSwipeDownDismissThresholds() {
+        val threshold = 200f
+        assertThat(shouldDismissNowPlayingDrag(offsetPx = 0f, velocityPxPerSec = 0f, thresholdPx = threshold)).isFalse()
+        assertThat(shouldDismissNowPlayingDrag(offsetPx = 120f, velocityPxPerSec = 300f, thresholdPx = threshold)).isFalse()
+        assertThat(shouldDismissNowPlayingDrag(offsetPx = 200f, velocityPxPerSec = 0f, thresholdPx = threshold)).isTrue()
+        assertThat(shouldDismissNowPlayingDrag(offsetPx = 40f, velocityPxPerSec = 900f, thresholdPx = threshold)).isTrue()
+        assertThat(shouldDismissNowPlayingDrag(offsetPx = 0f, velocityPxPerSec = 1200f, thresholdPx = threshold)).isFalse()
+    }
 }

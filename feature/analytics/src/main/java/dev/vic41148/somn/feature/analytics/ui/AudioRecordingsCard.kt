@@ -6,6 +6,9 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.util.Log
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -13,7 +16,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import dev.vic41148.somn.core.ui.theme.SomnMotion
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.Bedtime
@@ -62,7 +68,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.vic41148.somn.core.domain.model.AudioEvent
@@ -107,6 +117,14 @@ internal enum class ClipCompletionAction { STOP, ADVANCE }
 
 internal fun clipCompletionAction(autoAdvance: Boolean, hasNext: Boolean): ClipCompletionAction =
     if (autoAdvance && hasNext) ClipCompletionAction.ADVANCE else ClipCompletionAction.STOP
+
+/** Returns true when a downward drag on the docked now-playing deck should close it. */
+internal fun shouldDismissNowPlayingDrag(
+    offsetPx: Float,
+    velocityPxPerSec: Float,
+    thresholdPx: Float,
+    velocityThresholdPxPerSec: Float = 800f
+): Boolean = offsetPx >= thresholdPx || (offsetPx > 0f && velocityPxPerSec >= velocityThresholdPxPerSec)
 
 /** Playback state for one clip at a time. Only one clip ever plays. */
 sealed interface ClipPlayback {
@@ -664,19 +682,71 @@ fun AudioNowPlayingDeck(
         modifier = modifier
     ) {
         lastEvent?.let { event ->
+            var dragOffsetY by remember { mutableFloatStateOf(0f) }
+            var isDragging by remember { mutableStateOf(false) }
+            val animatedOffsetY by animateFloatAsState(
+                targetValue = dragOffsetY,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                label = "nowPlayingDragY"
+            )
+            val dismissThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
+            LaunchedEffect(activeEvent?.id) {
+                dragOffsetY = 0f
+                isDragging = false
+            }
+            val visualOffsetY = if (isDragging) dragOffsetY else animatedOffsetY
             Surface(
                 tonalElevation = 3.dp,
                 shadowElevation = 8.dp,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { translationY = visualOffsetY }
+                    .pointerInput(player, dismissThresholdPx) {
+                        val tracker = VelocityTracker()
+                        detectVerticalDragGestures(
+                            onDragStart = {
+                                isDragging = true
+                                tracker.resetTracking()
+                            },
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                tracker.addPosition(change.uptimeMillis, change.position)
+                                dragOffsetY = (dragOffsetY + dragAmount).coerceAtLeast(0f)
+                            },
+                            onDragEnd = {
+                                val vy = tracker.calculateVelocity().y
+                                isDragging = false
+                                if (shouldDismissNowPlayingDrag(dragOffsetY, vy, dismissThresholdPx)) {
+                                    dragOffsetY = 0f
+                                    player.stop()
+                                } else {
+                                    dragOffsetY = 0f
+                                }
+                            },
+                            onDragCancel = {
+                                isDragging = false
+                                dragOffsetY = 0f
+                            }
+                        )
+                    }
             ) {
-                NowPlayingCard(
-                    player = player,
-                    event = event,
-                    formatTime = formatTime,
-                    modifier = Modifier
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 8.dp)
+                            .size(width = 36.dp, height = 4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f))
+                    )
+                    NowPlayingCard(
+                        player = player,
+                        event = event,
+                        formatTime = formatTime,
+                        modifier = Modifier
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
             }
         }
     }
