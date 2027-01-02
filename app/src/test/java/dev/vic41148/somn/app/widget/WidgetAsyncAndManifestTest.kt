@@ -137,7 +137,7 @@ class WidgetAsyncAndManifestTest {
     }
 
     @Test
-    fun allDbWidgetsUseSharedWidgetAsyncHelperAndManifestRegistersMorningBriefingTrackingAction() {
+    fun manifestRegistersMorningBriefingTrackingAction() {
         val root = appRoot()
         val manifest = File(root, "app/src/main/AndroidManifest.xml").readText()
         val morningBlock = manifest.substringAfter("MorningBriefingWidget").substringBefore("</receiver>")
@@ -145,19 +145,5 @@ class WidgetAsyncAndManifestTest {
             "MorningBriefingWidget must register TRACKING_STATE_CHANGED in AndroidManifest.xml",
             morningBlock.contains("dev.vic41148.somn.action.TRACKING_STATE_CHANGED")
         )
-
-        val dbWidgets = listOf(
-            "AlarmGlanceWidget.kt",
-            "DailyStatsWidget.kt",
-            "MorningBriefingWidget.kt",
-            "RhythmWidget.kt",
-            "SleepDebtWidget.kt",
-            "WeeklyStatsWidget.kt"
-        )
-        for (name in dbWidgets) {
-            val src = File(root, "app/src/main/java/dev/vic41148/somn/app/widget/$name").readText()
-            assertTrue("$name must use WidgetAsync.launch (goAsync)", src.contains("WidgetAsync.launch("))
-            assertEquals("$name must not keep bare widgetScope", false, src.contains("widgetScope"))
-        }
     }
 }

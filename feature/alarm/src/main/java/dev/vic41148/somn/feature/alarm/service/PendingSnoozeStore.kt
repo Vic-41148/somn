@@ -20,7 +20,8 @@ object PendingSnoozeStore {
         val vibration: Boolean,
         val gradualSeconds: Int,
         val captchaType: String,
-        val wakeWindowMinutes: Int
+        val wakeWindowMinutes: Int,
+        val soundUri: String = ""
     )
 
     private fun prefs(context: Context): SharedPreferences {
@@ -39,6 +40,7 @@ object PendingSnoozeStore {
             put("gradualSeconds", snooze.gradualSeconds)
             put("captchaType", snooze.captchaType)
             put("wakeWindowMinutes", snooze.wakeWindowMinutes)
+            put("soundUri", snooze.soundUri)
         }
         prefs(context).edit().putString(key(snooze.alarmId), json.toString()).commit()
     }
@@ -73,7 +75,8 @@ object PendingSnoozeStore {
                     vibration = json.optBoolean("vibration", true),
                     gradualSeconds = json.optInt("gradualSeconds", 60),
                     captchaType = json.optString("captchaType", "NONE"),
-                    wakeWindowMinutes = json.optInt("wakeWindowMinutes", -1)
+                    wakeWindowMinutes = json.optInt("wakeWindowMinutes", -1),
+                    soundUri = json.optString("soundUri", "")
                 )
             }.getOrNull()
             if (parsed == null || parsed.triggerAtMillis <= nowMillis) {

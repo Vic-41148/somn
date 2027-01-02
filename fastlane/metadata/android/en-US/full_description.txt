@@ -1,30 +1,29 @@
 <b>No wearable, no cloud, on-device.</b>
 
-Somn is a privacy-first sleep tracker for Android. It uses your phone's accelerometer while the phone rests on the bed, tracks your sleep stages, and keeps everything on your device. No account, no subscription, no vendor cloud.
+Somn is a privacy-first sleep tracker for Android. Place your phone on the mattress overnight and Somn tracks duration, movement patterns, and audio events right on your device. No account, no subscription, no vendor cloud.
 
 <b>Sleep tracking</b>
-- Wake / Light / Deep / REM classification in 30-second epochs
-- Smart sleep scoring, age-calibrated from childhood to 75+
-- Biological profile support: menstrual cycle, pregnancy, neurodivergent (ADHD)
+- Accelerometer tracking in 30-second epochs with Wake / Light / Deep / REM estimation
+- Honest signal reporting: flat-signal nights are marked as not estimated instead of guessing fake stage splits or 100% efficiency
+- Diary mode for zero-sensor start/stop logging, manual past-night entries, and editing session start/end times
+- Age-calibrated sleep scoring and biological profiles: menstrual cycle, pregnancy, postpartum, menopause, ADHD, and autism/sensory-sensitive modes
 
 <b>Smart features</b>
-- Smart alarms with gradual volume and a configurable wake window
-- Sleep analytics: history, hypnograms, circadian insights, social jet lag, seasonal analysis, sleep-debt tracking
-- Consistency streaks with grace nights and step-down
-- Home-screen widgets: Morning Briefing, Last Night, Weekly, Sleep Debt, Alarm, Weekly Rhythm, plus one-tap tracking
-- Habit tracking: caffeine, alcohol, exercise and stress vs. sleep outcomes
-- Audio monitoring: snoring, coughing and sleep-talk detection with optional on-device classification, plus an anti-snore nudge
-- Wind-down routines: breathing exercises, cognitive shuffle, ADHD cooldown
-- CSV / JSON export and Sleep as Android import
+- Smart alarms with gradual volume, configurable wake window, custom snooze length, and math/QR dismissal challenges
+- Analytics: 24h/48h Sleep Chart, scrollable hypnograms with audio event strip, Trends, Circadian insights, Vitals, Sleep Debt, and 7/30/365-day Reports with PDF and clinician packet export
+- Consistency streaks with grace nights and customizable Home cards
+- 7 home-screen widgets: Morning Briefing, Last Night, Weekly, Sleep Debt, Alarm, Weekly Rhythm, and one-tap tracking toggle
+- Habit logging (caffeine, alcohol, exercise, stress, medication) and outcome correlations
+- Audio monitoring for snoring, coughing, and sleep talk with microphone sensitivity control, optional on-device classification, and anti-snore nudge
+- Wind-down toolkit: breathing exercises, cognitive shuffle, and ADHD cooldown
+- CSV / JSON export, Sleep as Android import, and available in English, Russian, and Korean
 
 <b>Privacy by design</b>
-- No analytics, no ads, no crash reporting
-- No Google Play Services in the release build
+- No analytics, no ads, no crash reporting, and no Google Play Services in the release build
+- Encrypted local backups with recovery key (AES-256-GCM), App Lock (biometric/PIN), and screenshot blocking on sleep details
 - Opts out of Google Auto Backup
-- Optional encrypted NAS backup (AES-256-GCM), off by default
 - Optional Health Connect integration, off by default
-- INTERNET is used only by the optional features that need it: encrypted NAS backup, the
-  opt-in YAMNet model download, and update checks in the GitHub build. Nothing is uploaded
-  unless you enable one of them.
+- Optional encrypted NAS (WebDAV) backup and update checks are included in the GitHub release build and omitted from the F-Droid build
+- INTERNET is used only by the optional features that need it: opt-in YAMNet model download, plus encrypted NAS backup and update checks in the GitHub build. Nothing is uploaded unless you enable one of them.
 
 Open source under GPL-3.0. Every privacy claim is documented in PRIVACY.md and enforced by CI.

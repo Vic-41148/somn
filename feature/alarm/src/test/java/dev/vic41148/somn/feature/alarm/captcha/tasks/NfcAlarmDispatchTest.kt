@@ -5,16 +5,11 @@ import android.nfc.NfcAdapter
 import com.google.common.truth.Truth.assertThat
 import org.junit.After
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /**
  * Regression tests for F-10: NFC tag discovery intents delivered to MainActivity (while hosting
  * the in-app alarm_firing route) or AlarmActivity must unlock the active NFCCaptchaTask.
  */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
 class NfcAlarmDispatchTest {
 
     @After
@@ -34,28 +29,33 @@ class NfcAlarmDispatchTest {
             NfcAlarmDispatch.setActiveTask(task)
             assertThat(task.isComplete()).isFalse()
 
-            val handled = NfcAlarmDispatch.handleIntent(Intent(action))
+            val handled = NfcAlarmDispatch.handleAction(action)
             assertThat(handled).isTrue()
             assertThat(task.isComplete()).isTrue()
         }
     }
 
     @Test
-    fun nonNfcIntent_doesNotUnlockTask() {
+    fun nonNfcAction_doesNotUnlockTask() {
         val task = NFCCaptchaTask()
         NfcAlarmDispatch.setActiveTask(task)
 
-        assertThat(NfcAlarmDispatch.handleIntent(Intent(Intent.ACTION_MAIN))).isFalse()
+        assertThat(NfcAlarmDispatch.handleAction(Intent.ACTION_MAIN)).isFalse()
+        assertThat(NfcAlarmDispatch.handleAction(null)).isFalse()
         assertThat(task.isComplete()).isFalse()
     }
 
     @Test
-    fun clearedActiveTask_ignoresNfcIntentWithoutFallback() {
+    fun clearedActiveTask_ignoresNfcActionWithoutFallbackAndUsesFallbackWhenProvided() {
         val task = NFCCaptchaTask()
         NfcAlarmDispatch.setActiveTask(task)
         NfcAlarmDispatch.setActiveTask(null)
 
-        assertThat(NfcAlarmDispatch.handleIntent(Intent(NfcAdapter.ACTION_TAG_DISCOVERED))).isFalse()
+        assertThat(NfcAlarmDispatch.handleAction(NfcAdapter.ACTION_TAG_DISCOVERED)).isFalse()
         assertThat(task.isComplete()).isFalse()
+
+        val fallback = NFCCaptchaTask()
+        assertThat(NfcAlarmDispatch.handleAction(NfcAdapter.ACTION_TAG_DISCOVERED, fallback)).isTrue()
+        assertThat(fallback.isComplete()).isTrue()
     }
 }

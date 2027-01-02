@@ -60,7 +60,23 @@
     <string name="diary_plus">+</string>
     <string name="diary_save">Save diary night</string>
     <string name="diary_cancel">Discard entry</string>
+    <string name="diary_discard_title">Discard this diary entry?</string>
+    <string name="diary_discard_body">The recorded start and stop times will be deleted and no night will be saved. This cannot be undone.</string>
+    <string name="diary_discard_keep">Keep entry</string>
     <string name="diary_form_invalid">That block is too short for these numbers (latency + awake time must be less than time in bed). Adjust the form or discard the entry.</string>
+    <string name="diary_block_blocks_tracking">Finish or discard the open diary entry before starting sensor tracking.</string>
+    <string name="diary_start_time">Start: %1$s</string>
+    <string name="diary_stop_time">Stop: %1$s</string>
+    <string name="diary_time_in_bed_preview">Time in bed: %1$s</string>
+    <string name="diary_adjust_start">Adjust start</string>
+    <string name="diary_adjust_stop">Adjust stop</string>
+    <string name="diary_notes_label">Notes (optional)</string>
+    <string name="diary_error_too_short">That diary block is under 15 minutes of sleep. Adjust the start and stop times, or discard the entry.</string>
+    <string name="diary_error_too_long">That diary block is over 24 hours. Adjust the start and stop times, or discard the forgotten entry.</string>
+    <string name="diary_error_stop_before_start">Stop time must be after start time. Adjust the times or discard the entry.</string>
+    <string name="diary_error_latency_waso">Latency and awake time must be less than time in bed. Adjust the form or discard the entry.</string>
+    <string name="diary_error_invalid_quality">Pick a subjective quality from 1 to 5.</string>
+    <string name="diary_error_already_saving">Saving your diary night…</string>
     <string name="sensor_test_title">Sensor test</string>
     <string name="sensor_test_back">Back</string>
     <string name="sensor_test_permission_title">Microphone access for the level test</string>
@@ -74,6 +90,7 @@
     <string name="sensor_test_mic_level">%1$.0f dB</string>
     <string name="sensor_test_mic_below">Below the tracking threshold</string>
     <string name="sensor_test_mic_above">Above the tracking threshold</string>
+    <string name="sensor_test_mic_permission_required">Microphone permission required to measure the level</string>
     <string name="sensor_test_sonar_title">Sonar eligibility (90-second probe)</string>
     <string name="sensor_test_sonar_body">Sonar emits a 19 kHz tone and listens for its echo. The probe calibrates for a minute, then measures the first 30-second epoch: a viable room can use contactless tracking, otherwise accelerometer mode is the reliable choice.</string>
     <string name="sensor_test_sonar_idle">Not run yet</string>
@@ -97,5 +114,6 @@
     <string name="tracking_stop_cd">Stop tracking</string>
     <string name="tracking_wake_up">Wake Up</string>
     <string name="low_movement_signal_title">Low movement signal</string>
-    <string name="low_movement_signal_body">Very little motion was detected all night, so stages are shown conservatively as light sleep instead of deep sleep. Check that the phone rested on the mattress rather than a nightstand.</string>
+    <string name="stages_not_estimated_note">Stages not estimated — phone barely moved</string>
+    <string name="low_movement_signal_body">Very little motion was detected all night, so sleep stages could not be estimated. Duration and timing still count. Check that the phone rested on the mattress rather than a nightstand.</string>
 </resources>

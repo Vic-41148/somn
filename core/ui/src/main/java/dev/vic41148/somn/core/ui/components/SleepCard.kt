@@ -1,5 +1,6 @@
 package dev.vic41148.somn.core.ui.components
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -32,6 +34,7 @@ fun SleepCard(
     title: String? = null,
     containerColor: androidx.compose.ui.graphics.Color? = null,
     action: (@Composable () -> Unit)? = null,
+    onHeaderClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     Card(
@@ -45,7 +48,17 @@ fun SleepCard(
             modifier = Modifier.padding(20.dp)
         ) {
             if (title != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = if (onHeaderClick != null) {
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable(onClick = onHeaderClick)
+                    } else {
+                        Modifier.fillMaxWidth()
+                    },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleMedium,
@@ -75,15 +88,10 @@ fun SleepCard(
 fun MetricChip(
     label: String,
     value: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
 ) {
-    Card(
-        modifier = modifier.heightIn(min = 68.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer
-        ),
-        shape = MaterialTheme.shapes.small
-    ) {
+    val content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
         // fillMaxSize is the actual centering fix: without it this Column wraps its
         // content and sits start-aligned in the card, so CenterHorizontally below only
         // centers text inside a left-hugging box, the "off-center pills" bug.
@@ -112,6 +120,26 @@ fun MetricChip(
                 textAlign = TextAlign.Center
             )
         }
+    }
+    if (onClick != null) {
+        Card(
+            onClick = onClick,
+            modifier = modifier.heightIn(min = 68.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer
+            ),
+            shape = MaterialTheme.shapes.small,
+            content = content
+        )
+    } else {
+        Card(
+            modifier = modifier.heightIn(min = 68.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer
+            ),
+            shape = MaterialTheme.shapes.small,
+            content = content
+        )
     }
 }
 

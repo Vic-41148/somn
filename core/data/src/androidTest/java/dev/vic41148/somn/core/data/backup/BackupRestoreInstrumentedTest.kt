@@ -120,6 +120,46 @@ class BackupRestoreInstrumentedTest {
         assertThat(markerRowsIn(repository.databaseFile())).isEqualTo(1)
     }
 
+    /**
+     * P1-1: while a read transaction is held open, the WAL checkpoint reports busy.
+     * The encrypted pre-update snapshot must then abort without writing anything
+     * (a raw copy would verify as an older state while silently dropping the
+     * committed marker frame), and succeed cleanly once the reader lets go.
+     */
+    @Test
+    fun encryptedPreUpdateSnapshotAbortsWhileWalCheckpointIsBusy() = runBlocking {
+        insertMarkerSession()
+        val dest = File(context.cacheDir, "backup-test-busy-snapshot.db")
+        dest.delete()
+
+        // Hold the read transaction on a *separate* connection to the same file:
+        // holding it on Room's own pooled connection would starve the snapshot's
+        // IO-thread checkpoint of a connection instead of exercising "busy".
+        val config = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(repository.databaseFile().absolutePath)
+            .callback(object : SupportSQLiteOpenHelper.Callback(SleepDatabase.SCHEMA_VERSION) {
+                override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                override fun onDowngrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            })
+            .build()
+        val holder = SupportOpenHelperFactory(keyManager.getOrCreatePassphrase()).create(config)
+        val readerDb = holder.writableDatabase
+        readerDb.beginTransactionNonExclusive()
+        try {
+            readerDb.query("SELECT COUNT(*) FROM sleep_sessions").use { it.moveToFirst() }
+            val written = repository.writeEncryptedPreUpdateSnapshot(dest)
+            assertThat(written).isFalse()
+            assertThat(dest.exists()).isFalse()
+        } finally {
+            readerDb.endTransaction()
+            holder.close()
+        }
+
+        assertThat(repository.writeEncryptedPreUpdateSnapshot(dest)).isTrue()
+        assertThat(markerRowsIn(dest)).isEqualTo(1)
+    }
+
     // ---- Full round trip ----
 
     @Test
@@ -140,6 +180,33 @@ class BackupRestoreInstrumentedTest {
         assertThat(File("${repository.databaseFile().path}-wal").exists()).isFalse()
         assertThat(File("${repository.databaseFile().path}-shm").exists()).isFalse()
 
+        assertThat(markerRowsIn(repository.databaseFile())).isEqualTo(1)
+    }
+
+    /**
+     * P1-4: with tracking active, restoreDatabase itself refuses before staging
+     * anything — Room is never closed under a live writer, whichever entry point
+     * (settings, update-restore) initiated the restore.
+     */
+    @Test
+    fun restoreRefusesWhileTrackingIsActiveWithoutTouchingTheDatabase() = runBlocking {
+        insertMarkerSession()
+        val backup = writeEncryptedBackup()
+        val trackingRepository = BackupRepository(
+            context = context,
+            preferencesRepository = SomnPreferencesRepository(context, EncryptionUtils()),
+            database = database,
+            portableCrypto = portableCrypto,
+            keyManager = keyManager,
+            alarmScheduler = alarmScheduler,
+            trackingActive = dev.vic41148.somn.core.data.backup.TrackingActivePredicate { true }
+        )
+
+        val result = trackingRepository.restoreDatabase(Uri.fromFile(backup), passphrase)
+
+        assertThat(result).isInstanceOf(BackupRepository.RestoreResult.Failure::class.java)
+        assertThat((result as BackupRepository.RestoreResult.Failure).message)
+            .contains("Stop sleep tracking")
         assertThat(markerRowsIn(repository.databaseFile())).isEqualTo(1)
     }
 
@@ -291,15 +358,62 @@ class BackupRestoreInstrumentedTest {
             portableCrypto.deriveKek(passphrase.toCharArray())
         )
 
-        assertThat(repository.verifyPassphraseAgainstBackup(Uri.fromFile(envelope), passphrase)).isTrue()
+        // P0-1: verification returns the exact candidate that opened the envelope.
+        assertThat(repository.verifyPassphraseAgainstBackup(Uri.fromFile(envelope), passphrase))
+            .isEqualTo(passphrase)
         assertThat(
             repository.verifyPassphraseAgainstBackup(Uri.fromFile(envelope), "NOT-THE-PASSPHRASE")
-        ).isFalse()
+        ).isNull()
 
         // A plaintext backup cannot verify any key: it was never encrypted with one.
         val plain = File(context.cacheDir, "backup-test-verify-plain.db")
         keyManager.exportDecryptedCopy(database.openHelper.writableDatabase, plain)
-        assertThat(repository.verifyPassphraseAgainstBackup(Uri.fromFile(plain), passphrase)).isFalse()
+        assertThat(repository.verifyPassphraseAgainstBackup(Uri.fromFile(plain), passphrase)).isNull()
+    }
+
+    /**
+     * P0-1 regression: restoring with a hand-typed variant (lowercase, dashless,
+     * O-for-0/I-for-1, spaced) must resolve to the canonical key, and a backup
+     * written under that resolved key must open with the canonical written key —
+     * never only with the variant text.
+     */
+    @Test
+    fun variantRestoreResolvesCanonicalKeySoNewBackupsOpenWithIt() = runBlocking {
+        insertMarkerSession()
+        val canonical = "WVAH-MN52-HDXD-XQ41-6G3R-6015-NTPV-CQEK"
+        val variant = canonical.lowercase().replace("-", "")
+            .replace("0", "o").replace("1", "i")
+            .chunked(4).joinToString(" ") + " "
+        val envelope = File(context.cacheDir, "backup-test-variant.enc")
+        repository.writeEncryptedDatabaseSnapshot(
+            envelope,
+            portableCrypto.deriveKek(canonical.toCharArray())
+        )
+
+        // Verification against the variant resolves to the canonical form.
+        assertThat(repository.verifyPassphraseAgainstBackup(Uri.fromFile(envelope), variant))
+            .isEqualTo(canonical)
+
+        // Empty the live DB so the safety copy is skipped, as in the round-trip test.
+        database.clearAllTables()
+        repository.checkpointWal()
+
+        val result = repository.restoreDatabase(Uri.fromFile(envelope), variant)
+        val success = result as BackupRepository.RestoreResult.SuccessRestartRequired
+        assertThat(success.resolvedPassphrase).isEqualTo(canonical)
+        assertThat(markerRowsIn(repository.databaseFile())).isEqualTo(1)
+
+        // A backup written under the resolved (adopted) key opens with the canonical key.
+        val envelope2 = File(context.cacheDir, "backup-test-variant2.enc")
+        repository.writeEncryptedDatabaseSnapshot(
+            envelope2,
+            portableCrypto.deriveKek(success.resolvedPassphrase!!.toCharArray())
+        )
+        assertThat(repository.verifyPassphraseAgainstBackup(Uri.fromFile(envelope2), canonical))
+            .isEqualTo(canonical)
+        // And the variant still resolves to canonical against the new backup.
+        assertThat(repository.verifyPassphraseAgainstBackup(Uri.fromFile(envelope2), variant))
+            .isEqualTo(canonical)
     }
 
     // ---- Safety-copy destination and schema version (F-R2, F-R3) ----

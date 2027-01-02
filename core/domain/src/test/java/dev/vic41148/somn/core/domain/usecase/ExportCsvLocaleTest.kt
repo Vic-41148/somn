@@ -50,4 +50,49 @@ class ExportCsvLocaleTest {
             Locale.setDefault(previous)
         }
     }
+
+    @Test
+    fun `appends session_type column with each session type name`() {
+        val base = SleepSession(
+            id = 1L,
+            startTimeMillis = 1_700_000_000_000L,
+            endTimeMillis = 1_700_028_800_000L,
+            sleepDurationMinutes = 420,
+            timeInBedMinutes = 480,
+            sleepEfficiency = 87.5f,
+            sleepOnsetMinutes = 12,
+            wakeEvents = 2,
+            deepSleepPercent = 20f,
+            lightSleepPercent = 60f,
+            remSleepPercent = 20f,
+            sleepScore = 80,
+            moodRating = 4,
+            notes = "test",
+            isCompleted = true,
+            timezoneId = "UTC",
+            isHomeSleep = true,
+            alarmUsed = false,
+            avgBreathingRateBrpm = null,
+            coughEventCount = 0,
+            isPartial = false,
+            sessionType = SessionType.MAIN_SLEEP,
+            isOversleep = false,
+            healthConnectRecordId = null
+        )
+
+        val csv = ExportCsvUseCase()(
+            listOf(
+                base.copy(id = 1L, sessionType = SessionType.MAIN_SLEEP),
+                base.copy(id = 2L, sessionType = SessionType.NAP),
+                base.copy(id = 3L, sessionType = SessionType.SHIFT),
+                base.copy(id = 4L, sessionType = SessionType.DIARY)
+            )
+        )
+        val lines = csv.trimEnd().lines()
+        assertThat(lines[0]).endsWith(",session_type")
+        assertThat(lines[1]).endsWith(",MAIN_SLEEP")
+        assertThat(lines[2]).endsWith(",NAP")
+        assertThat(lines[3]).endsWith(",SHIFT")
+        assertThat(lines[4]).endsWith(",DIARY")
+    }
 }

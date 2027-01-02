@@ -3,6 +3,7 @@ package dev.vic41148.somn.feature.analytics.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -78,7 +79,7 @@ internal fun eveningAnchoredBars(
                     startMinute = (overlapStart - windowStartMillis) / 60_000f,
                     endMinute = (overlapEnd - windowStartMillis) / 60_000f,
                     sessionId = session.id,
-                    isNap = session.sessionType == SessionType.NAP,
+                    isNap = session.sessionType == SessionType.NAP || session.sessionType == SessionType.COMMUTE,
                     windowMinutes = windowMinutes
                 )
             }
@@ -123,6 +124,21 @@ fun EveningAnchoredCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(8.dp))
+            // Hour axis across the 18:00-to-18:00 window, matching the gridlines:
+            // without labels the raster bars are unreadable clock positions.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
+            ) {
+                listOf("18", "00", "06", "12", "18").forEach { label ->
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(2.dp))
             val rowCount = 14
             Box(modifier = Modifier.fillMaxWidth().height((rowCount * 18).dp)) {
                 Canvas(modifier = Modifier.matchParentSize()) {

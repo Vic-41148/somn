@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import dev.vic41148.somn.core.audio.SonarCollector
+import dev.vic41148.somn.core.domain.model.SONAR_FEATURE_ENABLED
 import dev.vic41148.somn.core.ui.components.SleepCard
 import dev.vic41148.somn.feature.tracking.R
 import dev.vic41148.somn.feature.tracking.SensorTestViewModel
@@ -220,26 +221,40 @@ fun SensorTestScreen(
                         )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
+                    if (!micGranted) {
+                        // Denied permission must not read as a silent room: the level
+                        // defaults to 0 dB, identical to the below-threshold state.
                         Text(
-                            text = stringResource(R.string.sensor_test_mic_level, levelDb),
-                            style = MaterialTheme.typography.bodyMedium
+                            text = stringResource(R.string.sensor_test_mic_permission_required),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error
                         )
-                        Text(
-                            text = stringResource(
-                                if (levelDb > 45f) R.string.sensor_test_mic_above
-                                else R.string.sensor_test_mic_below
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = stringResource(R.string.sensor_test_mic_level, levelDb),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Text(
+                                text = stringResource(
+                                    if (levelDb > 45f) R.string.sensor_test_mic_above
+                                    else R.string.sensor_test_mic_below
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
 
+            // Same kill-switch as tracking: while Sonar is disabled the probe card
+            // is hidden entirely, so it can never verdict "viable" for a mode the
+            // tracker will refuse to start.
+            if (SONAR_FEATURE_ENABLED) {
             SleepCard {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
@@ -313,6 +328,7 @@ fun SensorTestScreen(
                         Text(stringResource(R.string.sensor_test_sonar_start))
                     }
                 }
+            }
             }
 
             Text(

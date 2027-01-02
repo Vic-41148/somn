@@ -113,10 +113,10 @@ class SmartWakeRearmTest {
         service.onStartCommand(smartWakeIntent, 0, 1)
 
         val shadowAm = Shadows.shadowOf(alarmManager)
-        val deadline = System.currentTimeMillis() + 5_000L
-        while (shadowAm.scheduledAlarms.isEmpty() && System.currentTimeMillis() < deadline) {
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
+        while (shadowAm.scheduledAlarms.isEmpty() && System.nanoTime() < deadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(25)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
 
         assertThat(shadowAm.scheduledAlarms).hasSize(1)

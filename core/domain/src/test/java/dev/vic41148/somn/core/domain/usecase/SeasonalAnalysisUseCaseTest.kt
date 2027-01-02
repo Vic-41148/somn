@@ -52,6 +52,34 @@ class SeasonalAnalysisUseCaseTest {
     }
 
     @Test
+    fun diaryNightsExcludedFromSeasonalScoreAndEfficiencyAverages() {
+        val tracked = juneSessions(count = 7).map {
+            it.copy(sleepDurationMinutes = 480, sleepScore = 80, sleepEfficiency = 90f)
+        }
+        val diary = juneSessions(count = 3).map { session ->
+            session.copy(
+                startTimeMillis = session.startTimeMillis + 30 * 86_400_000L,
+                endTimeMillis = session.endTimeMillis + 30 * 86_400_000L,
+                sleepDurationMinutes = 480,
+                sleepScore = 40,
+                sleepEfficiency = 50f,
+                sessionType = dev.vic41148.somn.core.domain.model.SessionType.DIARY
+            )
+        }
+        val result = useCase.analyze(
+            tracked + diary,
+            deviceTimezoneId = "UTC",
+            hemisphereOverride = HemisphereOverride.NORTHERN
+        )
+
+        val summer = result.seasonalPatterns.single { it.season == Season.SUMMER }
+        assertThat(summer.sessionCount).isEqualTo(10)
+        assertThat(summer.avgDurationMinutes).isEqualTo(480f)
+        assertThat(summer.avgScore).isEqualTo(80f)
+        assertThat(summer.avgEfficiency).isEqualTo(90f)
+    }
+
+    @Test
     fun insufficientSessions_stillHonorsOverrideInCurrentSeason() {
         // Even with no qualifying season patterns, the override must not crash and the
         // current-season label must be computed against the forced hemisphere.

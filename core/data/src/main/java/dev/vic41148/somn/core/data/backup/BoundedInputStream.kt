@@ -24,7 +24,12 @@ class BoundedInputStream(
         return read
     }
 
-    override fun read(): Int = count(super.read())
+    override fun read(): Int {
+        val byte = super.read()
+        if (byte == -1) return -1
+        count(1)
+        return byte
+    }
 
     override fun read(b: ByteArray, off: Int, len: Int): Int =
         count(super.read(b, off, len))
@@ -40,3 +45,6 @@ fun InputStream.readBoundedText(maxBytes: Long, charset: java.nio.charset.Charse
 
 /** CSV import cap: Sleep-as-Android exports are kilobytes, anything past this is hostile. */
 const val MAX_CSV_IMPORT_BYTES = 8L * 1024 * 1024
+
+/** Streaming Sleep-as-Android CSV cap: multi-year exports with movement columns easily exceed 8 MB. */
+const val MAX_STREAMING_CSV_IMPORT_BYTES = 64L * 1024 * 1024

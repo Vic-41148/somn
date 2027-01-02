@@ -49,6 +49,9 @@
     <string name="nas_sync_failed_no_passphrase">Sync failed — set a recovery key in Data Export &amp; Backup first</string>
     <string name="nas_sync_failed_incomplete_config">Sync failed — enter a valid NAS server host</string>
     <string name="nas_sync_failed_generic">Sync failed — check your connection and server log</string>
+    <string name="nas_sync_failed_local_backup">Sync failed — the local backup to your folder did not finish</string>
+    <string name="nas_sync_failed_nas">Sync failed — the NAS upload did not finish</string>
+    <string name="nas_sync_failed_local_and_nas">Sync failed — both the local backup and the NAS upload did not finish</string>
     <string name="app_lock_no_credential">Set up a device PIN, pattern, password, or biometric in system settings first</string>
     <string name="updates_section_title">Updates</string>
     <string name="updates_auto_check">Check for updates automatically</string>
@@ -79,10 +82,14 @@
     <string name="updates_prerelease_suffix"> (pre-release)</string>
     <string name="updates_status_installed">Installed</string>
     <string name="updates_status_ready">Update ready</string>
+    <string name="home_card_readiness_today">Morning Ready &amp; Today Cards</string>
+    <string name="home_card_readiness_today_description">Shows your daily readiness verdict, outlook, tonight\'s target, and caffeine estimate on Home.</string>
+    <string name="home_card_this_week">This Week Card</string>
     <string name="home_card_weekly_rhythm">Weekly Rhythm Card</string>
     <string name="home_card_sleep_debt">Sleep Debt Card</string>
     <string name="home_card_wind_down">Wind-Down Card</string>
     <string name="home_card_smart_alarm">Smart Alarm Card</string>
+    <string name="home_card_diary">Diary Mode Card</string>
     <string name="privacy_section">Privacy</string>
     <string name="allow_sleep_detail_screenshots">Allow screenshots of sleep details</string>
     <string name="allow_sleep_detail_screenshots_description">Off blocks screenshots and screen recording on the sleep detail screen and blanks its app-switcher thumbnail, so sleep-talk clips stay private. The backup screen always stays blocked.</string>
@@ -141,6 +148,9 @@
     <string name="smart_wake_test_start">Test movement</string>
     <string name="smart_wake_test_stop">Stop test</string>
     <string name="smart_wake_test_live">Live (~3s): %1$s m/s² (%2$s)</string>
+    <string name="smart_wake_test_rolling_waiting">Tracking epoch (30s rolling): collecting %1$s%%…</string>
+    <string name="smart_wake_test_rolling_wake">Tracking epoch (30s rolling): %1$s m/s² — would wake</string>
+    <string name="smart_wake_test_rolling_hold">Tracking epoch (30s rolling): %1$s m/s² — below threshold</string>
     <string name="smart_wake_test_epoch_waiting">Sustained (30s): collecting first epoch…</string>
     <string name="smart_wake_test_epoch_wake">Sustained (30s): %1$s m/s² — would wake</string>
     <string name="smart_wake_test_epoch_hold">Sustained (30s): %1$s m/s² — below threshold</string>
@@ -154,9 +164,19 @@
     <string name="placement_under_pillow">Under pillow</string>
     <string name="placement_nightstand">Nightstand</string>
     <string name="placement_nightstand_hint">A phone on a nightstand receives almost no bed motion. Use Sensor test to check room audio levels instead.</string>
+    <string name="placement_mattress_note">Motion transmission varies by bed: spring &gt; latex &gt; firm foam &gt; soft/memory foam.</string>
+    <string name="placement_pillow_charge_warning">Do not charge your phone under a pillow.</string>
+    <string name="diagnostic_log_title">Sensing diagnostic log</string>
+    <string name="diagnostic_log_body">Device, sensor, and shadow-staging diagnostics only — no audio, clips, personal notes, or recovery keys.</string>
+    <string name="diagnostic_log_export">Export diagnostic log</string>
+    <string name="diagnostic_log_empty">No diagnostic logs stored yet.</string>
+    <string name="diagnostic_log_exported">Diagnostic log exported.</string>
+    <string name="diagnostic_log_export_failed">Export failed: %1$s</string>
     <string name="mic_sensitivity_title">Microphone sensitivity</string>
     <string name="mic_sensitivity_body">Higher values catch quieter sounds; lower values ignore more room noise. Applies to new nights.</string>
     <string name="mic_sensitivity_value">%1$s dB</string>
+    <string name="save_audio_clips_title">Save sound clips</string>
+    <string name="save_audio_clips_body">Off by default. When on, Somn saves a short clip for each detected sound so you can listen back. Saved clips can contain anything said in the room, including by other people.</string>
     <string name="record_talk_anomaly_title">Save talk &amp; anomaly clips</string>
-    <string name="record_talk_anomaly_body">Off by default for privacy. When off, only event metadata and timestamps are kept for speech and unusual sounds.</string>
+    <string name="record_talk_anomaly_body">Off by default. When on, and sound clips are on, Somn also saves clips for speech and unusual sounds. A clip labelled as another sound can still contain speech, so this does not guarantee speech is excluded from saved clips.</string>
 </resources>

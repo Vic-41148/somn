@@ -34,6 +34,29 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 
 /**
+ * First meaningful release-note lines with markdown syntax stripped: headings,
+ * bullets and inline code/bold markers never render raw in the banner, and
+ * blank lines are skipped instead of eating the 2-line preview budget.
+ */
+internal fun releaseNotesPreview(notes: String): String =
+    notes.lineSequence()
+        .map { line ->
+            line.trim()
+                .trimStart('#')
+                .trim()
+                .removePrefix("- ")
+                .removePrefix("* ")
+                .removePrefix("+ ")
+                .replace("**", "")
+                .replace("`", "")
+                .trim()
+        }
+        .filter { it.isNotBlank() }
+        .take(2)
+        .joinToString(" ")
+        .take(140)
+
+/**
  * Dismissible card shown under the Home header when a newer release was found. Update runs the full
  * guarded flow (backup first, checksum-verified download, system installer), stringResource(R.string.update_later) hides the
  * card for this session.
@@ -81,8 +104,7 @@ fun UpdateBanner(
                     )
                 }
                 Text(
-                    text = staged.notes.lineSequence().take(2).joinToString(" ")
-                        .take(140)
+                    text = releaseNotesPreview(staged.notes)
                         .ifEmpty { stringResource(R.string.update_ready) },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -125,7 +147,7 @@ fun UpdateBanner(
                         Text(stringResource(R.string.update_backup_then))
                     }
                     TextButton(onClick = { viewModel.dismiss() }) {
-                        Text("Not now")
+                        Text(stringResource(R.string.update_later))
                     }
                 }
             }

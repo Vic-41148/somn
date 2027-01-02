@@ -53,6 +53,11 @@ class WindDownReminderWorker @AssistedInject constructor(
                     locale,
                     DateFormat.is24HourFormat(applicationContext)
                 )
+                // Tap-through: open the app straight on the wind-down toolkit.
+                val openWindDownIntent = applicationContext.packageManager
+                    .getLaunchIntentForPackage(applicationContext.packageName)?.apply {
+                        putExtra(NotificationEngine.EXTRA_OPEN_WIND_DOWN, true)
+                    }
                 notificationEngine.showNotification(
                     // 2003: 2001 owns the alarm FGS, 2002 the weekly report, ids never share.
                     id = 2003,
@@ -65,7 +70,8 @@ class WindDownReminderWorker @AssistedInject constructor(
                         )
                     } else {
                         notificationEngine.text(R.string.notification_wind_down)
-                    }
+                    },
+                    intent = openWindDownIntent
                 )
             }
             // Chain AFTER posting and use APPEND_OR_REPLACE so WorkManager never self-cancels

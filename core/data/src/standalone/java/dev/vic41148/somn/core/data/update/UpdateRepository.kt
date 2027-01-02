@@ -62,11 +62,13 @@ open class UpdateRepository @Inject constructor(
 
         val checksumUrl = latest.checksumAssetUrl
             ?: resolveChecksumAssetUrl(latest.tag)
-        val checksum: String? = if (checksumUrl != null) {
-            fetchChecksum(checksumUrl, latest.apkUrl)
-        } else {
-            latest.checksumSha256
-        }
+        // P1-7: a failed checksums.txt fetch must not discard a checksum the parser
+        // already extracted from the release body/digest — otherwise the staged
+        // update can only fail later at install-time verification.
+        val checksum = resolveStableChecksum(
+            fetchedChecksum = checksumUrl?.let { fetchChecksum(it, latest.apkUrl) },
+            parsedChecksum = latest.checksumSha256
+        )
 
         val resolved = latest.copy(checksumSha256 = checksum)
         return@withContext if (resolved.apkUrl == null) {
@@ -176,11 +178,7 @@ open class UpdateRepository @Inject constructor(
 
     /** Verifies [file] against [expectedSha256], throws [ChecksumMismatchException] on failure. */
     fun verifyChecksum(file: File, expectedSha256: String?) {
-        val actual = Checksum.sha256(file)
-        if (expectedSha256.isNullOrBlank() || !Checksum.sha256Matches(expectedSha256, actual)) {
-            file.delete()
-            throw ChecksumMismatchException(expectedSha256, actual)
-        }
+        Companion.verifyChecksum(file, expectedSha256)
     }
 
     /**
@@ -231,17 +229,18 @@ open class UpdateRepository @Inject constructor(
     }
 
     /** Hosts an update URL may point at: the API, release pages, and the CDN they redirect to. */
-    fun isAllowedHost(url: String): Boolean {
-        return try {
-            val parsed = URL(url)
-            parsed.protocol.equals("https", ignoreCase = true) &&
-                parsed.host.lowercase() in ALLOWED_UPDATE_HOSTS
-        } catch (_: Exception) {
-            false
-        }
-    }
+    fun isAllowedHost(url: String): Boolean = Companion.isAllowedHost(url)
 
     // ---- internals ----
+
+    /**
+     * Stable-channel checksum resolution (P1-7): the fetched `checksums.txt` value
+     * wins when present; a fetch failure (404/network) falls back to the checksum
+     * the parser already extracted from the release body or asset digest instead
+     * of discarding it and staging an update that can only fail verification.
+     */
+    internal fun resolveStableChecksum(fetchedChecksum: String?, parsedChecksum: String?): String? =
+        Companion.resolveStableChecksum(fetchedChecksum, parsedChecksum)
 
     private fun resolveChecksumAssetUrl(tag: String): String? {
         val escape = { s: String -> java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20") }
@@ -328,21 +327,44 @@ open class UpdateRepository @Inject constructor(
         data class Error(val message: String) : UpdateCheckResult()
     }
 
-    private companion object {
-        const val CONNECT_TIMEOUT_MS = 15_000
-        const val READ_TIMEOUT_MS = 15_000
-        const val MAX_BODY_BYTES = 2 * 1024 * 1024
-        const val NOTIFY_EVERY_BYTES = 256 * 1024L
+    companion object {
+        private const val CONNECT_TIMEOUT_MS = 15_000
+        private const val READ_TIMEOUT_MS = 15_000
+        private const val MAX_BODY_BYTES = 2 * 1024 * 1024
+        private const val NOTIFY_EVERY_BYTES = 256 * 1024L
         /** APKs are ~15 MB, anything past this is not our update. */
-        const val MAX_APK_BYTES = 100L * 1024 * 1024
-        const val MAX_REDIRECT_HOPS = 5
-        val ALLOWED_UPDATE_HOSTS = setOf(
+        private const val MAX_APK_BYTES = 100L * 1024 * 1024
+        private const val MAX_REDIRECT_HOPS = 5
+        private val ALLOWED_UPDATE_HOSTS = setOf(
             "api.github.com",
             "github.com",
             "objects.githubusercontent.com",
             "release-assets.githubusercontent.com",
             "github-releases.githubusercontent.com"
         )
+
+        /** Verifies [file] against [expectedSha256], throws [ChecksumMismatchException] on failure. */
+        fun verifyChecksum(file: File, expectedSha256: String?) {
+            val actual = Checksum.sha256(file)
+            if (expectedSha256.isNullOrBlank() || !Checksum.sha256Matches(expectedSha256, actual)) {
+                file.delete()
+                throw ChecksumMismatchException(expectedSha256, actual)
+            }
+        }
+
+        /** Hosts an update URL may point at: the API, release pages, and the CDN they redirect to. */
+        fun isAllowedHost(url: String): Boolean {
+            return try {
+                val parsed = URL(url)
+                parsed.protocol.equals("https", ignoreCase = true) &&
+                    parsed.host.lowercase() in ALLOWED_UPDATE_HOSTS
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        internal fun resolveStableChecksum(fetchedChecksum: String?, parsedChecksum: String?): String? =
+            fetchedChecksum?.takeIf { it.isNotBlank() } ?: parsedChecksum?.takeIf { it.isNotBlank() }
     }
 }
 

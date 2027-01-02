@@ -115,11 +115,11 @@ class SleepTrackingServiceStickyRestartTest {
     }
 
     private fun pumpUntil(timeoutMs: Long, condition: () -> Boolean): Boolean {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        while (System.nanoTime() < deadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             if (condition()) return true
-            Thread.sleep(25)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
         Shadows.shadowOf(Looper.getMainLooper()).idle()
         return condition()

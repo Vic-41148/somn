@@ -2,12 +2,19 @@
 
 Reusable device scripts for the repeatable dev workflows that used to be one-off
 ad-hoc commands. These started as scratch in `tmp/dev-scripts/` and were promoted
-here so they're tracked and versioned with the app. `seed-somn-demo.sh` + `seed-somn-demo.py`
-are the repo's device-seeding tools (see `seed-somn-demo-checklist.md`); the rest are the
-verification suite.
+here so they're tracked and versioned with the app. `seed-debug.sh` is the supported
+device seeder; the rest are the verification suite.
 
-All scripts need: one connected adb device, host `sqlite3` + `python3`, and the
-`seed-somn-demo.sh` repo seeder (for the seeding ones).
+`seed-somn-demo.sh` is retired and fails fast immediately: the app database is
+SQLCipher-encrypted, so its host-`sqlite3` pull-edit-push path cannot open the DB
+(it used to fail mid-run, after uninstalling the app). Run `bash scripts/seed-debug.sh`
+instead. The seeded shape differs: DebugSeeder inserts 30 nights through the app's own
+repositories and does not fabricate user profiles, so the old `--profile cycling|default`
+variants — and `seed-demo.sh` / `reset-demo.sh`, which wrapped the retired script —
+have no equivalent until DebugSeeder grows profile support. `seed-somn-demo.py` stays
+in the repo only as a record of the retired fabricated dataset.
+
+All scripts need: one connected adb device. The seeding path needs no host `sqlite3`.
 
 ## Quick start
 
@@ -27,8 +34,9 @@ scripts/run-session-e2e.sh --no-seed --duration 40 --retries 2
 | Script | What it does |
 |---|---|
 | `lib.sh` | Shared helpers — wake/unlock, launch fresh, uiautomator find+tap, DB pull/push via run-as, notification assert, live logcat. Source, don't run. |
-| `seed-demo.sh [default\|cycling]` | Wrapper around the repo `scripts/seed-somn-demo.sh` + post-seed sanity check. |
-| `reset-demo.sh [default\|cycling]` | One-command pristine state: seed → verify → cleanup → phase summary. |
+| `seed-debug.sh [--yes]` | Supported seeder: builds + installs the debug APK, then broadcasts `DEBUG_SEED_DATA` to the in-app `DebugSeeder` (debug variants only), which inserts 30 nights + vitals + habits through the app's own repositories against the SQLCipher DB. No profile variants. |
+| `seed-demo.sh [default\|cycling]` | Wrapper around the retired `scripts/seed-somn-demo.sh` + post-seed sanity check. Currently stops at the retired seeder's SQLCipher message; use `seed-debug.sh`. |
+| `reset-demo.sh [default\|cycling]` | One-command pristine state: seed → verify → cleanup → phase summary. Currently stops at the retired seeder (via `seed-demo.sh`); use `seed-debug.sh`. |
 | `run-release-preflight.sh [--boot-only] [--avd NAME]` | THE release gate: boots the emulator detached with the 1080x2340 phone skin (reusing an already-correct one, rebooting a wrong-size one), then runs all 15 device scripts sequentially and prints a pass/fail matrix. `--boot-only` just ensures the emulator is up. Launch it as `./scripts/run-release-preflight.sh` — direct execution self-detaches (the shebang), so no launcher can kill it. |
 | `run-session-e2e.sh` | THE morning-alert test: starts a real tracking session via the UI, stops it, asserts the session completed, deep-sleep alert (1004) + Luteal alert (1003) posted, FGS stopped. The 1004 check is data-driven — it compares against the session's actual deep % (id 1001 was never safe: it collided with the tracking FGS notification id, and `stopForeground(REMOVE)` at teardown silently deleted the alert). Options: `--profile default\|cycling`, `--no-seed`, `--duration N`, `--retries N`. |
 | `verify-db-phase.sh [--expect PHASE]` | Replicates `MenstrualCyclePhase.currentPhase` + the Trends band runs against the on-device DB; prints today's phase; `--expect LUTEAL` asserts it. |

@@ -1,0 +1,4 @@
+- Shadow diagnostics for vector settling, 3-state movement, causal smart wake, and 4-subband breathing (exported manually from Settings > About; no audio or keys)
+- Dedicated audio capture thread, capture-time stamps, and UNPROCESSED/VOICE_RECOGNITION/MIC fallback
+- Sensor-gap diagnostics and pillow-charging safety notice
+- Home deleted-night refresh, Session Detail back guard, unclipped hypnogram Awake label, audio legend, time-of-day greeting, Diary toggle, and slider label fix

@@ -1,5 +1,6 @@
 package dev.vic41148.somn.core.ui.theme
 
+import dev.vic41148.somn.core.domain.usecase.ReadinessZone
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -26,10 +27,21 @@ class ScoreColorsTest {
     }
 
     @Test
-    fun `labels match the tier wording shown to users`() {
+    fun `labels match the unified non-judgmental tier wording shown to users`() {
         assertEquals("Great", ScoreTier.of(85).label)
         assertEquals("Good", ScoreTier.of(60).label)
         assertEquals("Fair", ScoreTier.of(40).label)
-        assertEquals("Poor", ScoreTier.of(0).label)
+        assertEquals("Recovering", ScoreTier.of(0).label)
+        assertEquals("Recovering", ScoreTier.of(39).label)
+        assertEquals("Fair", ScoreTier.of(59).label)
+        assertEquals("Good", ScoreTier.of(79).label)
+        assertEquals("Great", ScoreTier.of(100).label)
+    }
+
+    @Test
+    fun `readinessColor maps ReadinessZone thresholds directly without sleep score ramp`() {
+        assertEquals(ScoreGreat, readinessColor(ReadinessZone.READY))
+        assertEquals(ScoreFair, readinessColor(ReadinessZone.STEADY))
+        assertEquals(ScorePoor, readinessColor(ReadinessZone.REST))
     }
 }

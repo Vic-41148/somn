@@ -19,9 +19,13 @@ import dev.vic41148.somn.core.data.repository.BackupRepository
 import dev.vic41148.somn.core.data.repository.SomnPreferencesRepository
 import dev.vic41148.somn.core.data.repository.UserProfileRepository
 import dev.vic41148.somn.core.domain.model.Alarm
+import dev.vic41148.somn.core.domain.model.AlarmEventType
 import dev.vic41148.somn.core.domain.repository.AlarmScheduler
 import dev.vic41148.somn.feature.alarm.receiver.AlarmReceiver
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -100,6 +104,7 @@ class WakeConfirmWindowTest {
     fun tearDown() {
         runCatching { service.onDestroy() }
         Shadows.shadowOf(Looper.getMainLooper()).idle()
+        AlarmService.resetStaticStateForTest()
         database.close()
     }
 
@@ -125,11 +130,11 @@ class WakeConfirmWindowTest {
             0,
             2
         )
-        val deadlineWait = System.currentTimeMillis() + 2_000L
-        while (System.currentTimeMillis() < deadlineWait) {
+        val deadlineWait = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2)
+        while (System.nanoTime() < deadlineWait) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             if (AlarmService.phase.value == AlarmService.AlarmPhase.AWAITING_WAKE_CONFIRMATION) break
-            Thread.sleep(20)
+            java.util.concurrent.locks.LockSupport.parkNanos(2_000_000L)
         }
 
         assertThat(AlarmService.phase.value).isEqualTo(AlarmService.AlarmPhase.AWAITING_WAKE_CONFIRMATION)
@@ -147,5 +152,101 @@ class WakeConfirmWindowTest {
         )
         Shadows.shadowOf(Looper.getMainLooper()).idle()
         assertThat(AlarmService.phase.value).isEqualTo(AlarmService.AlarmPhase.DISMISSED)
+    }
+
+    private fun waitForAlarmStart(trigger: () -> Unit) {
+        val settled = CountDownLatch(1)
+        service.onStartAlarmSettledForTest = { settled.countDown() }
+        trigger()
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (!settled.await(10, TimeUnit.MILLISECONDS) && System.nanoTime() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+        }
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertThat(settled.count).isEqualTo(0)
+        service.onStartAlarmSettledForTest = null
+    }
+
+    private fun waitForPhase(expected: AlarmService.AlarmPhase) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (AlarmService.phase.value != expected && System.nanoTime() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            Thread.yield()
+        }
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertThat(AlarmService.phase.value).isEqualTo(expected)
+    }
+
+    @Test
+    fun `wake confirm expiry rerings before cap and dismisses as missed at exact cap`() {
+        waitForAlarmStart {
+            service.onStartCommand(
+                Intent(context, AlarmService::class.java).apply {
+                    putExtra(AlarmReceiver.EXTRA_ALARM_ID, alarmId)
+                    putExtra(AlarmReceiver.EXTRA_ALARM_LABEL, "Morning")
+                    putExtra(AlarmReceiver.EXTRA_WAKE_WINDOW_MINUTES, 30)
+                    putExtra(AlarmReceiver.EXTRA_VIBRATION, false)
+                },
+                0,
+                1
+            )
+        }
+
+        // Attempts 1..(MAX - 1) must re-ring, never dismiss early.
+        repeat(AlarmService.MAX_WAKE_CONFIRM_ATTEMPTS - 1) { attemptIdx ->
+            val beforeEpisode = service.currentEpisodeForTest
+            service.onStartCommand(
+                Intent(context, AlarmService::class.java).apply { action = "REQUEST_DISMISS" },
+                0,
+                10 + attemptIdx * 2
+            )
+            waitForPhase(AlarmService.AlarmPhase.AWAITING_WAKE_CONFIRMATION)
+
+            waitForAlarmStart {
+                service.onStartCommand(
+                    Intent(context, AlarmService::class.java).apply {
+                        action = AlarmService.ACTION_WAKE_CONFIRM_EXPIRED
+                        putExtra(AlarmService.EXTRA_WAKE_CONFIRM_EPISODE, beforeEpisode)
+                    },
+                    0,
+                    11 + attemptIdx * 2
+                )
+            }
+            assertThat(AlarmService.phase.value).isEqualTo(AlarmService.AlarmPhase.FIRING)
+            assertThat(AlarmService.isAlarmFiring.value).isTrue()
+        }
+
+        // Exact cap attempt must dismiss outright and record a MISSED event.
+        val finalEpisode = service.currentEpisodeForTest
+        service.onStartCommand(
+            Intent(context, AlarmService::class.java).apply { action = "REQUEST_DISMISS" },
+            0,
+            100
+        )
+        waitForPhase(AlarmService.AlarmPhase.AWAITING_WAKE_CONFIRMATION)
+
+        service.onStartCommand(
+            Intent(context, AlarmService::class.java).apply {
+                action = AlarmService.ACTION_WAKE_CONFIRM_EXPIRED
+                putExtra(AlarmService.EXTRA_WAKE_CONFIRM_EPISODE, finalEpisode)
+            },
+            0,
+            101
+        )
+        waitForPhase(AlarmService.AlarmPhase.DISMISSED)
+        assertThat(AlarmService.isAlarmFiring.value).isFalse()
+
+        val missedDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        var hasMissed = false
+        while (System.nanoTime() < missedDeadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            val events = runBlocking { database.alarmEventDao().observeByAlarm(alarmId).first() }
+            if (events.any { it.type == AlarmEventType.MISSED.name }) {
+                hasMissed = true
+                break
+            }
+            Thread.yield()
+        }
+        assertThat(hasMissed).isTrue()
     }
 }

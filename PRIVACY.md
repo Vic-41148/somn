@@ -50,11 +50,19 @@ or revoked later from Android's app settings.
 
 ## Recordings
 
-When Somn detects an audio event (snore, cough, sleep talk, or another notable sound) it saves
-a short WAV clip so you can listen back in the morning. These are the most sensitive files the
-app produces, so:
+Saving sound clips is **off by default for every event type**. When you turn on
+*Settings → Sleep-Talk Recordings → Save sound clips*, Somn saves a short WAV clip when it
+detects an audio event (snore, cough, sleep talk, or another notable sound) so you can listen
+back in the morning. Clips for speech and unusual sounds need a second opt-in, *Save talk &
+anomaly clips*, nested under it. With the master switch off no clip file is written for any
+event type, but the event row (timestamp, type, and loudness) is still stored, so counts,
+timeline, and stats work exactly as before. A clip labelled as another sound can still contain
+speech — room speech can appear inside non-talk clips when recording is enabled — so do not
+treat talk/anomaly clips as the only ones that might hold anyone's voice. These are the most
+sensitive files the app produces, so:
 
-- They are stored app-privately and are never uploaded anywhere unless you turn on NAS backup.
+- Saved clips are encrypted at rest (AES-256-GCM), stored app-privately, and are never
+  uploaded anywhere unless you turn on NAS backup.
 - They are **deleted automatically after 7 days by default**. Change or disable this under
   *Settings → Sleep-Talk Recordings*.
 - *Settings → Delete all recordings now* destroys every clip immediately.

@@ -106,7 +106,9 @@ class AlarmViewModel @Inject constructor(
         // editing an existing alarm ever persisted the value.
         wakeWindowMinutes: Int = 30,
         vibrationEnabled: Boolean = true,
-        gradualVolumeSeconds: Int = 60
+        gradualVolumeSeconds: Int = 60,
+        snoozeDurationMinutes: Int = 9,
+        soundUri: String = ""
     ) {
         viewModelScope.launch {
             val alarm = Alarm(
@@ -117,6 +119,8 @@ class AlarmViewModel @Inject constructor(
                 wakeWindowMinutes = wakeWindowMinutes,
                 vibrationEnabled = vibrationEnabled,
                 gradualVolumeSeconds = gradualVolumeSeconds,
+                snoozeDurationMinutes = snoozeDurationMinutes,
+                soundUri = soundUri,
                 captchaType = try {
                     CaptchaType.valueOf(captchaType.uppercase())
                 } catch (e: Exception) {
@@ -131,9 +135,13 @@ class AlarmViewModel @Inject constructor(
 
     fun updateAlarm(alarm: Alarm) {
         viewModelScope.launch {
-            alarmRepository.updateAlarm(alarm)
+            // Saving an edit is an explicit "use this time" action: a fired one-shot
+            // alarm sits disabled in the DB, and persisting that flag verbatim left
+            // the just-edited alarm disarmed with no warning. Always re-enable here.
+            val enabled = alarm.copy(isEnabled = true)
+            alarmRepository.updateAlarm(enabled)
             alarmScheduler.cancelSnooze(alarm.id)
-            alarmScheduler.schedule(alarm)
+            alarmScheduler.schedule(enabled)
         }
     }
 

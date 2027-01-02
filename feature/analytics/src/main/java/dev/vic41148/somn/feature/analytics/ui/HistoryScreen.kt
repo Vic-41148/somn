@@ -75,7 +75,9 @@ import dev.vic41148.somn.core.ui.theme.ScoreTier
 import dev.vic41148.somn.core.ui.theme.scoreColor
 import dev.vic41148.somn.core.domain.model.SleepSession
 import dev.vic41148.somn.core.domain.usecase.ReportSummary
+import dev.vic41148.somn.core.domain.usecase.cappedDurationMinutes
 import dev.vic41148.somn.core.domain.usecase.formatDurationShort
+import dev.vic41148.somn.core.domain.usecase.hasUnestimatedEfficiency
 import dev.vic41148.somn.feature.analytics.AnalyticsViewModel
 import dev.vic41148.somn.feature.analytics.R
 import java.text.SimpleDateFormat
@@ -98,9 +100,11 @@ fun HistoryScreen(
     viewModel: AnalyticsViewModel = hiltViewModel()
 ) {
     val allSessions by viewModel.sessions.collectAsState()
+    val sessionIdsWithEpochs by viewModel.sessionIdsWithEpochs.collectAsState()
     val rangedSessions by viewModel.rangedSessions.collectAsState()
     val summary by viewModel.summary.collectAsState()
     val rangeDays by viewModel.rangeDays.collectAsState()
+    val targetSleepMinutes by viewModel.targetSleepMinutes.collectAsState()
     /** 3.7: drift-aware consistency label on the raster chart. */
     val freeRunningSchedule by viewModel.freeRunningSchedule.collectAsState()
     val alertnessCheckIns by viewModel.alertnessCheckIns.collectAsState()
@@ -221,9 +225,14 @@ fun HistoryScreen(
                 item {
                     SummaryCard(
                         summary = report,
-                        rangeLabel = rangeLabel(rangeDays, context.resources),
+                        // Summary follows the range, not the type filter below:
+                        // say so in the title when a type filter is active so a
+                        // filtered list never reads as contradicting the header.
+                        rangeLabel = rangeLabel(rangeDays, context.resources) +
+                            selectedTypeFilter?.let { " · " + stringResource(sessionTypeLabelRes(it)) }.orEmpty(),
                         onRingClick = onNavigateToTrends,
-                        showScores = showStreaksScores
+                        showScores = showStreaksScores,
+                        targetSleepMinutes = targetSleepMinutes
                     )
                 }
             }
@@ -293,15 +302,17 @@ fun HistoryScreen(
                     }
                 }
 
-                item {
-                    // Score tier colors, the same ramp each row's score digit renders,
-                    // spelled out once so the list reads as one system.
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        ScoreTier.entries.forEach { tier ->
-                            ColorLegendItem(color = scoreColor(tier.minScore), label = tier.localizedLabel())
+                if (showStreaksScores) {
+                    item {
+                        // Score tier colors, the same ramp each row's score digit renders,
+                        // spelled out once so the list reads as one system.
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            ScoreTier.entries.forEach { tier ->
+                                ColorLegendItem(color = scoreColor(tier.minScore), label = tier.localizedLabel())
+                            }
                         }
                     }
                 }
@@ -343,6 +354,7 @@ fun HistoryScreen(
                             timeFormat = historyTimeFormat,
                             isSelected = isSelected,
                             showScores = showStreaksScores,
+                            efficiencyEstimated = !session.hasUnestimatedEfficiency(session.id in sessionIdsWithEpochs),
                             onLongClick = { viewModel.toggleSelection(session.id) },
                             onClick = {
                                 if (selectedIds.isNotEmpty()) {
@@ -354,43 +366,46 @@ fun HistoryScreen(
                         )
                     }
                 }
-                item {
-                    androidx.compose.material3.Button(
-                        onClick = onNavigateToTrends,
-                        modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
-                    ) {
-                        Text(stringResource(R.string.view_trends))
-                    }
+            }
+            // Navigation buttons and dock clearance are unconditional: inside the
+            // non-empty branch they vanished whenever a type/range filter matched
+            // 0 sessions, clamping the page at the empty-state text.
+            item {
+                androidx.compose.material3.Button(
+                    onClick = onNavigateToTrends,
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
+                ) {
+                    Text(stringResource(R.string.view_trends))
                 }
-                item {
-                    androidx.compose.material3.Button(
-                        onClick = onNavigateToCircadian,
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                    ) {
-                        Text(stringResource(R.string.view_circadian))
-                    }
+            }
+            item {
+                androidx.compose.material3.Button(
+                    onClick = onNavigateToCircadian,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                ) {
+                    Text(stringResource(R.string.view_circadian))
                 }
-                item {
-                    androidx.compose.material3.Button(
-                        onClick = onNavigateToVitals,
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                    ) {
-                        Text(stringResource(R.string.view_vitals))
-                    }
+            }
+            item {
+                androidx.compose.material3.Button(
+                    onClick = onNavigateToVitals,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                ) {
+                    Text(stringResource(R.string.view_vitals))
                 }
-                item {
-                    androidx.compose.material3.Button(
-                        onClick = onNavigateToReports,
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp)
-                    ) {
-                        Text(stringResource(R.string.view_reports))
-                    }
+            }
+            item {
+                androidx.compose.material3.Button(
+                    onClick = onNavigateToReports,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp)
+                ) {
+                    Text(stringResource(R.string.view_reports))
                 }
-                // The floating dock overlays content (no Scaffold slot), trailing
-                // clearance so the last rows scroll clear of the pill (#214).
-                item {
-                    Spacer(modifier = Modifier.height(96.dp))
-                }
+            }
+            // The floating dock overlays content (no Scaffold slot), trailing
+            // clearance so the last rows scroll clear of the pill (#214).
+            item {
+                Spacer(modifier = Modifier.height(96.dp))
             }
         }
     }
@@ -426,6 +441,7 @@ private fun SummaryCard(
     rangeLabel: String,
     onRingClick: () -> Unit,
     showScores: Boolean = true,
+    targetSleepMinutes: Int = 480,
     modifier: Modifier = Modifier
 ) {
     SleepCard(title = rangeLabel, modifier = modifier) {
@@ -438,9 +454,13 @@ private fun SummaryCard(
             if (showScores) {
             StatRing(
                 label = stringResource(R.string.score),
-                value = "${summary.avgScore}",
-                fraction = summary.avgScore / 100f,
-                color = scoreColor(summary.avgScore),
+                value = if (summary.hasScoredSessions) "${summary.avgScore}" else "—",
+                fraction = if (summary.hasScoredSessions) summary.avgScore / 100f else 0f,
+                color = if (summary.hasScoredSessions) {
+                    scoreColor(summary.avgScore)
+                } else {
+                    MaterialTheme.colorScheme.tertiary
+                },
                 size = 72.dp,
                 strokeWidth = 8.dp,
                 onClick = onRingClick
@@ -449,7 +469,8 @@ private fun SummaryCard(
             StatRing(
                 label = stringResource(R.string.sleep),
                 value = formatDurationShort(summary.avgDurationMinutes),
-                fraction = (summary.avgDurationMinutes / 480f).coerceIn(0f, 1f),
+                fraction = (summary.avgDurationMinutes /
+                    targetSleepMinutes.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f),
                 color = MaterialTheme.colorScheme.primary,
                 size = 72.dp,
                 strokeWidth = 8.dp,
@@ -457,8 +478,8 @@ private fun SummaryCard(
             )
             StatRing(
                 label = stringResource(R.string.efficiency),
-                value = "${summary.avgEfficiencyPercent}%",
-                fraction = summary.avgEfficiencyPercent / 100f,
+                value = if (summary.hasEstimatedEfficiency) "${summary.avgEfficiencyPercent}%" else "—",
+                fraction = if (summary.hasEstimatedEfficiency) summary.avgEfficiencyPercent / 100f else 0f,
                 color = MaterialTheme.colorScheme.tertiary,
                 size = 72.dp,
                 strokeWidth = 8.dp,
@@ -471,12 +492,19 @@ private fun SummaryCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            SummaryMiniStat(value = "${summary.nights}", label = stringResource(R.string.nights))
+            SummaryMiniStat(value = "${summary.nights}", label = nightsWordLabel(summary.nights))
             if (showScores) {
                 SummaryMiniStat(value = "${summary.streakNights}", label = stringResource(R.string.night_streak))
-                SummaryMiniStat(value = "${summary.bestScore}", label = stringResource(R.string.best_score))
                 SummaryMiniStat(
-                    value = (if (summary.scoreDelta >= 0) "+" else "") + "${summary.scoreDelta}",
+                    value = if (summary.hasScoredSessions) "${summary.bestScore}" else "—",
+                    label = stringResource(R.string.best_score)
+                )
+                SummaryMiniStat(
+                    value = if (summary.hasScoredSessions) {
+                        (if (summary.scoreDelta >= 0) "+" else "") + "${summary.scoreDelta}"
+                    } else {
+                        "—"
+                    },
                     label = stringResource(R.string.trend)
                 )
             }
@@ -509,6 +537,7 @@ private fun SessionRow(
     timeFormat: SimpleDateFormat,
     isSelected: Boolean,
     showScores: Boolean,
+    efficiencyEstimated: Boolean = true,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -554,10 +583,15 @@ private fun SessionRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                val hours = session.sleepDurationMinutes / 60
-                val mins = session.sleepDurationMinutes % 60
+                val cappedMinutes = session.cappedDurationMinutes()
+                val hours = cappedMinutes / 60
+                val mins = cappedMinutes % 60
                 Text(
-                    text = stringResource(R.string.session_duration_efficiency, hours, mins, session.sleepEfficiency.toInt()),
+                    text = if (efficiencyEstimated) {
+                        stringResource(R.string.session_duration_efficiency, hours, mins, session.sleepEfficiency.toInt())
+                    } else {
+                        "${stringResource(R.string.duration_hm, hours, mins)} • —"
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -565,11 +599,13 @@ private fun SessionRow(
 
             Column(horizontalAlignment = Alignment.End) {
                 if (showScores) {
+                    val hasOvernightScore = session.sessionType.isOvernightScored() && session.sleepScore > 0
                     Text(
-                        text = "${session.sleepScore}",
+                        text = if (hasOvernightScore) "${session.sleepScore}" else "—",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
-                        color = scoreColor(session.sleepScore)
+                        color = if (hasOvernightScore) scoreColor(session.sleepScore)
+                        else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 if (session.moodRating > 0) {

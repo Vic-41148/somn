@@ -12,12 +12,18 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.vic41148.somn.feature.winddown.R
 
+internal data class CognitiveDumpState(val text: String = "") {
+    fun update(next: String): CognitiveDumpState = copy(text = next)
+    fun clear(): CognitiveDumpState = CognitiveDumpState("")
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CognitiveWindDownScreen(
     onBack: () -> Unit = {}
 ) {
     var text by rememberSaveable { mutableStateOf("") }
+    val dumpState = CognitiveDumpState(text)
 
     Scaffold(
         topBar = {
@@ -46,8 +52,8 @@ fun CognitiveWindDownScreen(
             Spacer(modifier = Modifier.height(24.dp))
 
             OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
+                value = dumpState.text,
+                onValueChange = { text = dumpState.update(it).text },
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
@@ -58,7 +64,7 @@ fun CognitiveWindDownScreen(
             Spacer(modifier = Modifier.height(24.dp))
 
             Button(
-                onClick = { text = "" }, // Deliberately clear it to "let go"
+                onClick = { text = dumpState.clear().text }, // Deliberately clear it to "let go"
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(stringResource(R.string.let_it_go))

@@ -25,11 +25,15 @@
     <string name="score_tier_great">Great</string>
     <string name="score_tier_good">Good</string>
     <string name="score_tier_fair">Fair</string>
-    <string name="score_tier_poor">Poor</string>
+    <string name="score_tier_poor">Recovering</string>
     <string name="stage_awake">Awake</string>
     <string name="stage_light">Light sleep</string>
     <string name="stage_deep">Deep sleep</string>
     <string name="stage_rem">REM sleep</string>
+    <string name="stage_short_rem">REM</string>
+    <string name="stage_short_light">Light</string>
+    <string name="stage_short_deep">Deep</string>
+    <string name="hypnogram_audio_strip_label">Sounds</string>
     <string name="stage_unknown">Unknown</string>
     <string name="sleep_stages_summary">Sleep stages: %1$s</string>
     <string name="stage_stage_minutes">%1$s, %2$d min</string>

@@ -137,7 +137,7 @@ object DebugSeeder {
         else -> ""
     }
 
-    /** 10-minute epochs covering the full sleep window, distributed across the given stage split. */
+    /** 30-second epochs covering the full sleep window, distributed across the given stage split. */
     private fun epochsFor(
         sessionId: Long,
         startMillis: Long,
@@ -147,24 +147,39 @@ object DebugSeeder {
         rnd: Random
     ): List<SleepEpoch> {
         val epochs = mutableListOf<SleepEpoch>()
-        val total = (sleepDuration / 10)
-        val deepCount = (total * deepPct / 100f).toInt()
-        val remCount = (total * remPct / 100f).toInt()
+        val totalBlocks = sleepDuration / 10
+        val deepCount = (totalBlocks * deepPct / 100f).toInt()
+        val remCount = (totalBlocks * remPct / 100f).toInt()
         var deepSeen = 0
         var remSeen = 0
-        for (i in 0 until total) {
+        for (block in 0 until totalBlocks) {
             val stage: SleepStage = when {
                 deepSeen < deepCount && rnd.nextInt(3) == 0 -> { deepSeen++; SleepStage.DEEP }
                 remSeen < remCount && rnd.nextInt(4) == 0 -> { remSeen++; SleepStage.REM }
                 else -> SleepStage.LIGHT
             }
+            for (k in 0 until 20) {
+                epochs.add(
+                    SleepEpoch(
+                        sessionId = sessionId,
+                        timestampMillis = startMillis + (block * 20 + k) * 30_000L,
+                        stage = stage,
+                        movementMagnitude = if (stage == SleepStage.DEEP) rnd.nextFloat() * 0.2f
+                        else 0.5f + rnd.nextFloat() * 1.5f,
+                        movementVariability = rnd.nextFloat() * 0.5f
+                    )
+                )
+            }
+        }
+        val trailingEpochs = (sleepDuration % 10) * 2
+        val baseIndex = totalBlocks * 20
+        for (k in 0 until trailingEpochs) {
             epochs.add(
                 SleepEpoch(
                     sessionId = sessionId,
-                    timestampMillis = startMillis + i * 600_000L,
-                    stage = stage,
-                    movementMagnitude = if (stage == SleepStage.DEEP) rnd.nextFloat() * 0.2f
-                    else 0.5f + rnd.nextFloat() * 1.5f,
+                    timestampMillis = startMillis + (baseIndex + k) * 30_000L,
+                    stage = SleepStage.LIGHT,
+                    movementMagnitude = 0.5f + rnd.nextFloat() * 1.5f,
                     movementVariability = rnd.nextFloat() * 0.5f
                 )
             )

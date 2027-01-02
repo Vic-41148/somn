@@ -9,12 +9,31 @@ import dev.vic41148.somn.core.domain.model.AudioEventType
  */
 object YamnetLabels {
 
-    /** Speech-family classes that indicate someone talking near the phone. */
-    private val TALK_CLASSES = setOf(
+    /**
+     * Speech-family classes that indicate someone talking near the phone. These are the
+     * classes whose per-window maximum drives the direct speech veto: Speech, Conversation,
+     * Narration/monologue, Child speech, Whispering, and Babbling, plus the existing
+     * talk-family vocalisations (shout/yell/scream/hubbub and synthesizer speech). The
+     * 521-class AudioSet list has no separate male/female speech classes, so those are
+     * covered by "Speech" itself. Keeping the veto set identical to [TALK_CLASSES] means
+     * the veto can never disagree with the TALK mapping about what counts as speech.
+     */
+    val SPEECH_FAMILY_CLASSES = setOf(
         "Speech", "Child speech, kid speaking", "Conversation", "Narration, monologue",
         "Babbling", "Speech synthesizer", "Shout", "Bellow", "Whoop", "Yell",
         "Children shouting", "Screaming", "Whispering", "Hubbub, speech noise, speech babble"
     )
+
+    private val TALK_CLASSES = SPEECH_FAMILY_CLASSES
+
+    /**
+     * Max speech-family probability at or above which an event is vetoed from saving a
+     * clip when talk/anomaly clips are not opted in. 0.70f is the operating point chosen
+     * in AUDIO_REPORT.md sections 2-3 (lowest speech leak among settings keeping at
+     * least 95% of snores and 90% of coughs on the tuning split); it is intentionally
+     * not lowered without real-night labelled data.
+     */
+    const val SPEECH_VETO_THRESHOLD = 0.70f
 
     /** Snoring-family classes. */
     private val SNORE_CLASSES = setOf(
@@ -88,6 +107,7 @@ object YamnetLabels {
         var bestIdx = 0
         var bestCombined = -1f
         var snoreProb = 0f
+        var speechProb = 0f
         for (i in 0 until classCount) {
             val combined = (meanScores[i] * invCount + maxScores[i]) * 0.5f
             if (combined > bestCombined) {
@@ -97,13 +117,20 @@ object YamnetLabels {
             if (CLASS_NAMES[i] in SNORE_CLASSES && maxScores[i] > snoreProb) {
                 snoreProb = maxScores[i]
             }
+            // maxScores is already the max across every scored window, so this is the
+            // max speech-family score anywhere in the event - a single loud speech
+            // window sets it even when snore/noise windows outvote the top label.
+            if (CLASS_NAMES[i] in SPEECH_FAMILY_CLASSES && maxScores[i] > speechProb) {
+                speechProb = maxScores[i]
+            }
         }
         val rawLabel = CLASS_NAMES[bestIdx]
         return YamnetInferenceResult(
             type = classNameToAudioEventType(rawLabel),
             confidence = maxScores[bestIdx].coerceIn(0f, 1f),
             snoreProbability = snoreProb.coerceIn(0f, 1f),
-            rawLabel = rawLabel
+            rawLabel = rawLabel,
+            maxSpeechFamilyProbability = speechProb.coerceIn(0f, 1f)
         )
     }
 

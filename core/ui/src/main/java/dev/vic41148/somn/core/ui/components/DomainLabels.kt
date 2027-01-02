@@ -15,6 +15,15 @@ fun SleepStage.labelRes(): Int = when (this) {
     SleepStage.UNKNOWN -> R.string.stage_unknown
 }
 
+/** Compact single-word label for tight chart axes so "Awake" is never clipped. */
+fun SleepStage.shortLabelRes(): Int = when (this) {
+    SleepStage.AWAKE -> R.string.stage_awake
+    SleepStage.REM -> R.string.stage_short_rem
+    SleepStage.LIGHT -> R.string.stage_short_light
+    SleepStage.DEEP -> R.string.stage_short_deep
+    SleepStage.UNKNOWN -> R.string.stage_unknown
+}
+
 @Composable
 fun SleepStage.localizedDisplayName(): String = stringResource(labelRes())
 

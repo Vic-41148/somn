@@ -114,9 +114,24 @@ class EncryptionUtils @Inject constructor() {
 
     /**
      * Decrypt a byte array (IV + ciphertext).
+     *
+     * Malformed input (empty, truncated, or an impossible IV length from a partial
+     * write) is rejected with a descriptive [IllegalArgumentException] *before* any
+     * slicing, so a corrupt key file surfaces as a diagnosable failure instead of an
+     * [IndexOutOfBoundsException] from `data[0]`/`sliceArray`.
      */
     fun decryptBytes(data: ByteArray): ByteArray {
-        val ivLength = data[0].toInt()
+        if (data.isEmpty()) {
+            throw IllegalArgumentException("Encrypted data is empty (truncated key file?)")
+        }
+        val ivLength = data[0].toInt() and 0xFF
+        // A valid blob holds IV + ciphertext + 16-byte GCM tag; anything shorter is a
+        // truncated write, not a decryptable payload.
+        if (ivLength <= 0 || ivLength + GCM_TAG_LENGTH / 8 > data.size) {
+            throw IllegalArgumentException(
+                "Encrypted data is corrupt: IV length $ivLength does not fit ${data.size} bytes"
+            )
+        }
         val iv = data.sliceArray(1..ivLength)
         val ciphertext = data.sliceArray((ivLength + 1) until data.size)
 

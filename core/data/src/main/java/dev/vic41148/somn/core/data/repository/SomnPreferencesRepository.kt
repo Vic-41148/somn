@@ -25,7 +25,7 @@ import javax.inject.Singleton
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "somn_prefs")
 
 @Singleton
-class SomnPreferencesRepository @Inject constructor(
+open class SomnPreferencesRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val encryptionUtils: dev.vic41148.somn.core.data.backup.EncryptionUtils
 ) {
@@ -123,10 +123,12 @@ class SomnPreferencesRepository @Inject constructor(
         /** R1: Morning Ready verdict + Today outlook cards on Home, on by default. */
         val SHOW_READINESS_CARD = booleanPreferencesKey("show_readiness_card")
         /** Toggleable Home cards (#210), all enabled by default. */
+        val SHOW_HOME_THIS_WEEK = booleanPreferencesKey("show_home_this_week")
         val SHOW_HOME_WEEKLY_RHYTHM = booleanPreferencesKey("show_home_weekly_rhythm")
         val SHOW_HOME_SLEEP_DEBT = booleanPreferencesKey("show_home_sleep_debt")
         val SHOW_HOME_WIND_DOWN = booleanPreferencesKey("show_home_wind_down")
         val SHOW_HOME_SMART_ALARM = booleanPreferencesKey("show_home_smart_alarm")
+        val SHOW_HOME_DIARY = booleanPreferencesKey("show_home_diary")
         /** R2 Rest Mode start timestamp. Absent = off, sick nights on/after this leave baselines. */
         val REST_MODE_SINCE = longPreferencesKey("rest_mode_since")
         /** Spec §6.6: hides every streak, score ring and badge, raw stage/duration data stays. */
@@ -183,6 +185,8 @@ class SomnPreferencesRepository @Inject constructor(
         val FREE_RUNNING_SCHEDULE = booleanPreferencesKey("free_running_schedule")
         /** 4.8: open diary entry start (epoch millis), absent when no diary block is open. */
         val DIARY_START_MILLIS = longPreferencesKey("diary_start_millis")
+        /** 4.8: diary entry stop (epoch millis), set when Stop is tapped; absent until then. */
+        val DIARY_PENDING_STOP_MILLIS = longPreferencesKey("diary_pending_stop_millis")
         /** 4.12 D10: the only two caffeine-profile inputs (half-life 3.5h / 7.9h). */
         val CAFFEINE_SMOKER = booleanPreferencesKey("caffeine_smoker")
         val HORMONAL_CONTRACEPTION = booleanPreferencesKey("hormonal_contraception")
@@ -190,6 +194,8 @@ class SomnPreferencesRepository @Inject constructor(
         val PHONE_PLACEMENT = stringPreferencesKey("phone_placement")
         /** 3.5 (#41): user mic sensitivity offset in dB (-12..+12, UI slider -6..+6). */
         val MIC_SENSITIVITY_OFFSET_DB = floatPreferencesKey("mic_sensitivity_offset_db")
+        /** Master opt-in for any WAV clip saving (default off; all event types metadata only). */
+        val SAVE_AUDIO_CLIPS = booleanPreferencesKey("save_audio_clips")
         /** 4.3 (S5): opt-in WAV clip saving for TALK/ANOMALY events (default off; metadata only). */
         val RECORD_TALK_ANOMALY_CLIPS = booleanPreferencesKey("record_talk_anomaly_clips")
         /** 4.14 (#211 Phase 2): optional 1-5 subjective alertness check-ins (`ts:rating;...`). */
@@ -204,12 +210,18 @@ class SomnPreferencesRepository @Inject constructor(
                 throw exception
             }
         }.map { preferences ->
-            try {
-                dev.vic41148.somn.core.domain.model.TrackingMode.valueOf(
-                    preferences[PreferencesKeys.TRACKING_MODE] ?: "ACCELEROMETER"
-                )
-            } catch (e: Exception) {
+            // F-30: Sonar UI is disabled until hardware calibration, so a stored
+            // SONAR preference (older builds) must never take effect silently.
+            if (!dev.vic41148.somn.core.domain.model.SONAR_FEATURE_ENABLED) {
                 dev.vic41148.somn.core.domain.model.TrackingMode.ACCELEROMETER
+            } else {
+                try {
+                    dev.vic41148.somn.core.domain.model.TrackingMode.valueOf(
+                        preferences[PreferencesKeys.TRACKING_MODE] ?: "ACCELEROMETER"
+                    )
+                } catch (e: Exception) {
+                    dev.vic41148.somn.core.domain.model.TrackingMode.ACCELEROMETER
+                }
             }
         }
 
@@ -258,8 +270,15 @@ class SomnPreferencesRepository @Inject constructor(
         }
 
     suspend fun updateTrackingMode(mode: dev.vic41148.somn.core.domain.model.TrackingMode) {
+        // F-30: while the Sonar feature is disabled, writes coerce to accelerometer
+        // so no caller can re-enable it behind the hidden Settings picker.
+        val effective = if (dev.vic41148.somn.core.domain.model.SONAR_FEATURE_ENABLED) {
+            mode
+        } else {
+            dev.vic41148.somn.core.domain.model.TrackingMode.ACCELEROMETER
+        }
         context.dataStore.edit { preferences ->
-            preferences[PreferencesKeys.TRACKING_MODE] = mode.name
+            preferences[PreferencesKeys.TRACKING_MODE] = effective.name
         }
     }
 
@@ -396,6 +415,14 @@ class SomnPreferencesRepository @Inject constructor(
         context.dataStore.edit { it[PreferencesKeys.SHOW_READINESS_CARD] = enabled }
     }
 
+    /** Home "This Week" rings card visibility, on by default. */
+    val showHomeThisWeek: Flow<Boolean> =
+        observeBoolPreference(PreferencesKeys.SHOW_HOME_THIS_WEEK)
+
+    suspend fun updateShowHomeThisWeek(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.SHOW_HOME_THIS_WEEK] = enabled }
+    }
+
     /** Home Weekly Rhythm card visibility, on by default (#210). */
     val showHomeWeeklyRhythm: Flow<Boolean> =
         observeBoolPreference(PreferencesKeys.SHOW_HOME_WEEKLY_RHYTHM)
@@ -426,6 +453,14 @@ class SomnPreferencesRepository @Inject constructor(
 
     suspend fun updateShowHomeSmartAlarm(enabled: Boolean) {
         context.dataStore.edit { it[PreferencesKeys.SHOW_HOME_SMART_ALARM] = enabled }
+    }
+
+    /** Home Diary Mode card visibility, on by default (#210). */
+    val showHomeDiary: Flow<Boolean> =
+        observeBoolPreference(PreferencesKeys.SHOW_HOME_DIARY)
+
+    suspend fun updateShowHomeDiary(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.SHOW_HOME_DIARY] = enabled }
     }
 
     /** 3.10: minimum movement magnitude (0.00..0.20 m/s^2) required to wake early. */
@@ -468,6 +503,15 @@ class SomnPreferencesRepository @Inject constructor(
     suspend fun updateMicSensitivityOffsetDb(offsetDb: Float) {
         val clamped = offsetDb.coerceIn(-12f, 12f)
         context.dataStore.edit { it[PreferencesKeys.MIC_SENSITIVITY_OFFSET_DB] = clamped }
+    }
+
+    /** Master opt-in for saving WAV clips of any event type (default false: metadata only). */
+    val saveAudioClips: Flow<Boolean> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { it[PreferencesKeys.SAVE_AUDIO_CLIPS] ?: false }
+
+    suspend fun updateSaveAudioClips(enabled: Boolean) {
+        context.dataStore.edit { it[PreferencesKeys.SAVE_AUDIO_CLIPS] = enabled }
     }
 
     /** 4.3 (S5): save WAV clips for TALK/ANOMALY events (default false: metadata only). */
@@ -744,7 +788,7 @@ class SomnPreferencesRepository @Inject constructor(
         .map { !it[PreferencesKeys.BACKUP_PASSPHRASE_ENCRYPTED].isNullOrBlank() }
 
     /** Encrypts [passphrase] via [EncryptionUtils] (Keystore-backed) before persisting. */
-    suspend fun updateBackupPassphrase(passphrase: String) {
+    open suspend fun updateBackupPassphrase(passphrase: String) {
         val encrypted = encryptionUtils.encryptBytes(passphrase.toByteArray(Charsets.UTF_8))
         context.dataStore.edit {
             it[PreferencesKeys.BACKUP_PASSPHRASE_ENCRYPTED] = android.util.Base64.encodeToString(
@@ -923,6 +967,30 @@ class SomnPreferencesRepository @Inject constructor(
         context.dataStore.edit { prefs ->
             if (millis == null) prefs.remove(PreferencesKeys.DIARY_START_MILLIS)
             else prefs[PreferencesKeys.DIARY_START_MILLIS] = millis
+        }
+    }
+
+    /**
+     * 4.8: diary stop tapped on the morning form. Persisted alongside the start so
+     * process death between Stop and Save restores the form with the original stop
+     * time instead of forcing a re-stop at a later wall-clock time.
+     */
+    val diaryPendingStopMillis: Flow<Long?> = context.dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { it[PreferencesKeys.DIARY_PENDING_STOP_MILLIS] }
+
+    suspend fun setDiaryPendingStopMillis(millis: Long?) {
+        context.dataStore.edit { prefs ->
+            if (millis == null) prefs.remove(PreferencesKeys.DIARY_PENDING_STOP_MILLIS)
+            else prefs[PreferencesKeys.DIARY_PENDING_STOP_MILLIS] = millis
+        }
+    }
+
+    /** Clears start + pending stop atomically (save success and discard). */
+    suspend fun clearDiaryBlock() {
+        context.dataStore.edit { prefs ->
+            prefs.remove(PreferencesKeys.DIARY_START_MILLIS)
+            prefs.remove(PreferencesKeys.DIARY_PENDING_STOP_MILLIS)
         }
     }
 

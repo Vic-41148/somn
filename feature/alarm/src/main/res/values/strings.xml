@@ -8,6 +8,8 @@
  <string name="alarm_vibration">Vibration</string>
  <string name="alarm_gradual_volume_off">Gradual volume: Off</string>
  <string name="alarm_gradual_volume_seconds">Gradual volume: %1$ds</string>
+ <string name="alarm_snooze_duration">Snooze duration</string>
+ <string name="alarm_snooze_minutes">%1$d min</string>
  <string name="alarm_captcha_override">Dismiss task</string>
  <string name="captcha_use_default">Use default</string>
  <string name="captcha_math">Math</string>
@@ -26,4 +28,8 @@
  <string name="alarm_event_dismissed">Dismissed</string>
  <string name="alarm_event_confirmed_awake">Confirmed awake</string>
  <string name="alarm_event_missed">Missed</string>
+ <string name="alarm_sound">Alarm sound</string>
+ <string name="alarm_sound_default">Default</string>
+ <string name="alarm_sound_custom">Custom sound</string>
+ <string name="alarm_sound_picker_title">Choose alarm sound</string>
 </resources>

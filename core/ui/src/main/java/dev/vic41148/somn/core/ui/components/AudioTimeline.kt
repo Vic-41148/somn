@@ -73,6 +73,24 @@ internal fun bucketTimelineEvents(
 /** Above this many events the timeline buckets markers per pixel column (see Canvas). */
 private const val MAX_TIMELINE_BARS = 240
 
+/**
+ * F-4: bucket count derived from the actual canvas width (at most one bar per
+ * ~2px column) instead of a fixed 240-bar cap unrelated to the surface, which
+ * overdrew into a solid wall at 288 events on a ~323dp canvas.
+ */
+internal fun timelineBucketCount(widthPx: Float, pxPerBar: Float = 2f): Int {
+    if (!widthPx.isFinite() || widthPx <= 0f || pxPerBar <= 0f) return MAX_TIMELINE_BARS
+    return (widthPx / pxPerBar).toInt().coerceIn(1, MAX_TIMELINE_BARS * 16)
+}
+
+/**
+ * F-4: minimum bar width in px. Sparse timelines keep the comfortable
+ * [normalMinPx] floor; dense ones (allocated column narrower than the floor)
+ * drop to a 2px hairline so bars stay distinct instead of overdrawing.
+ */
+internal fun timelineMinBarWidthPx(allocatedPxPerBar: Float, normalMinPx: Float): Float =
+    if (allocatedPxPerBar < normalMinPx) minOf(2f, normalMinPx) else normalMinPx
+
 /** Screen-reader and legend label per audio event type. */
 fun AudioEventType.label(): String = when (this) {
     AudioEventType.TALK -> "Talk"
@@ -209,19 +227,24 @@ fun AudioTimeline(
                     }
                 }
         ) {
-            val barMinPx = with(density) { 6.dp.toPx() }
+            val normalBarMinPx = with(density) { 6.dp.toPx() }
             drawLine(
                 color = gridColor,
                 start = Offset(0f, size.height),
                 end = Offset(size.width, size.height),
                 strokeWidth = 2f
             )
+            // F-4: bucket by actual canvas pixel width, and only keep the 6dp
+            // bar-width floor when the allocated column can afford it.
             val toDraw = bucketTimelineEvents(
                 events = events,
                 sessionStartTime = sessionStartTime,
                 sessionDurationMillis = sessionDurationMillis,
-                selectedEventId = selectedEventId
+                selectedEventId = selectedEventId,
+                maxBars = timelineBucketCount(size.width)
             )
+            val allocatedPx = if (toDraw.isNotEmpty()) size.width / toDraw.size else normalBarMinPx
+            val barMinPx = timelineMinBarWidthPx(allocatedPx, normalBarMinPx)
             toDraw.forEach { event ->
                 val width = maxOf(
                     (event.durationSeconds * 1000f / sessionDurationMillis) * size.width,
